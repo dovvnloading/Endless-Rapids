@@ -27,7 +27,7 @@ function append(list,x,y,z,sx,sy,sz,hex,rotation=0,variation=1,lean=0){list.push
 function makeInstances(geometry,material,list,name,shadows=true){
   if(!list.length)return null;const mesh=new THREE.InstancedMesh(geometry,material,list.length);mesh.name=name;
   for(let i=0;i<list.length;i++){const a=list[i];position.set(a.x,a.y,a.z);scale.set(a.sx,a.sy,a.sz);quat.setFromEuler(new THREE.Euler(a.lean,a.rotation,0));matrix.compose(position,quat,scale);mesh.setMatrixAt(i,matrix);color.set(a.hex).multiplyScalar(a.variation);mesh.setColorAt(i,color);}
-  mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;mesh.castShadow=shadows;mesh.receiveShadow=true;mesh.computeBoundingSphere();return mesh;
+  mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;mesh.castShadow=shadows;mesh.userData.shadowCandidate=shadows;mesh.receiveShadow=true;mesh.computeBoundingSphere();return mesh;
 }
 
 /** Opaque needle clumps have an early-depth path in both view and reflection. */
@@ -40,24 +40,33 @@ function foliageGeometry(){
   normals.needsUpdate=true;return geo;
 }
 function distantFirGeometry(){
-  const p=[],ids=[],sides=9,layers=11;
-  for(let y=0;y<=layers;y++){
-    const h=y/layers,base=Math.pow(1-h,.87)*.5;
-    for(let j=0;j<sides;j++){
-      const angle=j/sides*Math.PI*2,branch=.78+.22*hash(j+3,y+8),radius=base*branch;
-      p.push(Math.sin(angle)*radius,h,Math.cos(angle)*radius);
-      if(y<layers){const a=y*sides+j,b=y*sides+(j+1)%sides;ids.push(a,a+sides,b,b,a+sides,b+sides);}
+  // One shared mesh per distant tree, assembled from small overlapping boughs.
+  // It has no enclosing cone, transparency, texture lookups or alpha coverage.
+  const base=foliageGeometry(),p=[],n=[],c=[],rng=random(81621);
+  const add=(x,y,z,sx,sy,sz,angle,shade)=>{
+    const part=base.clone();part.scale(sx,sy,sz);part.rotateY(angle);part.translate(x,y,z);
+    const pa=part.attributes.position,na=part.attributes.normal;
+    for(let i=0;i<pa.count;i++){p.push(pa.getX(i),pa.getY(i),pa.getZ(i));n.push(na.getX(i),na.getY(i),na.getZ(i));c.push(shade,shade,shade);}
+    part.dispose();
+  };
+  for(let tier=0;tier<8;tier++){
+    const fraction=tier/8,height=.12+fraction*.82,spread=.46*Math.pow(1-fraction,.86);
+    for(let branch=0;branch<3;branch++){
+      const a=branch/3*Math.PI*2+tier*1.1+rng()*.3;
+      for(let shoot=0;shoot<2;shoot++){
+        const r=spread*(shoot?.79:.28),width=(.18+(1-fraction)*.16)*(shoot?.7:1);
+        add(Math.sin(a)*r,height+(rng()-.5)*.045,Math.cos(a)*r,width,.07+(1-fraction)*.05,.24+(1-fraction)*.15,a,.65+rng()*.45);
+      }
     }
+    add(0,height+.025,0,Math.max(.055,spread*.8),.14,Math.max(.055,spread*.8),tier*.6,.62+rng()*.15);
   }
-  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setIndex(ids);geo.computeVertexNormals();return geo;
-}
-function mineralTexture(){
-  const size=128,data=new Uint8Array(size*size*4);for(let y=0;y<size;y++)for(let x=0;x<size;x++){const v=200+hash(x,y)*36+valueNoise(x*.17,y*.17)*19,i=(y*size+x)*4;data[i]=data[i+1]=data[i+2]=v;data[i+3]=255;}
-  const texture=new THREE.DataTexture(data,size,size);texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;texture.magFilter=THREE.LinearFilter;texture.minFilter=THREE.LinearMipmapLinearFilter;texture.generateMipmaps=true;texture.needsUpdate=true;return texture;
+  add(0,.97,0,.045,.1,.045,0,1.05);base.dispose();
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('normal',new THREE.Float32BufferAttribute(n,3));geo.setAttribute('color',new THREE.Float32BufferAttribute(c,3));return geo;
 }
 
-function makeMountain(cx,cz,radius,height,seed,distance,texture){
-  const rng=random(seed),n=distance?88:112,positions=[],uvs=[],indices=[],phase=rng()*10,peakOffset=(rng()-.5)*radius*.32;
+
+function makeMountain(cx,cz,radius,height,seed,distance){
+  const rng=random(seed),n=distance?64:80,positions=[],uvs=[],indices=[],phase=rng()*10,peakOffset=(rng()-.5)*radius*.32;
   for(let iz=0;iz<=n;iz++)for(let ix=0;ix<=n;ix++){
     const x=(ix/n*2-1)*radius,z=(iz/n*2-1)*radius,dx=(x-peakOffset)/radius,dz=z/radius,r=Math.hypot(dx,dz),angle=Math.atan2(dz,dx);
     const spine=1+Math.sin(angle*5+phase)*.14+Math.sin(angle*11-r*4+phase)*.065;
@@ -73,23 +82,23 @@ function makeMountain(cx,cz,radius,height,seed,distance,texture){
     c.copy(forest).lerp(stone,clamp((altitude-.22)*3.4,0,1));const snowline=.53+(fbm(x*.035+seed,z*.035)-.5)*.24,snowCover=clamp((altitude-snowline)*6,0,1)*clamp((ny-.26)*2.5,0,1);
     c.lerp(snow,snowCover);c.multiplyScalar(.85+fbm(x*.13,z*.13)*.27);colors.push(c.r,c.g,c.b);
   }
-  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));const material=new THREE.MeshStandardMaterial({vertexColors:true,map:texture,roughness:1,metalness:0,fog:false});const mesh=new THREE.Mesh(geo,material);mesh.name='Eroded alpine massif';return mesh;
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0,fog:false});const mesh=new THREE.Mesh(geo,material);mesh.name='Eroded alpine massif';return mesh;
 }
 
 /** Smooth glacial landform, fine mineral voxels and fully opaque conifer foliage. */
 export class RiverWorld {
   constructor(scene,{quality='high'}={}){
     this.scene=scene;this.quality=quality==='medium'?'balanced':quality;this.chunks=new Map();this.root=new THREE.Group();this.root.name='Endless alpine river';scene.add(this.root);
-    this.box=new THREE.BoxGeometry(1,1,1);this.needles=foliageGeometry();this.distantFir=distantFirGeometry();this.minerals=mineralTexture();
-    this.rockMaterial=new THREE.MeshStandardMaterial({color:0xffffff,map:this.minerals,roughness:.84,metalness:.015});
-    this.groundMaterial=new THREE.MeshStandardMaterial({vertexColors:true,map:this.minerals,roughness:.97});
-    this.wetMaterial=new THREE.MeshStandardMaterial({color:0xffffff,map:this.minerals,roughness:.3,metalness:.045});
+    this.box=new THREE.BoxGeometry(1,1,1);this.needles=foliageGeometry();this.distantFir=distantFirGeometry();
+    this.rockMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.84,metalness:.015});
+    this.groundMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.97});
+    this.wetMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.3,metalness:.045});
     this.leafMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:1});
-    this.needleMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:1});
+    this.needleMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:1});this.farMaterial=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:1});
     this.barkMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:1});
     this.mountains=new THREE.Group();this.mountains.name='Atmospheric mountain range';this.root.add(this.mountains);
     const peaks=[[-275,430,205,160,511,true],[-95,510,218,198,523,true],[135,490,190,166,543,true],[325,450,220,180,572,true],[-225,325,150,125,91,false],[245,340,160,143,104,false],[35,480,135,157,183,false]];
-    peaks.forEach(p=>this.mountains.add(makeMountain(...p,this.minerals)));this.lastZ=0;this.update(0,0);
+    peaks.forEach(p=>this.mountains.add(makeMountain(...p)));this.lastZ=0;this.update(0,0);
   }
   makeGround(side,start,palette){
     const low=this.quality==='low',steps=low?24:48;
@@ -117,10 +126,10 @@ export class RiverWorld {
         const zz=rng()*CHUNK,z=start+zz,d=.4+Math.pow(rng(),1.8)*4.5,x=shoreline(z,side)+side*d,size=.07+Math.pow(rng(),3)*.34;
         append(wet,x,landHeight(d,z,side)+size*.26,zz,size*1.3,size*.65,size,palette.stone,rng()*Math.PI,.58+rng()*.35,(rng()-.5)*.5);
       }
-      // Sub-20 cm cells follow each boulder's own rotation and mineral strata.
+      // Fine 23 cm cells follow each boulder's own rotation and mineral strata.
       for(let b=0;b<(low?3:4);b++){
         const zz=rng()*CHUNK,worldZ=start+zz,radius=.9+rng()*1.5,offset=.9+rng()*7,x=shoreline(worldZ,side)+side*offset,base=landHeight(offset,worldZ,side)-.1;
-        const cell=low?.36:.19,stretch=.8+rng()*.5,angle=rng()*Math.PI,cs=Math.cos(angle),sn=Math.sin(angle);
+        const cell=low?.40:.23,stretch=.8+rng()*.5,angle=rng()*Math.PI,cs=Math.cos(angle),sn=Math.sin(angle);
         for(let rx=-radius;rx<=radius;rx+=cell)for(let rz=-radius;rz<=radius;rz+=cell){
           const dist=(rx*rx+rz*rz*stretch)/(radius*radius);if(dist>.94+noise(rx*3+b,rz*3)*.12)continue;
           const h=Math.max(cell,Math.sqrt(Math.max(0,1-dist))*radius*.78+noise(rx*3,rz*3+b)*.19),q=Math.ceil(h/cell)*cell,px=x+rx*cs+rz*sn,pz=zz-rx*sn+rz*cs;
@@ -131,7 +140,7 @@ export class RiverWorld {
       // Compact opaque clumps make irregular boughs without alpha overdraw.
       const treeCount=low?5:8;
       for(let t=0;t<treeCount;t++){
-        const zz=(t+rng()*.85)/treeCount*CHUNK,z=start+zz,offset=6+rng()*25,x=shoreline(z,side)+side*offset,y=landHeight(offset,z,side),height=7+rng()*11,radius=height*(.15+rng()*.04);
+        const zz=(t+rng()*.85)/treeCount*CHUNK,z=start+zz,offset=6+rng()*25,x=shoreline(z,side)+side*offset,y=landHeight(offset,z,side),height=7+rng()*11,radius=height*(.13+rng()*.035);
         const trunk=height*.014;append(bark,x,y+height*.44,zz,trunk,height*.88,trunk,'#605343',.1,.75+rng()*.2);
         const tiers=low?8:12,phase=rng()*Math.PI*2;
         for(let tier=0;tier<tiers;tier++){
@@ -139,19 +148,19 @@ export class RiverWorld {
           for(let branch=0;branch<branches;branch++){
             const a=branch/branches*Math.PI*2+phase+tier*.78+(rng()-.5)*.33,reach=spread*(.72+rng()*.37),dx=Math.sin(a),dz=Math.cos(a);
             if(tier<tiers-3&&branch%2===0)append(bark,x+dx*reach*.42,ty-reach*.03,zz+dz*reach*.42,.035+height*.001,.035,reach*.86,'#544c3e',a,.8,-.06);
-            const sprays=low?1:2;
+            const sprays=low?1:3;
             for(let shoot=0;shoot<sprays;shoot++){
               const u=.22+shoot/Math.max(1,sprays-1)*.72,r=reach*u,tuft=(.46+(1-u)*.58)*(height/12)+.16,leafY=ty-reach*.14+u*u*reach*.16+(rng()-.5)*height*.035;
-              append(foliage,x+dx*r,leafY,zz+dz*r,tuft,tuft*.8,Math.max(.48,reach/sprays*1.36),shoot===sprays-1&&rng()>.5?palette.tips:palette.foliage,a+(rng()-.5)*.5,.72+rng()*.42,(rng()-.5)*.52);
+              append(foliage,x+dx*r,leafY,zz+dz*r,tuft*.6,tuft*.48,Math.max(.48,reach/sprays*1.36)*.6,shoot===sprays-1&&rng()>.5?palette.tips:palette.foliage,a+(rng()-.5)*.5,.72+rng()*.42,(rng()-.5)*.52);
             }
           }
-          append(foliage,x+(rng()-.5)*.14,ty,zz,Math.max(.35,spread*.65),Math.max(.4,spread*.6),Math.max(.45,spread*.65),palette.foliage,phase+tier*.6,.85,.6);
+          append(foliage,x+(rng()-.5)*.14,ty,zz,Math.max(.35,spread*.65)*.6,Math.max(.4,spread*.6)*.6,Math.max(.45,spread*.65)*.6,palette.foliage,phase+tier*.6,.85,.6);
         }
         append(foliage,x,y+height*.96,zz,.24,height*.12,.24,palette.tips,phase,.9,0);
       }
       // Dense, inexpensive outer woodland hides the exposed bank continuation.
-      for(let t=0;t<(low?9:15);t++){
-        const zz=rng()*CHUNK,z=start+zz,offset=25+rng()*57,x=shoreline(z,side)+side*offset,y=landHeight(offset,z,side);
+      for(let t=0;t<(low?6:9);t++){
+        const zz=rng()*CHUNK,z=start+zz,offset=29+rng()*43,x=shoreline(z,side)+side*offset,y=landHeight(offset,z,side);
         const height=6+rng()*12,radius=height*(.15+rng()*.055);
         append(outerForest,x,y+.5,zz,radius*2,height,radius*2,palette.foliage,rng()*Math.PI,.67+rng()*.28);
       }
@@ -161,20 +170,24 @@ export class RiverWorld {
         if(!low&&rng()<.18)append(accents,x,y+r*.7,zz,.055,.045,.055,'#d9d2b1',0,1.1);
       }
     }
-    const specs=[[rocks,this.box,this.rockMaterial,'Fine mineral voxels',true],[wet,this.box,this.wetMaterial,'Wet glacial gravel',false],[bark,this.box,this.barkMaterial,'Fir trunks and branches',true],[foliage,this.needles,this.needleMaterial,'Opaque fir needle clumps',!low],[outerForest,this.distantFir,this.needleMaterial,'Distant forest canopy',false],[accents,this.box,this.leafMaterial,'Moss crowns and wildflowers',false]];
+    const specs=[[rocks,this.box,this.rockMaterial,'Fine mineral voxels',true],[wet,this.box,this.wetMaterial,'Wet glacial gravel',false],[bark,this.box,this.barkMaterial,'Fir trunks and branches',true],[foliage,this.needles,this.needleMaterial,'Opaque fir needle clumps',!low],[outerForest,this.distantFir,this.farMaterial,'Detailed distant fir boughs',false],[accents,this.box,this.leafMaterial,'Moss crowns and wildflowers',false]];
     for(const [list,geometry,material,name,shadows]of specs){const mesh=makeInstances(geometry,material,list,name,shadows);if(mesh)group.add(mesh);}
     this.root.add(group);this.chunks.set(index,group);
   }
   releaseChunk(group){this.root.remove(group);group.traverse(object=>{if(object.isInstancedMesh)object.dispose();else if(object.userData.ownedGeometry)object.geometry.dispose();});}
   update(z){
-    this.lastZ=z;const current=Math.floor(z/CHUNK),before=2,ahead=this.quality==='low'?7:this.quality==='balanced'?9:11;
+    this.lastZ=z;const current=Math.floor(z/CHUNK),before=1,ahead=this.quality==='low'?6:this.quality==='balanced'?7:8;
     for(const[index,group]of this.chunks)if(index<current-before||index>current+ahead){this.releaseChunk(group);this.chunks.delete(index);}
     for(let index=current-before;index<=current+ahead;index++)if(!this.chunks.has(index))this.buildChunk(index);
+    if(this.shadowChunk!==current){
+      for(const[index,group]of this.chunks)group.traverse(object=>{if(object.isInstancedMesh)object.castShadow=Boolean(object.userData.shadowCandidate)&&index>=current-1&&index<=current+2;});
+      this.shadowChunk=current;
+    }
     this.mountains.position.set(riverCenter(z)*.3,-2,z);
   }
-  setQuality(quality){quality=quality==='medium'?'balanced':quality;if(quality===this.quality)return;this.quality=quality;for(const group of this.chunks.values())this.releaseChunk(group);this.chunks.clear();this.update(this.lastZ);}
+  setQuality(quality){quality=quality==='medium'?'balanced':quality;if(quality===this.quality)return;this.quality=quality;for(const group of this.chunks.values())this.releaseChunk(group);this.chunks.clear();this.shadowChunk=undefined;this.update(this.lastZ);}
   dispose(){
-    this.scene.remove(this.root);for(const group of this.chunks.values())this.releaseChunk(group);this.chunks.clear();this.box.dispose();this.needles.dispose();this.distantFir.dispose();this.minerals.dispose();
-    for(const material of[this.rockMaterial,this.groundMaterial,this.wetMaterial,this.leafMaterial,this.needleMaterial,this.barkMaterial])material.dispose();this.mountains.traverse(object=>{object.geometry?.dispose();object.material?.dispose();});
+    this.scene.remove(this.root);for(const group of this.chunks.values())this.releaseChunk(group);this.chunks.clear();this.box.dispose();this.needles.dispose();this.distantFir.dispose();
+    for(const material of[this.rockMaterial,this.groundMaterial,this.wetMaterial,this.leafMaterial,this.needleMaterial,this.farMaterial,this.barkMaterial])material.dispose();this.mountains.traverse(object=>{object.geometry?.dispose();object.material?.dispose();});
   }
 }

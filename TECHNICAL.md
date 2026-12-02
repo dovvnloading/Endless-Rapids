@@ -52,7 +52,7 @@ The visual direction combines natural water and atmospheric light with fine, ste
 
 The river uses a planar reflection pass and a custom shader. A locally generated wave-spectrum normal texture avoids a downloaded water texture. Surface displacement, Fresnel reflection, light highlights, bank/obstacle foam, and the kayak wake provide several independent visual motion cues. Warm directional light, hemisphere fill, soft shadows, distance fog, filmic tone mapping, and restrained bloom unify the scene.
 
-Graphics presets adjust resolution and scenery cost. The renderer also lowers internal resolution after sustained slow frames. This is a cost-control mechanism, not a guaranteed frame-rate target: GPU capability, browser driver, display resolution, and thermal throttling still matter. The low preset disables expensive shadow and bloom passes.
+Graphics presets adjust resolution, water tessellation, reflection frequency, and scenery cost. The renderer also lowers internal resolution after sustained slow frames. This is a cost-control mechanism, not a guaranteed frame-rate target: GPU capability, browser driver, display resolution, and thermal throttling still matter. The low preset disables shadow, bloom, and live planar reflection passes while retaining the animated river surface, foam, spray, and game behavior. Only nearby terrain chunks cast shadows. The paused scene is redrawn only when its view or graphics settings change.
 
 ## Audio
 

@@ -47,7 +47,7 @@ export class Atmosphere {
       vertexShader:'varying vec3 vDirection; void main(){ vDirection=position; vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position=p.xyww; }',
       fragmentShader:skyFragment,side:THREE.BackSide,depthWrite:false,fog:false,
     }));
-    this.sky.renderOrder=-100;
+    this.sky.renderOrder=1000;
     this.sky.frustumCulled=false;
     scene.add(this.sky);
     const rng=random(611);

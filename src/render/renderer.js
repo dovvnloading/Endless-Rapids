@@ -51,7 +51,7 @@ export class GameRenderer {
     this.scene.environmentIntensity=.45;texture.dispose();pmrem.dispose();
   }
   setQuality(quality) {
-    this.quality=quality;this.dynamicScale=1;this.renderer.shadowMap.enabled=quality!=='low';
+    this.quality=quality;this.dynamicScale=1;this.renderer.shadowMap.enabled=quality!=='low';this.sun.castShadow=quality!=='low';
     if(this.bloom)this.bloom.enabled=quality!=='low';
     this.world?.setQuality(quality);this.water?.setQuality(quality);this.atmosphere?.setQuality(quality);this.resize();
   }
@@ -76,7 +76,7 @@ export class GameRenderer {
     const frameStart=performance.now();
     const menu=screen==='menu',paused=screen==='paused',animate=paused?0:dt;
     this.time+=animate;this.transition=damp(this.transition,menu?0:1,2,dt);const t=this.time;
-    this.world.update(state.z,t,state.biomeIndex||0);this.props.update(objects,t);this.water.update(t,state,objects);
+    this.world.update(state.z,t,state.biomeIndex||0);this.props.update(objects,t);
     const bowHeight=surfaceHeight(state.x,state.z+1.2,t),sternHeight=surfaceHeight(state.x,state.z-1.2,t);
     this.kayak.group.position.set(state.x,.06+(bowHeight+sternHeight)*.5,state.z);
     this.kayak.group.rotation.y=damp(this.kayak.group.rotation.y,(state.steer||0)*.19,5,dt);
@@ -95,7 +95,7 @@ export class GameRenderer {
     this.camera.fov=damp(this.camera.fov,menu?55:state.boosting&&this.shakeEnabled?67:59,2.5,dt);this.camera.updateProjectionMatrix();
     this.sun.position.set(center+this.sunDirection.x*110,110*this.sunDirection.y,state.z+40+this.sunDirection.z*110);this.sun.target.position.set(center,0,state.z+40);
     this.fill.position.set(center+30,75,state.z-95);this.fill.target.position.set(center,0,state.z+100);
-    this.atmosphere.update(state.z,t,this.camera);this.renderer.info.reset();this.updateMs=performance.now()-frameStart;
+    this.water.update(t,state,objects,this.camera);this.atmosphere.update(state.z,t,this.camera);this.renderer.info.reset();this.updateMs=performance.now()-frameStart;
     const drawStart=performance.now();this.composer.render();this.renderMs=performance.now()-drawStart;
     this.lastScreen=screen;this.needsRender=false;
     if(frameDt>.035&&screen==='playing')this.lowFrames+=Math.min(frameDt,.25);else this.lowFrames=Math.max(0,this.lowFrames-dt*.5);

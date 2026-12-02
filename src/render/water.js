@@ -68,6 +68,7 @@ uniform vec3 sunDirection;
 uniform vec3 eye;
 uniform vec3 boatPosition;
 uniform float boatSpeed;
+uniform float liveReflection;
 uniform vec4 obstacles[24];
 varying vec4 mirrorCoord;
 varying vec4 worldPosition;
@@ -104,7 +105,8 @@ void main() {
   float fresnel = .035 + .90 * pow(1.0-max(0.0,dot(view,normal)), 4.2);
   vec2 distortion = normal.xz * min(.023, .35 / max(dist, 1.0));
   vec2 reflectionUV = mirrorCoord.xy / mirrorCoord.w + distortion;
-  vec3 reflection = texture2D(mirrorSampler, clamp(reflectionUV, .002, .998)).rgb;
+  vec3 reflection = vec3(.19,.36,.39);
+  if (liveReflection > .5) reflection = texture2D(mirrorSampler, clamp(reflectionUV, .002, .998)).rgb;
   float shallow = smoothstep(.48,1.12,edge);
   float caustic = pow(.5+.5*sin(p.x*3.7 + sin(p.y*3.1-time*1.3)*1.5 + time),8.0);
   caustic *= pow(.5+.5*sin(p.y*3.3+sin(p.x*2.6+time)*1.8),3.0);
@@ -142,6 +144,8 @@ void main() {
     if (obstacle.w > .0) {
       vec2 d = p-obstacle.xy;
       float radius = obstacle.z;
+      float trailWidth = radius + .25 + max(d.y,0.0)*.12;
+      if (d.y < -radius-2.0 || d.y > radius+9.0 || abs(d.x) > max(radius+2.0,trailWidth*3.0)) continue;
       float ring = exp(-pow((length(d*vec2(1.0,.85))-radius)*3.5,2.0));
       float trail = exp(-pow(d.x/(radius+.25+max(d.y,0.0)*.12),2.0)) * smoothstep(0.0,.8,d.y) * (1.0-smoothstep(radius, radius+9.0,d.y));
       foam += (ring*.5+trail*.48)*foamNoise;
@@ -158,7 +162,7 @@ void main() {
 export class RiverWater {
   constructor(scene, sunDirection, quality = 'high') {
     this.normals = normalTexture();
-    this.mesh = new Water(new THREE.PlaneGeometry(200, 680, 100, 440), {
+    this.mesh = new Water(waterGeometry(quality), {
       textureWidth: quality === 'low' ? 256 : 768,
       textureHeight: quality === 'low' ? 256 : 768,
       waterNormals: this.normals,
@@ -175,26 +179,35 @@ export class RiverWater {
     this.mesh.material.fragmentShader = fragmentShader;
     this.mesh.material.uniforms.boatPosition = { value: new THREE.Vector3() };
     this.mesh.material.uniforms.boatSpeed = { value: 0 };
+    this.mesh.material.uniforms.liveReflection = { value: quality === 'low' ? 0 : 1 };
     this.mesh.material.uniforms.obstacles = { value: Array.from({length:24},()=>new THREE.Vector4()) };
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
     this._reflect = this.mesh.onBeforeRender;
+    this.geometryQuality = quality;
     this.frame = 0;
     this.setQuality(quality);
     scene.add(this.mesh);
   }
   setQuality(quality) {
     this.quality = quality;
+    if (this.geometryQuality !== quality) {
+      this.mesh.geometry.dispose();
+      this.mesh.geometry = waterGeometry(quality);
+      this.geometryQuality = quality;
+    }
+    this.mesh.material.uniforms.liveReflection.value = quality === 'low' ? 0 : 1;
     const size = quality === 'high' ? 768 : quality === 'balanced' ? 512 : 256;
     this.mesh.material.uniforms.mirrorSampler.value.renderTarget?.setSize(size, size);
     this.mesh.onBeforeRender = (...args) => {
-      if (this.frame++ % (this.quality === 'high' ? 1 : 2) === 0) this._reflect(...args);
+      if (this.quality !== 'low' && this.frame++ % (this.quality === 'high' ? 2 : 3) === 0) this._reflect(...args);
     };
   }
-  update(time, state, objects) {
+  update(time, state, objects, camera) {
     this.mesh.position.z = Math.floor(state.z / 20) * 20 + 220;
     const u = this.mesh.material.uniforms;
     u.time.value = time;
+    if (camera) u.eye.value.copy(camera.position);
     u.boatPosition.value.set(state.x, 0, state.z);
     u.boatSpeed.value = state.speed;
     let i = 0;
@@ -211,6 +224,11 @@ export class RiverWater {
     else reflection?.dispose();
     this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.normals.dispose();
   }
+}
+
+function waterGeometry(quality) {
+  const segments = quality === 'high' ? [100, 440] : quality === 'balanced' ? [80, 300] : [48, 160];
+  return new THREE.PlaneGeometry(200, 680, ...segments);
 }
 
 export function surfaceHeight(x, z, time) {

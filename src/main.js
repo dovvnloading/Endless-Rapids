@@ -25,6 +25,7 @@ let frameId = 0;
 let previousTime = performance.now();
 let hudClock = 0;
 let averageFPS = 60;
+let averageFrameTime = 1 / 60;
 let statsPanel = null;
 let statsClock = 0;
 
@@ -273,7 +274,8 @@ function stepFrame(now) {
   const dt = Math.min(realDt, 0.075);
   previousTime = now;
   if (document.hidden) return;
-  averageFPS += (1 / Math.max(realDt, 1 / 240) - averageFPS) * 0.04;
+  averageFrameTime += (Math.min(realDt, .5) - averageFrameTime) * .04;
+  averageFPS = 1 / Math.max(averageFrameTime, 1 / 240);
 
   let visibleState;
   let objects;
