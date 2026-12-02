@@ -94,8 +94,10 @@ void main(){
   // Fractured whitewater interior, leaving dark water visible through gaps.
   float perforation=smoothstep(.23,.82,bubbles*.62+breakup*.38);
   float fringe=1.0-smoothstep(.11,.40,abs(vUv.x-.5));
-  float alpha=vOpacity*(strand*.72+fringe*.28)*perforation;
-  alpha*=mix(.85,.66,vBank);
+  // Preserve perforations but keep enough optical density to register from
+  // the moving kayak; the original two hard multiplications made it vanish.
+  float alpha=vOpacity*(.22+.78*strand)*(.34+.66*perforation);
+  alpha*=mix(.96,.75,vBank);
   if(alpha<.035)discard;
   vec3 cold=vec3(.42,.56,.61),white=vec3(.81,.89,.89);
   vec3 tint=mix(cold,white,clamp(.31+.42*breakup+.25*fringe,0.0,1.0));
@@ -155,7 +157,7 @@ export class FoamRibbons {
         if(hash(seed,17)>.72)continue;
         const zz=cell*cellLength+hash(seed,23)*cellLength;
         const x=riverCenter(zz)+side*(riverWidth(zz)-.55-hash(seed,13)*.54);
-        const opacity=.37+hash(seed,19)*.31;
+        const opacity=.43+hash(seed,19)*.29;
         const dx=(riverCenter(zz+2)-riverCenter(zz-2))/4;
         append(x,zz,.55+hash(seed,11)*.83,2.8+hash(seed,37)*3.9,
           -Math.atan(dx),side,zz,opacity,hash(seed,41));
@@ -175,7 +177,7 @@ export class FoamRibbons {
         const x=o.x+side*(radius*.61+length*.48);
         const scaleWidth=(radius*.43+.22)*(side<0?.91:1.10);
         append(x,zz,scaleWidth,3.8+radius*3.1+hash(baseId,53)*2.6,
-          (hash(baseId,34)-.5)*.34,side*2,zz,.46+hash(baseId,61)*.32,hash(baseId,31+side));
+          (hash(baseId,34)-.5)*.34,side*2,zz,.55+hash(baseId,61)*.30,hash(baseId,31+side));
         eddy++;
       }
     }
