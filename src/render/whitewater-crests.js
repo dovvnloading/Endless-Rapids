@@ -54,15 +54,16 @@ void main(){
   float fold=sin(uv.y*3.14159265);
   float reach=(.65+.35*sin(phase+uv.x*5.7+time*.43));
   float curl=instanceData.x*fold*edge*reach;
-  wp.y=waveHeight(surface,time)+.026+curl*(.12+.12*uv.y);
+  float torn=(.75+.25*sin(uv.x*22.0+instanceData.w*6.283+time*.32));
+  wp.y=waveHeight(surface,time)+.025+curl*(.19+.23*uv.y)*torn;
   // Lip projects slightly into the downstream current at the high point.
-  wp.z+=curl*.16*sin(uv.y*3.14159265);
+  wp.z+=curl*.29*sin(uv.y*3.14159265);
   vFlow=wp.xz;
   vUv=uv;
   vLift=curl;
   float ends=smoothstep(.0,.11,uv.x)*(1.0-smoothstep(.88,1.0,uv.x));
   float nose=smoothstep(.0,.22,uv.y)*(1.0-smoothstep(.74,1.0,uv.y));
-  vFade=instanceData.z*ends*nose;
+  vFade=instanceData.z*ends*nose*(.82+.18*sin(uv.x*16.3+instanceData.w*6.283));
   vec4 mvPosition=viewMatrix*vec4(wp,1.0);
   gl_Position=projectionMatrix*mvPosition;
   #include <fog_vertex>
@@ -86,7 +87,7 @@ void main(){
   float aerated=smoothstep(.26,.64,ragged)*(.58+.42*smoothstep(.31,.72,bubbles));
   // Worn, translucent foam sheets with a brighter, thinner forward rim.
   float lip=exp(-pow((vUv.y-.48)*4.3,2.0));
-  float alpha=vFade*clamp(aerated*.76+lip*(.24+.34*aerated),0.0,1.0);
+  float alpha=vFade*clamp(aerated*.79+lip*(.27+.39*aerated),0.0,1.0);
   alpha*=smoothstep(.035,.16,vLift+.045);
   if(alpha<.012)discard;
   vec3 shadowed=vec3(.36,.55,.58),sunlit=vec3(.75,.86,.88);
