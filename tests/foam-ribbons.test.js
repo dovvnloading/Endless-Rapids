@@ -80,3 +80,29 @@ test('four-point hull buoyancy follows the same water field and stays bounded',(
     assert.ok(Object.values(pose).every(Number.isFinite));
   }
 });
+
+test('swash ribbons remain deterministic across streamed river sections',()=>{
+  const {flow,hydraulic,ribbons}=setup();
+  const matrixA=new THREE.Matrix4(),matrixB=new THREE.Matrix4();
+  for(let chunk=-4;chunk<=45;chunk++){
+    const z=chunk*36+.31,zz=z+15;
+    const rock={id:chunk+100,type:'rock',x:riverCenter(zz)+2.1,z:zz,radius:1.1};
+    const first=ribbons.update(z,1.2,[rock],'high');
+    assert.ok(first>0&&first<=112);
+    const poses=Array.from(ribbons.mesh.instanceMatrix.array.slice(0,first*16));
+    const banks=ribbons.bankCount,eddies=ribbons.eddyCount;
+    const second=ribbons.update(z,13.7,[rock],'high');
+    assert.equal(first,second);
+    assert.equal(ribbons.bankCount,banks);
+    assert.equal(ribbons.eddyCount,eddies);
+    assert.deepEqual(Array.from(ribbons.mesh.instanceMatrix.array.slice(0,second*16)),poses,
+      'streamed foam should not jump when only the clock advances');
+    for(let i=0;i<ribbons.mesh.count;i++){
+      ribbons.mesh.getMatrixAt(i,matrixA);
+      const p=new THREE.Vector3().setFromMatrixPosition(matrixA);
+      assert.ok(Number.isFinite(p.x)&&Number.isFinite(p.z));
+      assert.ok(p.z>=z-30&&p.z<=z+150);
+    }
+  }
+  ribbons.dispose();flow.dispose();hydraulic.dispose();
+});
