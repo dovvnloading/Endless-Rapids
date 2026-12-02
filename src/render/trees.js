@@ -9,9 +9,11 @@ export const TREE_SPECIES = [
   { name:'Alpine fir', start:.18, spread:.224, tiers:9, limbs:5, droop:.12, rise:.26, taper:1.05, height:[8,15], foliage:'#426b59', tips:'#7e9d79', bark:'#736452', tile:1 },
   { name:'Lodgepole pine', start:.40, spread:.212, tiers:8, limbs:4, droop:.07, rise:.32, taper:.58, height:[10,21], foliage:'#526e43', tips:'#8b9b63', bark:'#92765a', tile:2 },
   { name:'Alpine larch', start:.23, spread:.203, tiers:9, limbs:4, droop:.29, rise:.22, taper:.70, height:[8,17], foliage:'#647d43', tips:'#a2b36b', bark:'#795b48', tile:3 },
+  { name:'Quaking aspen', start:.35, spread:.235, height:[8,17], foliage:'#547c3d', tips:'#a9c57a', bark:'#d0d0b9', barkTile:4, tile:5, broadleaf:true },
+  { name:'River alder', start:.19, spread:.32, height:[5.5,10.5], foliage:'#355b38', tips:'#80a66a', bark:'#81786b', barkTile:7, tile:6, broadleaf:true },
 ];
 export const TREE_VARIANTS = TREE_SPECIES.length * 2;
-const TAU=Math.PI*2, TILE=512, ATLAS=TILE*2, PAD=9;
+const TAU=Math.PI*2, TILE=512, ATLAS_W=TILE*4, ATLAS_H=TILE*2, PAD=9;
 const add=(a,b)=>a.map((v,i)=>v+b[i]);
 const sub=(a,b)=>a.map((v,i)=>v-b[i]);
 const mul=(a,s)=>a.map(v=>v*s);
@@ -19,18 +21,18 @@ const lerp=(a,b,t)=>add(a,mul(sub(b,a),t));
 const unit=a=>mul(a,1/(Math.hypot(...a)||1));
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const mix=(a,b,t)=>a+(b-a)*t;
-const uv=(tile,u,v)=>[(tile%2*TILE+PAD+u*(TILE-2*PAD))/ATLAS,(Math.floor(tile/2)*TILE+PAD+v*(TILE-2*PAD))/ATLAS];
+const uv=(tile,u,v)=>[(tile%4*TILE+PAD+u*(TILE-2*PAD))/ATLAS_W,(Math.floor(tile/4)*TILE+PAD+v*(TILE-2*PAD))/ATLAS_H];
 
-// One generated atlas shared by every tree: opaque bark and three actual
-// needle arrangements. Alpha-tested rather than blended, so cards sort
+// One generated atlas shared by every tree: three bark surfaces and five actual
+// needle/leaf arrangements. Alpha-tested rather than blended, so cards sort
 // correctly, write depth, and cast cutout shadows in the reflection pass.
 // No image downloads, canvas, DOM, or runtime dependencies beyond Three.
 export function createTreeAtlas(){
-  const data=new Uint8Array(ATLAS*ATLAS*4), rng=random(74923);
+  const data=new Uint8Array(ATLAS_W*ATLAS_H*4), rng=random(74923);
   // Keep transparent texels color-dilated so filtered needle edges do not turn black.
   for(let i=0;i<data.length;i+=4)data[i]=data[i+1]=data[i+2]=205;
   const set=(tile,x,y,g,a)=>{
-    const i=((Math.floor(tile/2)*TILE+y)*ATLAS+tile%2*TILE+x)*4;
+    const i=((Math.floor(tile/4)*TILE+y)*ATLAS_W+tile%4*TILE+x)*4;
     if(a>=data[i+3]){data[i]=data[i+1]=data[i+2]=g;data[i+3]=a;}
   };
   const phase=Array.from({length:19},()=>rng()*TAU);
@@ -40,6 +42,23 @@ export function createTreeAtlas(){
     const fine=Math.sin(u*TAU*39+Math.sin(v*TAU*3+phase[2])*1.8);
     const ridge=Math.pow(Math.max(0,fissure),6);
     set(0,x,y,Math.round(Math.max(76,Math.min(250,199-ridge*81+fine*15+(rng()-.5)*33))),255);
+  }
+  // Aspen's silver-white bark has dark, horizontal lenticels and old branch scars.
+  // Alder is mottled grey, not the dark vertical fissures of a conifer.
+  const scars=random(52911);
+  const eyes=Array.from({length:39},()=>[scars(),scars(),.018+scars()*.083,.003+scars()*.012]);
+  for(let y=0;y<TILE;y++)for(let x=0;x<TILE;x++){
+    const u=x/TILE,v=y/TILE;
+    let white=232+Math.sin(u*TAU*7+Math.sin(v*10)*.5)*9+(rng()-.5)*16;
+    for(const [cx,cy,rx,ry] of eyes){
+      const dx=Math.min(Math.abs(u-cx),1-Math.abs(u-cx))/rx,dy=(v-cy)/ry;
+      const eye=dx*dx+dy*dy;
+      if(eye<1)white=Math.min(white,65+eye*75);
+    }
+    set(4,x,y,Math.round(Math.max(45,Math.min(255,white))),255);
+    const mottled=Math.sin(u*29+Math.sin(v*17)*2)*Math.sin(v*27+u*13);
+    const crease=Math.pow(Math.max(0,Math.sin(u*TAU*11+Math.sin(v*9))),12);
+    set(7,x,y,Math.round(Math.max(65,Math.min(240,181+mottled*26-crease*46+(rng()-.5)*27))),255);
   }
   // Rasterize tapered antialiased twigs and needles into their atlas tiles.
   function stroke(tile,a,b,width,gray,taper=.6){
@@ -75,7 +94,7 @@ export function createTreeAtlas(){
       for(const side of [-1,1]){
         const a=stem(t+(r()-.5)*.025),b=[a[0]+side*spread*(.82+r()*.21),Math.min(.96,a[1]+.14+(1-t)*.075)];
         stroke(tile,a,b,1.7,181,.25);
-        needles(a,b,tile===1?13:tile===2?7:9,tile===1?.070:tile===2?.133:.096,tile===2?2.05:1.95);
+        needles(a,b,tile===1?13:tile===2?7:9,tile===1?.070:tile===2?.133:.096,tile===2?2.4:2.25);
         if(tile===3){
           // Soft, radial tufts at spur shoots rather than a solid fern edge.
           for(let k=1;k<5;k++){
@@ -85,18 +104,49 @@ export function createTreeAtlas(){
         }
       }
     }
-    needles(stem(.08),stem(.97),tile===2?22:36,tile===2?.095:.060,1.9);
+    needles(stem(.08),stem(.97),tile===2?25:40,tile===2?.105:.068,2.1);
   }
-  const texture=new THREE.DataTexture(data,ATLAS,ATLAS,THREE.RGBAFormat);
+  // Individually rasterized, pointed and serrated leaf silhouettes with a midrib.
+  function leaf(tile,root,tip,width,gray){
+    const len=TILE-2*PAD,ax=PAD+root[0]*len,ay=PAD+root[1]*len,bx=PAD+tip[0]*len,by=PAD+tip[1]*len;
+    const dx=bx-ax,dy=by-ay,dist=Math.hypot(dx,dy)||1,hw=width*len/2;
+    for(let y=Math.max(PAD,Math.floor(Math.min(ay,by)-hw-2));y<=Math.min(TILE-PAD-1,Math.ceil(Math.max(ay,by)+hw+2));y++){
+      for(let x=Math.max(PAD,Math.floor(Math.min(ax,bx)-hw-2));x<=Math.min(TILE-PAD-1,Math.ceil(Math.max(ax,bx)+hw+2));x++){
+        const t=((x-ax)*dx+(y-ay)*dy)/(dist*dist);if(t<0||t>1)continue;
+        const d=Math.abs((x-ax)*dy-(y-ay)*dx)/dist;
+        const outline=hw*Math.pow(Math.sin(Math.PI*t),tile===5?.63:.86)*(1+.045*Math.sin(t*TAU*12));
+        const alpha=Math.round(255*Math.max(0,Math.min(1,outline+.65-d)));
+        const rib=Math.exp(-d*.8)*17,veins=Math.max(0,Math.cos(t*TAU*8-d*.17))*7;
+        if(alpha)set(tile,x,y,Math.round(Math.min(255,gray+rib+veins+(1-t)*7)),alpha);
+      }
+    }
+  }
+  for(let tile=5;tile<=6;tile++){
+    const r=random(82731+tile*715),stem=t=>[.5+Math.sin(t*8)*.024,t];
+    for(let i=0;i<12;i++)stroke(tile,stem(.04+i*.073),stem(.04+(i+1)*.073),2.1,163,.78);
+    for(let i=0;i<9;i++)for(const sign of [-1,1]){
+      const t=.14+i*.080+(sign===1?.021:0),a=stem(t),b=[a[0]+sign*(.14+.18*Math.sin(Math.PI*t)),Math.min(.95,t+.13)];
+      stroke(tile,a,b,1.4,180,.5);
+      for(let j=0;j<3;j++){
+        const p=[mix(a[0],b[0],.30+j*.28),mix(a[1],b[1],.30+j*.28)];
+        const size=(tile===5?.112:.143)*(.80+r()*.34);
+        const end=[p[0]+sign*size*(.55+r()*.42),p[1]+size*(j%2===0?.80:-.46)];
+        leaf(tile,p,end,size*(tile===5?.91:.62),185+Math.round(r()*51));
+      }
+      leaf(tile,b,[b[0]+sign*.075,b[1]+.095],tile===5?.092:.080,228);
+    }
+    leaf(tile,stem(.85),stem(.985),.105,235);
+  }
+  const texture=new THREE.DataTexture(data,ATLAS_W,ATLAS_H,THREE.RGBAFormat);
   texture.colorSpace=THREE.SRGBColorSpace;
   texture.magFilter=THREE.LinearFilter;texture.minFilter=THREE.LinearMipmapLinearFilter;
   texture.generateMipmaps=true;texture.anisotropy=4;texture.needsUpdate=true;
-  texture.name='Procedural bark and needle atlas';
+  texture.name='Procedural forest bark, needles and broadleaf atlas';
   return texture;
 }
 
 class TreeBuilder {
-  constructor(spec,rng){this.spec=spec;this.rng=rng;this.p=[];this.c=[];this.uv=[];this.indices=[];
+  constructor(spec,rng){this.spec=spec;this.rng=rng;this.p=[];this.c=[];this.uv=[];this.indices=[];this.seams=[];
     this.bark=new THREE.Color(spec.bark);this.leaf=new THREE.Color(spec.foliage);this.tips=new THREE.Color(spec.tips);this.color=new THREE.Color();}
   vertex(p,col,shade,tile,u,v){
     const i=this.p.length/3;this.p.push(...p);this.c.push(col.r*shade,col.g*shade,col.b*shade);this.uv.push(...uv(tile,u,v));return i;
@@ -109,7 +159,8 @@ class TreeBuilder {
       for(let j=0;j<=sides;j++){
         const a=(j%sides)*TAU/sides,rr=radii[i]*(1+.09*Math.sin(a*3+phase)+.045*Math.cos(a*5+i*.8));
         const p=add(points[i],add(mul(u,Math.cos(a)*rr),mul(v,Math.sin(a)*rr)));
-        this.vertex(p,this.bark,shade*(.88+.12*Math.sin(a*3+phase)),0,j/sides,i/(points.length-1));
+        this.vertex(p,this.bark,shade*(.88+.12*Math.sin(a*3+phase)),this.spec.barkTile||0,j/sides,i/(points.length-1));
+        if(j===sides)this.seams.push([base+i*stride,base+i*stride+j]);
         if(i<points.length-1&&j<sides){const k=base+i*stride+j;this.indices.push(k,k+1,k+stride,k+1,k+stride+1,k+stride);}
       }
     }
@@ -117,7 +168,7 @@ class TreeBuilder {
   // A curved, tapered spray with a midrib. Secondary sprays radiate from
   // real limbs; they are neither camera-facing billboards nor solid cones.
   spray(a,b,width,roll,tone,detail){
-    const dir=unit(sub(b,a)),side=unit(cross([0,1,0],dir));
+    const dir=unit(sub(b,a)),side=unit(cross(Math.abs(dir[1])>.985?[0,0,1]:[0,1,0],dir));
     const normal=unit(cross(dir,side));
     const lateral=add(mul(side,Math.cos(roll)),mul(normal,Math.sin(roll)));
     const up=unit(cross(dir,lateral)),base=this.p.length/3;
@@ -125,9 +176,10 @@ class TreeBuilder {
     for(let i=0;i<rows.length;i++){
       const t=rows[i],center=add(lerp(a,b,t),mul(up,Math.sin(t*Math.PI)*width*.16));
       const half=width*.5*(.56+.44*Math.sin(t*Math.PI));
-      this.color.copy(this.leaf).lerp(this.tips,Math.min(.88,tone*.57+t*.24));
-      this.vertex(add(center,mul(lateral,-half)),this.color,.79+t*.19,this.spec.tile,0,t);
-      this.vertex(add(center,mul(lateral,half)),this.color,.87+t*.19,this.spec.tile,1,t);
+      this.color.copy(this.leaf).lerp(this.tips,Math.min(.88,tone*.52+t*.27));
+      const ambient=.72+.28*Math.min(1,center[1]*1.2+Math.hypot(center[0],center[2])*2.1);
+      this.vertex(add(center,mul(lateral,-half)),this.color,ambient*(.78+t*.20),this.spec.tile,0,t);
+      this.vertex(add(center,mul(lateral,half)),this.color,ambient*(.87+t*.19),this.spec.tile,1,t);
       if(i<rows.length-1){const k=base+i*2;this.indices.push(k,k+1,k+2,k+1,k+3,k+2);}
     }
   }
@@ -136,13 +188,20 @@ class TreeBuilder {
     g.setAttribute('position',new THREE.Float32BufferAttribute(this.p,3));
     g.setAttribute('color',new THREE.Float32BufferAttribute(this.c,3));
     g.setAttribute('uv',new THREE.Float32BufferAttribute(this.uv,2));
-    g.setIndex(this.indices);g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere();
+    g.setIndex(this.indices);g.computeVertexNormals();
+    const normal=g.attributes.normal;
+    for(const [a,b] of this.seams){const n=unit([normal.getX(a)+normal.getX(b),normal.getY(a)+normal.getY(b),normal.getZ(a)+normal.getZ(b)]);normal.setXYZ(a,...n);normal.setXYZ(b,...n);}
+    g.computeBoundingBox();g.computeBoundingSphere();
     return g;
   }
 }
 
 export function buildTreeGeometry(variant,detail='near'){
-  const species=Math.floor(variant/2),spec=TREE_SPECIES[species],rng=random(84537+variant*19373);
+  const species=Math.floor(variant/2),base=TREE_SPECIES[species],rng=random(84537+variant*19373);
+  // The two warm variants are autumn morphs with their own skeletons.
+  const spec=variant%2===1&&species===3?{...base,foliage:'#a77d32',tips:'#e2bc61'}:
+    variant%2===1&&species===4?{...base,foliage:'#b68c37',tips:'#e4ca66'}:base;
+  if(spec.broadleaf)return buildBroadleaf(variant,spec,detail);
   const high=detail==='near',mid=detail==='mid',b=new TreeBuilder(spec,random(9173+variant*4177)),roots=random(47581+variant*391);
   const yaw=rng()*TAU,lean=.013+rng()*.045,asym=.86+rng()*.29,phase=rng()*TAU;
   const trunkAt=t=>[Math.cos(yaw)*lean*t*t+Math.sin(t*7+phase)*.012*t,t,Math.sin(yaw)*lean*t*t+Math.cos(t*8+phase)*.011*t];
@@ -184,24 +243,81 @@ export function buildTreeGeometry(variant,detail='near'){
       const radius=baseRadius*(.27-.17*f);
       b.tube([origin,middle,tip],[radius,radius*.57,.0011],high?5:4,.85+l.tone*.16);
     }
-    const stages=high?[.24,.49,.72]:mid?[.37,.70]:[.49];
+    const stages=high?[.24,.49,.72]:mid?[.32,.70]:[.48];
     for(const u of stages){
       const p=u<.5?lerp(origin,middle,u*2):lerp(middle,tip,(u-.5)*2);
       for(const sign of [-1,1]){
         const reach=spread*(.48-.21*u),forward=spread*(.25+.07*u);
         const end=add(p,add(mul(d,forward),add(mul(side,sign*reach),[0,spread*(.08+spec.rise*.21),0])));
-        b.spray(p,end,Math.max(.019,spread*(species===1?.54:species===2?.40:.47)),sign*(.20+l.skew)+l.tone*.4,l.tone,high);
+        b.spray(p,end,Math.max(.019,spread*(species===1?.67:species===2?.51:.60)),sign*(.39+l.skew)+l.tone*.55,l.tone,high);
       }
     }
     const start=lerp(middle,tip,.12);
-    b.spray(start,add(tip,add(mul(d,spread*.15),[0,.017,0])),Math.max(.022,spread*.51),l.skew,l.tone+.15,high);
+    b.spray(start,add(tip,add(mul(d,spread*.15),[0,.017,0])),Math.max(.022,spread*.64),l.skew,l.tone+.15,high);
     // Tilted upper spray adds a second volume layer and covers bare middles.
-    if(high||mid)b.spray(lerp(origin,middle,.48),add(middle,add(mul(d,spread*.40),[0,spread*.22+.014,0])),Math.max(.018,spread*.39),Math.PI*.37+l.skew,l.tone*.8,high);
+    if(high||mid)b.spray(lerp(origin,middle,.48),add(middle,add(mul(d,spread*.40),[0,spread*.22+.014,0])),Math.max(.018,spread*.49),Math.PI*.37+l.skew,l.tone*.8,high);
+  }
+  // Extra hanging sprays make the profile volumetric from the low river camera.
+  if(high)for(const l of limbs){
+    if(l.f>.82)continue;
+    const a=lerp(l.middle,l.tip,.20),tip=add(l.tip,add(mul(l.side,l.spread*.15),[0,-l.spread*(species===0?.35:.21),0]));
+    b.spray(a,tip,l.spread*.47,1.1+l.skew,l.tone*.65,true);
   }
   // A living leader and narrow top whorl; no detached cap or perfect cone.
   for(let j=0;j<(high?5:3);j++){
     const a=j*TAU/(high?5:3)+phase,d=[Math.cos(a),0,Math.sin(a)];
     b.spray(trunkAt(.91),add(trunkAt(.99),mul(d,.025)),.033,j*.67,.72,high);
+  }
+  return b.finish(spec.name+' '+(variant%2+1)+' '+detail);
+}
+
+// Broadleaf crowns grow ascending forks with recursive lateral twigs instead
+// of radial conifer whorls. Aspen is upright and light; alder grows spreading
+// multi-stem crowns adapted to the bank. LODs share the same seeded skeleton.
+function buildBroadleaf(variant,spec,detail){
+  const rng=random(61073+variant*19031),b=new TreeBuilder(spec,random(3107+variant*449));
+  const high=detail==='near',mid=detail==='mid',alder=spec.tile===6;
+  const phase=rng()*TAU,lean=.024+rng()*.07,baseRadius=alder?.026:.019;
+  const trunk=t=>[Math.cos(phase)*lean*t*t+Math.sin(t*9+phase)*.009*t,t,Math.sin(phase)*lean*t*t+Math.cos(t*8+phase)*.011*t];
+  const rings=high?12:mid?8:6,points=[],radii=[];
+  for(let i=0;i<=rings;i++){
+    const t=i/rings;points.push(trunk(t-.018*(1-t)));
+    radii.push(Math.max(.001,baseRadius*Math.pow(1-t,.77)*(i===0?1.65:1)));
+  }
+  b.tube(points,radii,high?10:mid?7:5);
+  const limbs=[],count=alder?10:12;
+  for(let i=0;i<count;i++){
+    const f=i/(count-1),start=spec.start+f*(.90-spec.start)+(rng()-.5)*.07;
+    const angle=phase+i*2.399+(rng()-.5)*.9,d=[Math.cos(angle),0,Math.sin(angle)],side=[-d[2],0,d[0]];
+    const spread=spec.spread*(.48+.61*Math.sin(Math.PI*(f*.91+.08)))*(.75+rng()*.33);
+    const rise=(1-start)*(.55+rng()*.34),origin=trunk(start);
+    const midPoint=add(origin,add(mul(d,spread*.43),[0,rise*.55,0]));
+    const end=add(origin,add(mul(d,spread),[0,rise,0]));
+    limbs.push({origin,midPoint,end,d,side,spread,rise,tone:rng(),f});
+  }
+  for(const l of limbs){
+    const {origin,midPoint,end,d,side,spread,rise,tone,f}=l;
+    b.tube([origin,midPoint,end],[baseRadius*(alder?.48:.33)*(1-f*.63),baseRadius*.17,.001],high?6:mid?4:3,.91+tone*.1);
+    const forks=[.38,.68,.88];
+    for(const [k,u] of forks.entries()){
+      if(!high&&!mid&&k===0)continue;
+      const p=u<.5?lerp(origin,midPoint,u*2):lerp(midPoint,end,(u-.5)*2);
+      for(const sign of [-1,1]){
+        const reach=spread*(.52-u*.22),q=add(p,add(mul(side,sign*reach),add(mul(d,spread*.16),[0,Math.max(.026,rise*.20),0])));
+        if(high||mid)b.tube([p,lerp(p,q,.53),q],[baseRadius*.12,.0018,.00055],high?4:3,.87+tone*.18);
+        const w=Math.max(.044,spread*(alder?.58:.49));
+        b.spray(p,add(q,[0,.025,0]),w,sign*.55+tone*.44,tone,high);
+        b.spray(lerp(p,q,.40),add(q,add(mul(d,.04),[0,.048,0])),w*.83,sign*1.35,tone+.15,high);
+        if(high)b.spray(lerp(p,q,.15),add(q,add(mul(side,sign*.025),[0,-.032,0])),w*.93,sign*.27-tone*.52,tone*.75,true);
+      }
+    }
+    const q=add(end,add(mul(d,.025),[0,.045,0]));
+    b.spray(midPoint,q,Math.max(.047,spread*.68),.55+tone,tone,high);
+    b.spray(lerp(midPoint,end,.35),q,Math.max(.047,spread*.56),1.58+tone,tone+.14,high);
+  }
+  for(let j=0;j<4;j++){
+    const a=phase+j*TAU/4,d=[Math.cos(a),0,Math.sin(a)];
+    b.spray(trunk(.87),add(trunk(.985),mul(d,.04)),.075,j*.87,.80,high);
   }
   return b.finish(spec.name+' '+(variant%2+1)+' '+detail);
 }
@@ -213,10 +329,10 @@ export function forestLayout(index,side,biome=0){
   const result=[],tints=['#f4f5e9','#e8f1f4','#ffe9bc'];
   const choose=(z,offset)=>{
     const grove=.5+.5*Math.sin(z*.043+side*2.1+Math.sin(z*.017)*1.6);
-    const weights=biome===2?[.22,.19,.25,.34]:biome===1?[.39,.20,.31,.10]:[.35,.32,.20,.13];
-    const adjusted=weights.map((w,i)=>w*(i===0?.68+grove*.75:i===1?1.35-grove*.65:i===2?.70+offset/92:1));
+    const weights=biome===2?[.17,.15,.20,.23,.19,.06]:biome===1?[.28,.19,.25,.08,.08,.12]:[.27,.24,.17,.11,.10,.11];
+    const adjusted=weights.map((w,i)=>w*(i===0?.68+grove*.75:i===1?1.35-grove*.65:i===2?.70+offset/92:i===4?.65+grove*.8:i===5?Math.max(.06,2.1-offset/15):1));
     let pick=rng()*adjusted.reduce((a,b)=>a+b,0),species=0;
-    while(species<3&&pick>=adjusted[species])pick-=adjusted[species++];
+    while(species<TREE_SPECIES.length-1&&pick>=adjusted[species])pick-=adjusted[species++];
     return species;
   };
   for(const outer of [false,true]){
@@ -225,9 +341,10 @@ export function forestLayout(index,side,biome=0){
       const zz=(i+.1+rng()*.8)/count*36,z=index*36+zz;
       const grove=.5+.5*Math.sin(z*.078+side*1.7);
       const offset=outer?33+rng()*40:5.8+rng()*19+grove*5;
-      const species=choose(z,offset),spec=TREE_SPECIES[species],variant=species*2+Math.floor(rng()*2);
-      const age=rng(),height=mix(spec.height[0],spec.height[1],age)*(outer?.94:1)*(rng()<.15?.69:1);
-      const width=.84+rng()*.34,rotation=rng()*TAU,variation=.82+rng()*.25,lean=(rng()-.5)*.045;
+      const species=choose(z,offset),spec=TREE_SPECIES[species],morph=rng();
+      const variant=species*2+(species===3||species===4?Number(morph<(biome===2?.82:.10)):Math.floor(morph*2));
+      const age=rng(),height=mix(spec.height[0],spec.height[1],age)*(outer?.94:1)*(rng()<.15?(species===5?.90:.69):1);
+      const width=.80+rng()*.43,rotation=rng()*TAU,variation=.79+rng()*.30,lean=(rng()-.5)*.065;
       if(result.some(p=>Math.hypot(p.zz-zz,p.offset-offset)<3.4))continue;
       result.push({zz,offset,variant,height,width,rotation,variation,lean,outer,hex:tints[biome]||tints[0],keepLow:i%3!==1});
     }
