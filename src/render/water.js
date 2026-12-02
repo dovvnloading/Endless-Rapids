@@ -229,6 +229,12 @@ void main(){
   float whitewater=fracture*.93+steep*.10;
   float foam=whitewater*(lace*.73+breakup*.27)*(.38+.62*raft);
   foam+=fracture*crest*smoothstep(.38,.70,mid.a)*.37;
+  // Short, advected downstream froth survives the stationary jump instead
+  // of ending abruptly in a bright circular spot.
+  #ifndef LOW_WATER
+    float trailing=breakerPotential(p-vec2(0.0,2.1+coarse.a*1.2));
+    foam+=trailing*(.19+.34*lace)*breakup;
+  #endif
   foam+=rapid*raft*lace*.055;
   foam+=smoothstep(.77,.98,edge)*(1.0-smoothstep(.99,1.10,edge))*raft*(.12+.60*lace);
   // Wakes are asymmetric: upstream bow wave, downstream turbulent V and
