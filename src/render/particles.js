@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { riverCenter, riverWidth, random } from '../game/river.js';
+import { surfaceHeight, rapidStrength } from './water-field.js';
 
-const COUNT = 600;
+const COUNT = 960;
 const WATER = 0;
 const SPARK = 1;
 const MIST = 2;
@@ -15,6 +16,8 @@ export class RiverParticles {
     this.cursor = 0;
     this.sprayAccumulator = 0;
     this.ambientAccumulator = 0;
+    this.breakerAccumulator = 0;
+    this.time = 0;
     this.positions = new Float32Array(COUNT * 3);
     this.colors = new Float32Array(COUNT * 3);
     this.sizes = new Float32Array(COUNT);
@@ -30,6 +33,7 @@ export class RiverParticles {
     this.geometry.setAttribute('color', new THREE.BufferAttribute(this.colors, 3).setUsage(THREE.DynamicDrawUsage));
     this.geometry.setAttribute('size', new THREE.BufferAttribute(this.sizes, 1).setUsage(THREE.DynamicDrawUsage));
     this.geometry.setAttribute('alpha', new THREE.BufferAttribute(this.alphas, 1).setUsage(THREE.DynamicDrawUsage));
+    this.geometry.setAttribute('particleKind', new THREE.BufferAttribute(this.kind, 1).setUsage(THREE.DynamicDrawUsage));
     this.material = new THREE.ShaderMaterial({
       uniforms: { pixelRatio: { value: 1 } },
       transparent: true,
@@ -40,27 +44,36 @@ export class RiverParticles {
       vertexShader: `
         attribute float size;
         attribute float alpha;
+        attribute float particleKind;
         uniform float pixelRatio;
         varying vec3 vTint;
         varying float vAlpha;
+        varying float vKind;
         void main() {
           vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * viewPosition;
           gl_PointSize = clamp(size * pixelRatio * 580.0 / max(1.0, -viewPosition.z), 1.0, 100.0);
           vTint = color;
           vAlpha = alpha;
+          vKind = particleKind;
         }
       `,
       fragmentShader: `
         varying vec3 vTint;
         varying float vAlpha;
+        varying float vKind;
         void main() {
           vec2 uv = gl_PointCoord - 0.5;
-          float r = length(uv) * 2.0;
-          if (r > 1.0 || vAlpha < 0.005) discard;
-          float soft = pow(max(0.0, 1.0 - r * r), 2.1);
-          float highlight = exp(-dot(uv - vec2(-0.08, 0.10), uv - vec2(-0.08, 0.10)) * 45.0);
-          gl_FragColor = vec4(vTint * (0.87 + highlight * 0.25), soft * vAlpha);
+          bool drop=vKind<0.5;
+          vec2 shape=drop?uv*vec2(1.40,.96):uv;
+          float r=length(shape)*2.0;
+          if(r>1.0||vAlpha<.005)discard;
+          // Tiny sharp droplets and a bright offset specular point, not glowing
+          // round sprites that linger on top of the water after landing.
+          float soft=drop?1.0-smoothstep(.64,1.0,r):pow(max(0.0,1.0-r*r),2.5);
+          float highlight=exp(-dot(uv-vec2(-.10,-.16),uv-vec2(-.10,-.16))*80.0);
+          vec3 tint=drop?vTint*(.66+.43*highlight):vTint*(.88+.17*highlight);
+          gl_FragColor=vec4(tint,soft*vAlpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
@@ -96,7 +109,7 @@ export class RiverParticles {
     } else if (kind === MOTES) {
       this.colors[p] = 1.0; this.colors[p + 1] = 0.84; this.colors[p + 2] = 0.55;
     } else {
-      this.colors[p] = 0.88; this.colors[p + 1] = 0.98; this.colors[p + 2] = 0.95;
+      this.colors[p] = 0.76; this.colors[p + 1] = 0.88; this.colors[p + 2] = 0.94;
     }
   }
 
@@ -109,46 +122,62 @@ export class RiverParticles {
       const strength = gate ? 1.2 + rng() * 2.2 : 1.5 + rng() * 4.2;
       this.emit(
         x + Math.sin(angle) * 0.4,
-        0.15 + rng() * (gate ? 0.8 : 0.25),
+        surfaceHeight(x,z,this.time)+.10 + rng() * (gate ? 0.8 : 0.25),
         z + Math.cos(angle) * 0.5,
         Math.sin(angle) * strength,
         1.5 + rng() * (gate ? 1.7 : 4.2),
         Math.cos(angle) * strength,
         0.7 + rng() * 0.9,
-        0.05 + rng() * (gate ? 0.10 : 0.19),
+        0.028 + rng() * (gate ? 0.10 : 0.075),
         0.7 + rng() * 0.25,
         gate ? SPARK : WATER,
       );
     }
   }
 
-  update(dt, time, state, playing = true) {
+  update(dt, time, state, playing = true, objects = []) {
+    this.time=time;
     dt = Math.min(0.1, Math.max(0, dt));
     const rng = this.random;
     const x = state.x ?? riverCenter(state.z || 0);
     const z = state.z || 0;
     const speed = state.speed || 0;
     const activeSpeed = playing ? speed : Math.min(speed, 4);
-    this.sprayAccumulator += dt * (playing ? 45 + activeSpeed * 3.5 + (state.boosting ? 35 : 0) : 14);
+    this.sprayAccumulator += dt * (playing ? 35 + activeSpeed * 3.5 + (state.boosting ? 30 : 0) : 10);
     while (this.sprayAccumulator >= 1) {
       this.sprayAccumulator -= 1;
       const side = rng() < 0.5 ? -1 : 1;
       const bow = rng() < 0.45;
+      const sx=x+side*(bow?.20+rng()*.22:.39+rng()*.22),sz=z+(bow?1.25+rng()*.35:-1.05-rng()*.8);
       this.emit(
-        x + side * (bow ? 0.16 + rng() * 0.15 : 0.35 + rng() * 0.20),
-        0.08 + rng() * 0.1,
-        z + (bow ? 1.5 + rng() * 0.35 : -1.3 - rng() * 0.7),
-        side * (0.3 + rng() * 0.9 + activeSpeed * 0.035),
-        0.4 + rng() * (state.boosting ? 2.1 : 1.2),
-        activeSpeed * (bow ? 0.37 : 0.12) - rng() * 1.4,
-        0.7 + rng() * 0.9,
-        0.04 + rng() * 0.13,
-        0.35 + rng() * 0.45,
+        sx,surfaceHeight(sx,sz,time)+.055+rng()*.075,sz,
+        side*(.60+rng()*1.1+activeSpeed*.04),
+        .65+rng()*(state.boosting?2.3:1.55),
+        3.4-activeSpeed*.16-rng()*1.2,
+        .65+rng()*.50,
+        .022+rng()*.065,
+        .55+rng()*.34,
       );
     }
 
+    // Small breakers throw spray at actual wave crests and the upstream face
+    // of nearby obstructions. Particle positions are anchored in world space.
+    this.breakerAccumulator+=dt*(playing?26:12);
+    const blockers=objects.filter(o=>(o.type==='rock'||o.type==='log')&&o.z>z-12&&o.z<z+48);
+    while(this.breakerAccumulator>=1){
+      this.breakerAccumulator-=1;
+      let zz=z+3+rng()*43,xx=riverCenter(zz)+(rng()-.5)*riverWidth(zz)*1.45;
+      if(blockers.length&&rng()<.56){
+        const o=blockers[Math.floor(rng()*blockers.length)],angle=(rng()-.5)*2.45;
+        const r=o.radius||.85;
+        xx=o.x+Math.sin(angle)*(r+(o.type==='log'?(o.length||3.5)*.35:0));zz=o.z-Math.cos(angle)*(r+.19);
+      }else if(rapidStrength(zz)<.55||surfaceHeight(xx,zz,time)<.135)continue;
+      const y=surfaceHeight(xx,zz,time);
+      this.emit(xx,y+.04+rng()*.11,zz,(rng()-.5)*1.65,.85+rng()*1.65,2.6+rng()*2.4,.45+rng()*.65,.025+rng()*.067,.55+rng()*.35);
+    }
+
     // Sparse ambient particles catch the sun over nearby bank and riffles.
-    this.ambientAccumulator += dt * 10;
+    this.ambientAccumulator += dt * 4;
     while (this.ambientAccumulator >= 1) {
       this.ambientAccumulator -= 1;
       const zz = z + 4 + rng() * 65;
@@ -159,8 +188,8 @@ export class RiverParticles {
         xx, mote ? 0.9 + rng() * 3.7 : 0.25 + rng() * 0.9, zz,
         -0.12 + rng() * 0.3, mote ? 0.06 : 0.08, 0.18 + rng() * 0.35,
         4 + rng() * 4,
-        mote ? 0.025 + rng() * 0.025 : 0.9 + rng() * 1.8,
-        mote ? 0.45 : 0.035,
+        mote ? 0.025 + rng() * 0.025 : 0.55 + rng() * 1.0,
+        mote ? 0.38 : 0.022,
         mote ? MOTES : MIST,
       );
     }
@@ -182,10 +211,9 @@ export class RiverParticles {
       if (kind === WATER || kind === SPARK) {
         this.velocity[p + 1] -= dt * (kind === WATER ? 7.8 : 3.0);
         this.velocity[p] *= Math.max(0, 1 - dt * 1.5);
-        if (this.positions[p + 1] < 0.025) {
-          this.positions[p + 1] = 0.025;
-          this.velocity[p + 1] = 0;
-          this.sizes[i] = this.baseSize[i] * 1.8;
+        const floor=kind===WATER?surfaceHeight(this.positions[p],this.positions[p+2],time):.025;
+        if(this.velocity[p+1]<0&&this.positions[p+1]<floor){
+          this.life[i]=0;this.alphas[i]=0;continue;
         }
         this.alphas[i] = this.opacity[i] * Math.pow(1 - age / life, 1.2);
       } else {
@@ -194,7 +222,7 @@ export class RiverParticles {
         this.alphas[i] = this.opacity[i] * Math.sin(Math.PI * age / life);
       }
     }
-    for (const key of ['position', 'color', 'size', 'alpha']) this.geometry.attributes[key].needsUpdate = true;
+    for (const key of ['position', 'color', 'size', 'alpha', 'particleKind']) this.geometry.attributes[key].needsUpdate = true;
   }
 
   dispose() {

@@ -81,7 +81,7 @@ export class GameRenderer {
     this.kayak.group.position.set(state.x,.06+(bowHeight+sternHeight)*.5,state.z);
     this.kayak.group.rotation.y=damp(this.kayak.group.rotation.y,(state.steer||0)*.19,5,dt);
     this.kayak.group.rotation.z=Math.sin(t*2.6)*.016-(state.steer||0)*.045;this.kayak.group.rotation.x=-(bowHeight-sternHeight)/2.4;
-    this.kayak.update(t,state.steer||0,paused?0:state.speed,state.boosting);this.particles.update(animate,t,state,!menu&&!paused);
+    this.kayak.update(t,state.steer||0,paused?0:state.speed,state.boosting);this.particles.update(animate,t,state,!menu&&!paused,objects);
     const center=riverCenter(state.z),aspect=this.camera.aspect,menuX=state.x+(aspect<.8?2.5:9.8)+(this.shakeEnabled?this.pointer.x*.45:0),gameX=state.x*.72+center*.28,a=this.transition;
     this.targetPosition.set(THREE.MathUtils.lerp(menuX,gameX,a),THREE.MathUtils.lerp(aspect<.8?7.3:6.1,5.2,a),state.z-THREE.MathUtils.lerp(12.0,10.5,a));
     const spring=menu?2:5;

@@ -1,0 +1,33 @@
+name: Whitewater visual review
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/render/water*.js'
+      - 'src/render/particles.js'
+      - 'src/render/renderer.js'
+      - 'tools/water-review.html'
+      - 'scripts/forest-review.mjs'
+      - '.github/workflows/water-review.yml'
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Capture deep water, rapids, gravel shallows and lower detail presets
+        run: node scripts/forest-review.mjs --water
+      - name: Upload water review screenshots
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: water-visual-review
+          path: water-review-output/*.png
+          if-no-files-found: warn

@@ -1,117 +1,113 @@
 import * as THREE from 'three';
-import { Water } from 'three/addons/objects/Water.js';
+import { createFlowTexture, createBedTexture } from './water-textures.js';
+import { riverCenter } from '../game/river.js';
+import { WATER_LEVEL, SHORE_OVERLAP, waterFieldGLSL, surfaceHeight } from './water-field.js';
 
-const FOAM_PERIOD = 32;
+export { surfaceHeight };
+const MAX_OBSTACLES=24,MAX_WAKE=19;
 
-/** Periodic value-noise lattices: baked once, never evaluated per water pixel. */
-function foamNoiseSource() {
-  const octaves = [32, 64, 128].map((period, octave) => {
-    const values = new Float32Array(period * period);
-    let seed = (0x9e3779b9 ^ (octave + 1) * 0x45d9f3b) >>> 0;
-    for (let i = 0; i < values.length; i++) {
-      seed ^= seed << 13;
-      seed ^= seed >>> 17;
-      seed ^= seed << 5;
-      values[i] = (seed >>> 0) / 4294967296;
+// Bounded, current-advected history of the actual craft trajectory.
+export class WakeTrail{
+  constructor(){this.samples=[];this.last=null;}
+  update(time,state,out){
+    const x=state.x,z=state.z,speed=state.speed||0;
+    if(this.last&&(time<this.last.time||time-this.last.time>.75||
+      Math.hypot(x-this.last.x,z-this.last.z)>18||z<this.last.z-1.5))this.samples.length=0;
+    const sample=this.samples.at(-1);
+    if(!sample||(time-sample.time>=.105&&Math.hypot(x-sample.x,z-sample.z)>.25)){
+      this.samples.push({x,z,time,speed});
+      if(this.samples.length>MAX_WAKE)this.samples.shift();
     }
-    return { period, values };
-  });
-  const weights = [.57, .28, .15];
-  return (u, v) => {
-    let result = 0;
-    for (let octave = 0; octave < octaves.length; octave++) {
-      const { period, values } = octaves[octave];
-      const x = u * period, y = v * period;
-      const ix = Math.floor(x), iy = Math.floor(y);
-      let fx = x - ix, fy = y - iy;
-      fx = fx * fx * (3 - 2 * fx);
-      fy = fy * fy * (3 - 2 * fy);
-      const mask = period - 1;
-      const row0 = (iy & mask) * period, row1 = ((iy + 1) & mask) * period;
-      const x0 = ix & mask, x1 = (ix + 1) & mask;
-      const a = values[row0 + x0] * (1 - fx) + values[row0 + x1] * fx;
-      const b = values[row1 + x0] * (1 - fx) + values[row1 + x1] * fx;
-      result += (a * (1 - fy) + b * fy) * weights[octave];
+    while(this.samples.length&&time-this.samples[0].time>2.25)this.samples.shift();
+    this.last={x,z,time};
+    out[0].set(x,z,0,speed);
+    let count=1;
+    for(let i=this.samples.length-1;i>=0&&count<MAX_WAKE;i--){
+      const a=this.samples[i],age=time-a.time;
+      if(age<.04||age>2.25)continue;
+      const zz=a.z+age*4.5;
+      if(zz>z-.12)continue;
+      const xx=a.x+riverCenter(zz)-riverCenter(a.z),prev=out[count-1];
+      if(Math.hypot(xx-prev.x,zz-prev.y)<.14)continue;
+      out[count++].set(xx,zz,age,a.speed);
     }
-    return result;
-  };
-}
-
-// Seamless wave normals in RGB, filtered three-octave foam noise in alpha.
-// Packing both into the same texture keeps the original GPU memory footprint.
-function normalTexture() {
-  const size = 256;
-  const data = new Uint8Array(size * size * 4);
-  const foamNoise = foamNoiseSource();
-  const waves = [[3, 5, .55], [7, -3, .32], [13, 8, .17], [-11, 17, .13], [29, 19, .06], [41, -31, .035]];
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    let dx = 0, dy = 0;
-    for (const [a, b, strength] of waves) {
-      const c = Math.cos((x * a + y * b) / size * Math.PI * 2 + a);
-      dx += c * strength * a / Math.hypot(a, b);
-      dy += c * strength * b / Math.hypot(a, b);
-    }
-    const length = Math.hypot(dx, dy, 1.7);
-    const i = (y * size + x) * 4;
-    data[i] = (dx / length * .5 + .5) * 255;
-    data[i + 1] = (dy / length * .5 + .5) * 255;
-    data[i + 2] = (1.7 / length * .5 + .5) * 255;
-    data[i + 3] = Math.round(foamNoise(x / size, y / size) * 255);
+    for(let i=count;i<MAX_WAKE;i++)out[i].set(0,0,0,0);
+    return count;
   }
-  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.needsUpdate = true;
-  return texture;
 }
 
-const vertexShader = /* glsl */`
+// The grid follows the river rather than covering an enormous rectangle.
+// Dense rows near the player, gradually coarser rows toward the horizon.
+export function waterGeometry(quality='high'){
+  const columns=quality==='high'?80:quality==='balanced'?56:34;
+  const step=quality==='high'?.45:quality==='balanced'?.65:1.05;
+  const rows=[-76];
+  while(rows.at(-1)<460){
+    const z=rows.at(-1),spacing=z<110&&z>-36?step:z<190?step*2:step*5;
+    rows.push(Math.min(460,z+spacing));
+  }
+  const p=[],n=[],uv=[],indices=[],stride=columns+1;
+  for(let j=0;j<rows.length;j++)for(let i=0;i<=columns;i++){
+    const x=i/columns*2-1;
+    p.push(x,0,rows[j]);n.push(0,1,0);uv.push(i/columns,(rows[j]+76)/536);
+    if(j<rows.length-1&&i<columns){const k=j*stride+i;indices.push(k,k+stride,k+1,k+1,k+stride,k+stride+1);}
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(n,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(indices);g.name='Adaptive river-channel ribbon';
+  return g;
+}
+
+const vertexShader=/* glsl */`
 uniform mat4 textureMatrix;
 uniform float time;
 varying vec4 mirrorCoord;
 varying vec4 worldPosition;
-varying float vCrest;
+varying vec2 vSlope;
+varying float vHeight;
 #include <common>
 #include <fog_pars_vertex>
 #include <shadowmap_pars_vertex>
 #include <logdepthbuf_pars_vertex>
-void main() {
-  vec3 p = position;
-  vec3 wp = (modelMatrix * vec4(p, 1.0)).xyz;
-  float rapid = .35 + .65 * pow(.5 + .5 * sin(wp.z * .067), 3.0);
-  float h = sin(wp.z * 1.17 - time * 5.0 + sin(wp.x * .8)) * .145;
-  h += sin(wp.x * 1.35 + wp.z * .62 - time * 3.9) * .085;
-  h += sin(wp.z * 2.7 - time * 8.0 + wp.x * 1.1) * .035;
-  p.z += h * rapid;
-  vCrest = h;
-  worldPosition = modelMatrix * vec4(p, 1.0);
-  mirrorCoord = textureMatrix * worldPosition;
-  vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
-  gl_Position = projectionMatrix * mvPosition;
+${waterFieldGLSL}
+void main(){
+  float z=(modelMatrix*vec4(position,1.0)).z;
+  vec2 p=vec2(riverCenterAt(z)+position.x*(riverWidthAt(z)+${SHORE_OVERLAP.toFixed(1)}),z);
+  vHeight=waveHeight(p,time);
+  vSlope=waveSlope(p,time);
+  worldPosition=vec4(p.x,vHeight,p.y,1.0);
+  mirrorCoord=textureMatrix*vec4(p.x,${WATER_LEVEL},p.y,1.0);
+  vec4 mvPosition=viewMatrix*worldPosition;
+  gl_Position=projectionMatrix*mvPosition;
   #include <beginnormal_vertex>
+  objectNormal=normalize(vec3(-vSlope.x,1.0,-vSlope.y));
   #include <defaultnormal_vertex>
   #include <logdepthbuf_vertex>
   #include <fog_vertex>
   #include <shadowmap_vertex>
 }`;
 
-const fragmentShader = /* glsl */`
+const fragmentShader=/* glsl */`
 uniform sampler2D mirrorSampler;
-uniform sampler2D normalSampler;
+uniform sampler2D flowSampler;
+uniform sampler2D bedSampler;
 uniform float time;
 uniform vec3 sunColor;
 uniform vec3 sunDirection;
 uniform vec3 eye;
 uniform vec3 boatPosition;
 uniform float boatSpeed;
+uniform float boatHeading;
+uniform int wakeCount;
+uniform vec4 wakeTrail[${MAX_WAKE}];
 uniform float liveReflection;
+uniform vec2 mirrorTexel;
 uniform int obstacleCount;
-uniform vec4 obstacles[24];
+uniform vec4 obstacles[${MAX_OBSTACLES}];
 varying vec4 mirrorCoord;
 varying vec4 worldPosition;
-varying float vCrest;
+varying vec2 vSlope;
+varying float vHeight;
 #include <common>
 #include <packing>
 #include <bsdfs>
@@ -120,184 +116,283 @@ varying float vCrest;
 #include <lights_pars_begin>
 #include <shadowmap_pars_fragment>
 #include <shadowmask_pars_fragment>
-void main() {
+${waterFieldGLSL}
+
+// Schlick Fresnel at an air/water interface (IOR 1.333), not a fixed mirror tint.
+float fresnelWater(float nv){
+  float m=1.0-clamp(nv,0.0,1.0),m2=m*m;
+  return .02037+.97963*m2*m2*m;
+}
+float ggxSun(vec3 n,vec3 v,vec3 l,float rough){
+  vec3 h=normalize(l+v);
+  float nv=max(dot(n,v),.035),nl=max(dot(n,l),0.0),nh=max(dot(n,h),0.0),vh=max(dot(v,h),0.0);
+  float a=rough*rough,a2=a*a,d=nh*nh*(a2-1.0)+1.0;
+  float D=a2/(PI*d*d);
+  float k=(rough+1.0)*(rough+1.0)*.125;
+  float Gv=nv/(nv*(1.0-k)+k),Gl=nl/(nl*(1.0-k)+k);
+  return D*Gv*Gl*fresnelWater(vh)/(4.0*nv+.0001);
+}
+vec3 skyReflection(vec3 r){
+  vec3 horizon=vec3(.39,.50,.48),zenith=vec3(.12,.25,.39);
+  return mix(horizon,zenith,smoothstep(0.0,.8,max(0.0,r.y)));
+}
+void main(){
   #include <logdepthbuf_fragment>
-  vec2 p = worldPosition.xz;
-  float center = sin(p.y*.012)*8.0 + sin(p.y*.0035+1.2)*11.0;
-  float width = 13.5 + sin(p.y*.007+.9)*1.8;
-  float edge = abs(p.x-center)/width;
-  vec2 uv = p * .043 + vec2(0.0, -time * .072);
-  vec4 sample1 = texture2D(normalSampler, uv);
-  vec4 sample2 = texture2D(normalSampler, uv * 2.17 + vec2(time*.017, -time*.024));
-  vec3 n1 = sample1.xyz * 2.0 - 1.0;
-  vec3 n2 = sample2.xyz * 2.0 - 1.0;
-  vec3 n3 = texture2D(normalSampler, uv * .39 + vec2(.3, time*.019)).xyz * 2.0 - 1.0;
-  vec3 n4 = texture2D(normalSampler, uv * 5.7 - vec2(time*.021,time*.037)).xyz * 2.0 - 1.0;
-  vec3 normal = normalize(vec3(n1.x*.38+n2.x*.21+n3.x*.22+n4.x*.10, 1.0, n1.y*.38+n2.y*.21+n3.y*.22+n4.y*.10));
-  vec3 toEye = eye - worldPosition.xyz;
-  float dist = length(toEye);
-  vec3 view = normalize(toEye);
-  float fresnel = .035 + .90 * pow(1.0-max(0.0,dot(view,normal)), 4.2);
-  vec2 distortion = normal.xz * min(.023, .35 / max(dist, 1.0));
-  vec2 reflectionUV = mirrorCoord.xy / mirrorCoord.w + distortion;
-  vec3 reflection = vec3(.19,.36,.39);
-  if (liveReflection > .5) reflection = texture2D(mirrorSampler, clamp(reflectionUV, .002, .998)).rgb;
-  float shallow = smoothstep(.48,1.12,edge);
-  float caustic = 0.0;
-  #ifdef LOW_WATER
-    // The existing moving samples produce intersecting, animated light veins.
-    // No extra texture fetch, trigonometry or fractional power in this variant.
-    float vein = max(0.0, 1.0 - abs(sample1.a - sample2.a) * 12.0);
-    vein *= vein;
-    caustic = vein * vein * .8;
-  #else
-    // In deep water this contribution is exactly zero, so avoid its four sines.
-    if (shallow > 0.0) {
-      float lightA = .5+.5*sin(p.x*3.7 + sin(p.y*3.1-time*1.3)*1.5 + time);
-      float lightB = .5+.5*sin(p.y*3.3+sin(p.x*2.6+time)*1.8);
-      float a2 = lightA * lightA;
-      float a4 = a2 * a2;
-      caustic = a4 * a4 * lightB * lightB * lightB;
+  vec2 p=worldPosition.xz;
+  float center=riverCenterAt(p.y),width=riverWidthAt(p.y)+.20;
+  float local=p.x-center,edge=abs(local)/width,rapid=rapidEnergy(p);
+  vec3 toEye=eye-worldPosition.xyz,view=normalize(toEye);
+  float dist=length(toEye);
+  // Independent scales advect downstream, with local speed and lateral shear.
+  // Their non-harmonic scales break the original repeating wave grid.
+  vec2 flow=vec2(local+.24*sin(p.y*.15-time*.8),p.y);
+  vec4 coarse=texture2D(flowSampler,flow*vec2(.105,.061)-vec2(.017,time*.30));
+  vec2 drift=vec2((coarse.a-.5)*.17,(coarse.b-.5)*.075);
+  vec4 mid=texture2D(flowSampler,flow*vec2(.275,.127)+drift-vec2(time*.014,time*.69));
+  vec4 fine=texture2D(flowSampler,flow*vec2(.69,.49)+vec2(.28,.19)-vec2(time*.029,time*2.2));
+  float detail=1.0-smoothstep(42.0,180.0,dist);
+  vec2 micro=(coarse.rg-.5)*.20+(mid.rg-.5)*.32+(fine.rg-.5)*.20*detail;
+  vec2 slope=vSlope+micro*(.37+rapid*.63);
+  // Preserve the broad geometry while filtering tiny waves into the distance.
+  vec3 n=normalize(vec3(-slope.x,1.0,-slope.y));
+  float shadow=getShadowMask();
+  float nv=max(dot(n,view),0.0),fresnel=fresnelWater(nv);
+  vec3 reflectedRay=reflect(-view,n);
+  vec3 reflected=skyReflection(reflectedRay);
+
+  #ifndef LOW_WATER
+    if(liveReflection>.5){
+      vec2 baseUV=mirrorCoord.xy/max(.001,mirrorCoord.w);
+      vec3 flatN=mat3(viewMatrix)*vec3(0.0,1.0,0.0),viewN=mat3(viewMatrix)*n;
+      // Project normal perturbations in camera space, attenuating at distance.
+      vec2 warp=(viewN.xy-flatN.xy)*(.067/(1.0+dist*.028));
+      vec2 ruv=baseUV+warp;
+      vec2 margin=min(ruv,1.0-ruv);
+      float valid=smoothstep(.003,.042,min(margin.x,margin.y));
+      vec2 uv=clamp(ruv,vec2(.004),vec2(.996));
+      vec2 blur=mirrorTexel*(.75+rapid*1.65+length(micro)*1.3);
+      vec3 mirror=texture2D(mirrorSampler,uv).rgb*.46;
+      mirror+=texture2D(mirrorSampler,clamp(uv+vec2(blur.x,blur.y),.002,.998)).rgb*.18;
+      mirror+=texture2D(mirrorSampler,clamp(uv+vec2(-blur.x,blur.y),.002,.998)).rgb*.18;
+      mirror+=texture2D(mirrorSampler,clamp(uv-vec2(0.0,blur.y),.002,.998)).rgb*.18;
+      // Keep bright reflected sky from turning entire wave bands into white glare.
+      float luminance=dot(mirror,vec3(.2126,.7152,.0722));
+      mirror*=1.0/(1.0+max(0.0,luminance-.82)*.47);
+      reflected=mix(reflected,mirror,valid);
     }
   #endif
-  vec3 deep = vec3(.014,.205,.180);
-  vec3 shore = vec3(.12,.36,.26);
-  vec3 water = mix(deep, shore, shallow*.70);
-  water += vec3(.06,.12,.08)*caustic*shallow;
-  water += vec3(.018,.065,.058) * n3.z;
-  float shadow = getShadowMask();
-  water *= .72 + .28*shadow;
-  vec3 color = mix(water, reflection*.84 + vec3(.008,.016,.017), fresnel);
-  vec3 halfAngle = normalize(sunDirection + view);
-  float spec = pow(max(dot(normal,halfAngle),0.0),220.0);
-  float sheen = pow(max(dot(normal,halfAngle),0.0),24.0)*.045;
-  color += sunColor * (spec*1.8 + sheen) * shadow;
 
-  // Coherent current lanes and broken wave caps, never a screen-space texture.
-  vec2 flow = vec2((p.x-center)*1.25, p.y*.42 - time*2.7);
-  float foamNoise = texture2D(normalSampler, (flow + vec2(sin(p.y*.25)*.5,0.0)) / ${FOAM_PERIOD.toFixed(1)}).a;
-  float rapidWave = .5+.5*sin(p.y*.067);
-  float rapid2 = rapidWave * rapidWave;
-  float rapids = rapid2 * rapid2 * rapidWave;
-  float ripple = sin(p.y*2.4-time*9.5 + sin(p.x*.9)*2.5 + foamNoise*5.0);
-  float foam = smoothstep(.77,.99,foamNoise) * .45;
-  foam += smoothstep(.79,.99,ripple)*smoothstep(.45,.82,foamNoise)*rapids*.47;
-  foam += smoothstep(.86,1.03,edge)*smoothstep(.35,.84,foamNoise)*.44;
-  vec2 delta = p - boatPosition.xz;
-  float behind = -delta.y;
-  float wakeWidth = .45 + max(behind,0.0)*.16;
-  float wakeOffset = (abs(delta.x)-wakeWidth)*3.3;
-  float wake = exp(-wakeOffset*wakeOffset);
-  wake *= smoothstep(0.0,1.3,behind)*(1.0-smoothstep(2.0,17.0,behind));
-  foam += wake * (.25+.6*foamNoise) * min(1.0,boatSpeed/12.0);
-  float stern = exp(-delta.x*delta.x*2.0) * smoothstep(1.0,2.0,behind) * (1.0-smoothstep(2.0,9.0,behind));
-  foam += stern*foamNoise*.6*min(1.0,boatSpeed/12.0);
-  for (int i=0;i<24;i++) {
-    if (i >= obstacleCount) break;
-    vec4 obstacle = obstacles[i];
-    vec2 d = p-obstacle.xy;
-    float radius = obstacle.z;
-    float trailWidth = radius + .25 + max(d.y,0.0)*.12;
-    if (d.y < -radius-2.0 || d.y > radius+9.0 || abs(d.x) > max(radius+2.0,trailWidth*3.0)) continue;
-    float ringOffset = (length(d*vec2(1.0,.85))-radius)*3.5;
-    float trailOffset = d.x / trailWidth;
-    float ring = exp(-ringOffset*ringOffset);
-    float trail = exp(-trailOffset*trailOffset) * smoothstep(0.0,.8,d.y) * (1.0-smoothstep(radius, radius+9.0,d.y));
-    foam += (ring*.5+trail*.48)*foamNoise;
+  // Refraction through the displaced surface to an analytic, sloped riverbed.
+  // Iterate once to account for the changing depth as the ray moves laterally.
+  vec3 ray=refract(-view,n,1.0/1.333);
+  float depth=channelDepth(p),vertical=max(.21,-ray.y);
+  float travel=max(.045,depth+vHeight)/vertical;
+  vec2 hit=p+ray.xz*travel;
+  travel=max(.045,channelDepth(hit)+vHeight)/vertical;
+  hit=p+ray.xz*travel;
+  float path=min(14.0,travel);
+  vec3 attenuation=exp(-vec3(1.15,.63,.78)*path);
+  vec3 sediment=texture2D(bedSampler,hit*.19).rgb;
+  #ifndef LOW_WATER
+    vec3 grit=texture2D(bedSampler,hit*.57+vec2(.41,.23)).rgb;
+    sediment=mix(sediment,grit,.22);
+  #endif
+  // Small caustic filaments follow the refracted hit, fading by optical depth.
+  float caustic=0.0;
+  if(depth<2.7){
+    float a=texture2D(flowSampler,hit*vec2(.17,.22)-vec2(.014,time*.44)).b;
+    caustic=smoothstep(.37,.80,a)*exp(-depth*1.75)*(.40+.60*shadow);
   }
-  foam *= 1.0 - smoothstep(95.0,300.0,dist)*.7;
-  color = mix(color,vec3(.79,.91,.85),clamp(foam,0.0,.88));
-  gl_FragColor = vec4(color,1.0);
+  vec3 bed=sediment*(.64+.36*shadow)*(1.0+caustic*.70);
+  vec3 scatter=vec3(.014,.073,.066)*(.70+.30*shadow);
+  scatter+=vec3(.008,.026,.022)*rapid;
+  vec3 transmitted=bed*attenuation+scatter*(1.0-attenuation);
+  // Turbulent water scatters a little more light at wave crests, without paint.
+  float crest=smoothstep(.045,.24,vHeight-${WATER_LEVEL});
+  transmitted+=vec3(.018,.036,.030)*crest*rapid*(.5+.5*shadow);
+  vec3 color=mix(transmitted,reflected,fresnel);
+  float roughness=clamp(.14+rapid*.085+length(micro)*.10,.12,.30);
+  float glint=min(1.05,ggxSun(n,view,normalize(sunDirection),roughness)*2.3)*shadow;
+  color+=sunColor*glint;
+
+  // Aerated water: layered bubble networks, broken crest caps, foam rafts,
+  // riverbank eddies and narrow trails downstream of real obstacles.
+  float lace=smoothstep(.26,.79,mid.b*.56+fine.b*.44);
+  float raft=smoothstep(.49,.73,coarse.a*.62+mid.a*.38);
+  float breakup=smoothstep(.32,.62,mid.a*.68+fine.a*.32);
+  float whitewater=rapid*smoothstep(.06,.47,crest+raft*.33);
+  float foam=whitewater*(lace*.72+breakup*.16)*(.42+.58*raft);
+  foam+=rapid*crest*smoothstep(.41,.70,mid.a)*.46;
+  foam+=rapid*raft*lace*.17;
+  foam+=smoothstep(.77,.98,edge)*(1.0-smoothstep(.99,1.10,edge))*raft*(.12+.60*lace);
+  // Wakes are asymmetric: upstream bow wave, downstream turbulent V and
+  // recirculation. Logs use their transverse extent rather than a huge ring.
+  for(int i=0;i<${MAX_OBSTACLES};i++){
+    if(i>=obstacleCount)break;
+    vec4 o=obstacles[i];vec2 d=p-o.xy;
+    float r=max(.25,o.z),wide=r+o.w;
+    if(d.y < -r-2.1 || d.y > r+11.0 || abs(d.x)>wide+4.8)continue;
+    vec2 q=d/vec2(wide,r);
+    float radial=length(q),bow=1.0-smoothstep(.10,.34,abs(radial-1.12));
+    bow*=1.0-smoothstep(-.20,.58,q.y);
+    float down=max(0.0,d.y),spread=wide+down*.24;
+    float wake=1.0-smoothstep(.14,.66,abs(abs(d.x)-spread*.64));
+    wake*=smoothstep(.0,.75,d.y)*(1.0-smoothstep(r+3.0,r+10.0,d.y));
+    float lee=exp(-d.x*d.x/(wide*wide+.2))*smoothstep(.0,r,d.y)*(1.0-smoothstep(r+1.2,r+7.0,d.y));
+    foam+=bow*(.34+.54*lace)+wake*breakup*.44+lee*raft*lace*.55;
+    // Darker optical depth immediately beside the submerged base.
+    color*=1.0-.18*(1.0-smoothstep(.72,1.8,radial))*(1.0-fresnel);
+  }
+  vec2 boatDelta=p-boatPosition.xz;
+  if(abs(boatDelta.x)<12.0&&abs(boatDelta.y)<25.0){
+    vec2 forward=vec2(sin(boatHeading),cos(boatHeading)),side=vec2(forward.y,-forward.x);
+    float behind=-dot(boatDelta,forward),across=dot(boatDelta,side),speed=clamp(boatSpeed/11.0,0.0,1.0);
+    float wings=0.0,tail=0.0;
+    // Follow the curved path; older foam widens, fades and drifts downstream.
+    for(int i=0;i<${MAX_WAKE-1};i++){
+      if(i>=wakeCount-1)break;
+      vec4 a=wakeTrail[i],b=wakeTrail[i+1];
+      vec2 line=b.xy-a.xy;
+      float l2=dot(line,line);
+      if(l2<.012)continue;
+      float t=dot(p-a.xy,line)/l2;
+      if(t<-.07||t>1.07)continue;
+      float u=clamp(t,0.0,1.0),age=mix(a.z,b.z,u);
+      float d=length(p-mix(a.xy,b.xy,u)),flowSpeed=clamp(mix(a.w,b.w,u)/11.0,0.0,1.0);
+      float fade=smoothstep(.025,.14,age)*(1.0-smoothstep(1.2,2.25,age))*flowSpeed;
+      float width=.36+age*1.52;
+      float wing=1.0-smoothstep(.065,.23+age*.13,abs(d-width));
+      wings=max(wings,wing*fade);
+      tail=max(tail,exp(-d*d/(.20+age*.20))*fade*(1.0-smoothstep(.48,1.28,age)));
+    }
+    float prow=(1.0-smoothstep(.07,.32,abs(length(vec2(across*2.1,behind+1.4))-.66)))*(1.0-smoothstep(-.1,.2,behind));
+    float stern=exp(-across*across/.18)*smoothstep(.52,1.16,behind)*(1.0-smoothstep(1.6,3.1,behind));
+    foam+=wings*(.22+.58*lace)*breakup+tail*(.30+.55*lace)*raft+speed*(prow*.45*lace+stern*.38*lace);
+  }
+  foam=clamp(foam,0.0,.94);
+  // Fine foam retains shadows and a blue-grey interior; sunlit bubble rims
+  // remain white. Distance mips and fade suppress shimmering subpixel flecks.
+  foam*=1.0-smoothstep(105.0,360.0,dist)*.50;
+  vec3 foamColor=mix(vec3(.34,.43,.46),vec3(.87,.91,.91),.52+.48*lace);
+  foamColor*=.63+.37*shadow;
+  color=mix(color,foamColor,foam);
+  gl_FragColor=vec4(max(vec3(0.0),color),1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
 }`;
 
+// Dedicated, owned planar reflection target. A floating-point linear target
+// preserves highlight range; we restore all nested-render state even on error.
+// The oblique clipping plane excludes below-water geometry.
+class PlanarReflection {
+  constructor(){
+    this.target=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,depthBuffer:true,stencilBuffer:false});
+    this.target.texture.name='HDR planar river reflection';
+    this.target.texture.minFilter=THREE.LinearFilter;this.target.texture.magFilter=THREE.LinearFilter;
+    this.camera=new THREE.PerspectiveCamera();
+    this.matrix=new THREE.Matrix4();this.plane=new THREE.Plane();
+    this.normal=new THREE.Vector3(0,1,0);this.point=new THREE.Vector3(0,WATER_LEVEL,0);
+    this.position=new THREE.Vector3();this.direction=new THREE.Vector3();this.up=new THREE.Vector3();this.look=new THREE.Vector3();
+    this.clip=new THREE.Vector4();this.q=new THREE.Vector4();this.rotation=new THREE.Matrix4();
+    this.initialized=false;
+  }
+  render(renderer,scene,camera,mesh,quality){
+    if(camera.position.y<WATER_LEVEL+.015)return false;
+    if(!this.initialized){
+      if(!renderer.extensions.has('EXT_color_buffer_float'))this.target.texture.type=THREE.UnsignedByteType;
+      this.initialized=true;
+    }
+    const max=quality==='high'?960:640,aspect=Math.max(.2,camera.aspect||1);
+    const w=Math.max(128,Math.round(max*Math.min(1,aspect))),h=Math.max(128,Math.round(max*Math.min(1,1/aspect)));
+    if(this.target.width!==w||this.target.height!==h)this.target.setSize(w,h);
+    const mirror=this.camera;
+    this.position.setFromMatrixPosition(camera.matrixWorld);this.position.y=2*WATER_LEVEL-this.position.y;
+    camera.getWorldDirection(this.direction);this.direction.y*=-1;
+    this.rotation.extractRotation(camera.matrixWorld);this.up.set(0,1,0).applyMatrix4(this.rotation);this.up.y*=-1;
+    mirror.position.copy(this.position);mirror.up.copy(this.up);this.look.copy(this.position).add(this.direction);mirror.lookAt(this.look);
+    mirror.near=camera.near;mirror.far=camera.far;mirror.layers.mask=camera.layers.mask;
+    mirror.updateMatrixWorld();mirror.projectionMatrix.copy(camera.projectionMatrix);
+    this.matrix.set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1);
+    this.matrix.multiply(mirror.projectionMatrix).multiply(mirror.matrixWorldInverse);
+    this.plane.setFromNormalAndCoplanarPoint(this.normal,this.point).applyMatrix4(mirror.matrixWorldInverse);
+    this.clip.set(this.plane.normal.x,this.plane.normal.y,this.plane.normal.z,this.plane.constant);
+    const e=mirror.projectionMatrix.elements;
+    this.q.set((Math.sign(this.clip.x)+e[8])/e[0],(Math.sign(this.clip.y)+e[9])/e[5],-1,(1+e[10])/e[14]);
+    const dot=this.clip.dot(this.q);if(Math.abs(dot)<1e-6)return false;
+    this.clip.multiplyScalar(2/dot);
+    e[2]=this.clip.x;e[6]=this.clip.y;e[10]=this.clip.z+1-.001;e[14]=this.clip.w;
+    mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert();
+    const previous=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
+    const xr=renderer.xr.enabled,autoShadow=renderer.shadowMap.autoUpdate,visible=mesh.visible;
+    mesh.visible=false;renderer.xr.enabled=false;renderer.shadowMap.autoUpdate=false;
+    try{
+      renderer.setRenderTarget(this.target);
+      renderer.state.buffers.depth.setMask(true);
+      if(!renderer.autoClear)renderer.clear();
+      renderer.render(scene,mirror);
+    }finally{
+      mesh.visible=visible;renderer.xr.enabled=xr;renderer.shadowMap.autoUpdate=autoShadow;
+      renderer.setRenderTarget(previous,face,mip);
+      if(camera.viewport!==undefined)renderer.state.viewport(camera.viewport);
+    }
+    return true;
+  }
+  dispose(){this.target.dispose();}
+}
+
 export class RiverWater {
-  constructor(scene, sunDirection, quality = 'high') {
-    this.normals = normalTexture();
-    this.mesh = new Water(waterGeometry(quality), {
-      textureWidth: quality === 'low' ? 256 : 768,
-      textureHeight: quality === 'low' ? 256 : 768,
-      waterNormals: this.normals,
-      sunDirection,
-      sunColor: 0xffedc9,
-      waterColor: 0x188e83,
-      distortionScale: 2.0,
-      fog: true,
-    });
-    this.mesh.name = 'Reflective flowing alpine river';
-    this.mesh.rotation.x = -Math.PI / 2;
-    this.mesh.position.y = .025;
-    this.mesh.material.vertexShader = vertexShader;
-    this.mesh.material.fragmentShader = fragmentShader;
-    this.mesh.material.uniforms.boatPosition = { value: new THREE.Vector3() };
-    this.mesh.material.uniforms.boatSpeed = { value: 0 };
-    this.mesh.material.uniforms.liveReflection = { value: quality === 'low' ? 0 : 1 };
-    this.mesh.material.uniforms.obstacleCount = { value: 0 };
-    this.mesh.material.uniforms.obstacles = { value: Array.from({length:24},()=>new THREE.Vector4()) };
-    this.mesh.receiveShadow = true;
-    this.mesh.frustumCulled = false;
-    this._reflect = this.mesh.onBeforeRender;
-    this.geometryQuality = quality;
-    this.frame = 0;
-    this.setQuality(quality);
-    scene.add(this.mesh);
-  }
-  setQuality(quality) {
-    this.quality = quality;
-    const material = this.mesh.material;
-    const wasLow = Object.prototype.hasOwnProperty.call(material.defines, 'LOW_WATER');
-    const isLow = quality === 'low';
-    if (wasLow !== isLow) {
-      if (isLow) material.defines.LOW_WATER = 1;
-      else delete material.defines.LOW_WATER;
-      material.needsUpdate = true;
-    }
-    if (this.geometryQuality !== quality) {
-      this.mesh.geometry.dispose();
-      this.mesh.geometry = waterGeometry(quality);
-      this.geometryQuality = quality;
-    }
-    this.mesh.material.uniforms.liveReflection.value = quality === 'low' ? 0 : 1;
-    const size = quality === 'high' ? 768 : quality === 'balanced' ? 512 : 256;
-    this.mesh.material.uniforms.mirrorSampler.value.renderTarget?.setSize(size, size);
-    this.mesh.onBeforeRender = (...args) => {
-      if (this.quality !== 'low' && this.frame++ % (this.quality === 'high' ? 2 : 3) === 0) this._reflect(...args);
+  constructor(scene,sunDirection,quality='high'){
+    this.scene=scene;this.flow=createFlowTexture();this.bed=createBedTexture();this.reflection=new PlanarReflection();this.wake=new WakeTrail();
+    const uniforms=THREE.UniformsUtils.merge([THREE.UniformsLib.fog,THREE.UniformsLib.lights,{
+      time:{value:0},textureMatrix:{value:new THREE.Matrix4()},mirrorSampler:{value:null},flowSampler:{value:null},bedSampler:{value:null},
+      sunDirection:{value:sunDirection.clone()},sunColor:{value:new THREE.Color(0xffecd2)},eye:{value:new THREE.Vector3()},
+      boatPosition:{value:new THREE.Vector3()},boatSpeed:{value:0},boatHeading:{value:0},liveReflection:{value:0},
+      wakeCount:{value:0},wakeTrail:{value:Array.from({length:MAX_WAKE},()=>new THREE.Vector4())},
+      mirrorTexel:{value:new THREE.Vector2(1,1)},obstacleCount:{value:0},obstacles:{value:Array.from({length:MAX_OBSTACLES},()=>new THREE.Vector4())}
+    }]);
+    uniforms.flowSampler.value=this.flow;uniforms.bedSampler.value=this.bed;
+    uniforms.mirrorSampler.value=this.reflection.target.texture;uniforms.textureMatrix.value=this.reflection.matrix;
+    const material=new THREE.ShaderMaterial({name:'Refractive whitewater',uniforms,vertexShader,fragmentShader,lights:true,fog:true});
+    this.mesh=new THREE.Mesh(waterGeometry(quality),material);
+    this.mesh.name='Depth-aware alpine whitewater';this.mesh.receiveShadow=true;this.mesh.frustumCulled=false;
+    this.mesh.onBeforeRender=(renderer,world,camera)=>{
+      if(this.quality==='low')return;
+      const ok=this.reflection.render(renderer,world,camera,this.mesh,this.quality);
+      uniforms.liveReflection.value=ok?1:0;
+      uniforms.mirrorTexel.value.set(1/this.reflection.target.width,1/this.reflection.target.height);
     };
+    this.geometryQuality=quality;this.setQuality(quality);scene.add(this.mesh);
   }
-  update(time, state, objects, camera) {
-    this.mesh.position.z = Math.floor(state.z / 20) * 20 + 220;
-    const u = this.mesh.material.uniforms;
-    u.time.value = time;
-    if (camera) u.eye.value.copy(camera.position);
-    u.boatPosition.value.set(state.x, 0, state.z);
-    u.boatSpeed.value = state.speed;
-    let i = 0;
-    for (const o of objects) {
-      if ((o.type === 'rock' || o.type === 'log') && o.z > state.z-25 && o.z < state.z+180 && i < 24) {
-        u.obstacles.value[i++].set(o.x,o.z,o.radius,1);
-      }
+  setQuality(quality){
+    this.quality=quality==='medium'?'balanced':quality;
+    const material=this.mesh.material,low=this.quality==='low';
+    if(Boolean(material.defines.LOW_WATER)!==low){
+      if(low)material.defines.LOW_WATER=1;else delete material.defines.LOW_WATER;
+      material.needsUpdate=true;
     }
-    u.obstacleCount.value = i;
-    while (i < 24) u.obstacles.value[i++].set(0,0,0,0);
+    if(this.geometryQuality!==this.quality){
+      this.mesh.geometry.dispose();this.mesh.geometry=waterGeometry(this.quality);this.geometryQuality=this.quality;
+    }
+    if(low){material.uniforms.liveReflection.value=0;this.reflection.target.setSize(1,1);}
   }
-  dispose() {
-    const reflection = this.mesh.material.uniforms.mirrorSampler.value;
-    if (reflection?.renderTarget) reflection.renderTarget.dispose();
-    else reflection?.dispose();
-    this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.normals.dispose();
+  update(time,state,objects,camera){
+    // Grid movement changes tessellation only; all waves, bed and foam remain
+    // in world space and cannot slide with the camera.
+    this.mesh.position.z=Math.floor(state.z/4)*4;
+    const u=this.mesh.material.uniforms;
+    u.time.value=time;if(camera)u.eye.value.copy(camera.position);
+    u.boatPosition.value.set(state.x,0,state.z);u.boatSpeed.value=state.speed||0;u.boatHeading.value=(state.steer||0)*.19;
+    u.wakeCount.value=this.wake.update(time,state,u.wakeTrail.value);
+    let i=0;
+    for(const o of objects){
+      if((o.type==='rock'||o.type==='log')&&o.z>state.z-30&&o.z<state.z+180&&i<MAX_OBSTACLES)
+        u.obstacles.value[i++].set(o.x,o.z,o.radius||.85,o.type==='log'?(o.length||3.5)*.45:0);
+    }
+    u.obstacleCount.value=i;
+    while(i<MAX_OBSTACLES)u.obstacles.value[i++].set(0,0,0,0);
   }
-}
-
-function waterGeometry(quality) {
-  const segments = quality === 'high' ? [100, 440] : quality === 'balanced' ? [80, 300] : [48, 160];
-  return new THREE.PlaneGeometry(200, 680, ...segments);
-}
-
-export function surfaceHeight(x, z, time) {
-  const rapid = .35 + .65 * Math.pow(.5 + .5 * Math.sin(z * .067), 3);
-  return (Math.sin(z * 1.17 - time * 5 + Math.sin(x * .8)) * .145
-    + Math.sin(x * 1.35 + z * .62 - time * 3.9) * .085
-    + Math.sin(z * 2.7 - time * 8 + x * 1.1) * .035) * rapid;
+  dispose(){
+    this.scene.remove(this.mesh);this.reflection.dispose();this.mesh.geometry.dispose();this.mesh.material.dispose();this.flow.dispose();this.bed.dispose();
+  }
 }
