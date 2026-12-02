@@ -81,7 +81,7 @@ export class GameRenderer {
     this.kayak.group.position.set(state.x,.06+(bowHeight+sternHeight)*.5,state.z);
     this.kayak.group.rotation.y=damp(this.kayak.group.rotation.y,(state.steer||0)*.19,5,dt);
     this.kayak.group.rotation.z=Math.sin(t*2.6)*.016-(state.steer||0)*.045;this.kayak.group.rotation.x=-(bowHeight-sternHeight)/2.4;
-    this.kayak.update(t,state.steer||0,paused?0:state.speed,state.boosting);this.particles.update(animate,t,state,!menu&&!paused,objects);
+    this.kayak.update(t,state.steer||0,paused?0:state.speed,state.boosting);
     const center=riverCenter(state.z),aspect=this.camera.aspect,menuX=state.x+(aspect<.8?2.5:9.8)+(this.shakeEnabled?this.pointer.x*.45:0),gameX=state.x*.72+center*.28,a=this.transition;
     this.targetPosition.set(THREE.MathUtils.lerp(menuX,gameX,a),THREE.MathUtils.lerp(aspect<.8?7.3:6.1,5.2,a),state.z-THREE.MathUtils.lerp(12.0,10.5,a));
     const spring=menu?2:5;
@@ -95,7 +95,7 @@ export class GameRenderer {
     this.camera.fov=damp(this.camera.fov,menu?55:state.boosting&&this.shakeEnabled?67:59,2.5,dt);this.camera.updateProjectionMatrix();
     this.sun.position.set(center+this.sunDirection.x*110,110*this.sunDirection.y,state.z+40+this.sunDirection.z*110);this.sun.target.position.set(center,0,state.z+40);
     this.fill.position.set(center+30,75,state.z-95);this.fill.target.position.set(center,0,state.z+100);
-    this.water.update(t,state,objects,this.camera);this.atmosphere.update(state.z,t,this.camera);this.renderer.info.reset();this.updateMs=performance.now()-frameStart;
+    this.water.update(t,state,objects,this.camera);this.particles.update(animate,t,state,!menu&&!paused,objects,this.water.crests.emissionSites);this.atmosphere.update(state.z,t,this.camera);this.renderer.info.reset();this.updateMs=performance.now()-frameStart;
     const drawStart=performance.now();this.composer.render();this.renderMs=performance.now()-drawStart;
     this.lastScreen=screen;this.needsRender=false;
     if(frameDt>.035&&screen==='playing')this.lowFrames+=Math.min(frameDt,.25);else this.lowFrames=Math.max(0,this.lowFrames-dt*.5);
