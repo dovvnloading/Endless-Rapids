@@ -181,6 +181,13 @@ export class RiverParticles {
       }else if(rapidStrength(zz)<.55||surfaceHeight(xx,zz,time)<.135)continue;
       const y=surfaceHeight(xx,zz,time);
       this.emit(xx,y+.04+rng()*.11,zz,(rng()-.5)*1.65,.75+rng()*1.6*strength,2.4+rng()*2.6,.45+rng()*.65,.025+rng()*.067,.53+rng()*.35);
+      // A few short-lived, semi-translucent aeration puffs lift from real
+      // breakers. Subtle depth-softened spray, not persistent screen-space fog.
+      if(strength>1.04&&rng()<.26){
+        this.emit(xx+(rng()-.5)*.22,y+.06,zz+(rng()-.5)*.32,
+          (rng()-.5)*.55,.16+rng()*.38,1.1+rng()*1.5,
+          .34+rng()*.32,.12+rng()*.23,.11+rng()*.10,MIST);
+      }
     }
 
     // Sparse ambient particles catch the sun over nearby bank and riffles.
