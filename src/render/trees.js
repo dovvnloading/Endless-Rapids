@@ -5,12 +5,12 @@ import { random } from '../game/river.js';
 // actual height, width, rotation and tint. Two independently grown meshes per
 // species, not just scaled copies of the same silhouette.
 export const TREE_SPECIES = [
-  { name:'Mountain spruce', start:.13, spread:.177, tiers:11, limbs:5, droop:.25, rise:.12, taper:.87, height:[11,19], foliage:'#486d52', tips:'#82985d', bark:'#695746', tile:1 },
-  { name:'Alpine fir', start:.18, spread:.224, tiers:9, limbs:5, droop:.12, rise:.26, taper:1.05, height:[8,15], foliage:'#426b59', tips:'#7e9d79', bark:'#736452', tile:1 },
-  { name:'Lodgepole pine', start:.40, spread:.212, tiers:8, limbs:4, droop:.07, rise:.32, taper:.58, height:[10,21], foliage:'#526e43', tips:'#8b9b63', bark:'#92765a', tile:2 },
-  { name:'Alpine larch', start:.23, spread:.203, tiers:9, limbs:4, droop:.29, rise:.22, taper:.70, height:[8,17], foliage:'#647d43', tips:'#a2b36b', bark:'#795b48', tile:3 },
-  { name:'Quaking aspen', start:.35, spread:.235, height:[8,17], foliage:'#547c3d', tips:'#a9c57a', bark:'#d0d0b9', barkTile:4, tile:5, broadleaf:true },
-  { name:'River alder', start:.19, spread:.32, height:[5.5,10.5], foliage:'#355b38', tips:'#80a66a', bark:'#81786b', barkTile:7, tile:6, broadleaf:true },
+  { name:'Mountain spruce', start:.10, spread:.188, tiers:14, limbs:5, droop:.33, rise:.13, taper:.67, height:[11,19], foliage:'#426c5b', tips:'#8ba478', bark:'#695746', tile:1 },
+  { name:'Alpine fir', start:.10, spread:.232, tiers:13, limbs:5, droop:.15, rise:.24, taper:.72, height:[8,15], foliage:'#416c56', tips:'#87a679', bark:'#736452', tile:1 },
+  { name:'Lodgepole pine', start:.36, spread:.228, tiers:12, limbs:4, droop:.07, rise:.25, taper:.58, height:[10,21], foliage:'#5c7846', tips:'#99a968', bark:'#92765a', tile:2 },
+  { name:'Alpine larch', start:.18, spread:.208, tiers:13, limbs:4, droop:.31, rise:.20, taper:.64, height:[8,17], foliage:'#6c8749', tips:'#b0bb77', bark:'#795b48', tile:3 },
+  { name:'Quaking aspen', start:.29, spread:.218, height:[8,17], foliage:'#648c4c', tips:'#accb78', bark:'#d0d0b9', barkTile:4, tile:5, broadleaf:true },
+  { name:'River alder', start:.18, spread:.285, height:[5.5,10.5], foliage:'#46744a', tips:'#88ae72', bark:'#81786b', barkTile:7, tile:6, broadleaf:true },
 ];
 export const TREE_VARIANTS = TREE_SPECIES.length * 2;
 const TAU=Math.PI*2, TILE=512, ATLAS_W=TILE*4, ATLAS_H=TILE*2, PAD=9;
@@ -124,18 +124,18 @@ export function createTreeAtlas(){
   for(let tile=5;tile<=6;tile++){
     const r=random(82731+tile*715),stem=t=>[.5+Math.sin(t*8)*.024,t];
     for(let i=0;i<12;i++)stroke(tile,stem(.04+i*.073),stem(.04+(i+1)*.073),2.1,163,.78);
-    for(let i=0;i<9;i++)for(const sign of [-1,1]){
-      const t=.14+i*.080+(sign===1?.021:0),a=stem(t),b=[a[0]+sign*(.14+.18*Math.sin(Math.PI*t)),Math.min(.95,t+.13)];
+    for(let i=0;i<13;i++)for(const sign of [-1,1]){
+      const t=.10+i*.061+(sign===1?.018:0),a=stem(t),b=[a[0]+sign*(.14+.18*Math.sin(Math.PI*t)),Math.min(.95,t+.13)];
       stroke(tile,a,b,1.4,180,.5);
-      for(let j=0;j<3;j++){
-        const p=[mix(a[0],b[0],.30+j*.28),mix(a[1],b[1],.30+j*.28)];
-        const size=(tile===5?.112:.143)*(.80+r()*.34);
+      for(let j=0;j<4;j++){
+        const p=[mix(a[0],b[0],.21+j*.24),mix(a[1],b[1],.21+j*.24)];
+        const size=(tile===5?.074:.10)*(.77+r()*.42);
         const end=[p[0]+sign*size*(.55+r()*.42),p[1]+size*(j%2===0?.80:-.46)];
         leaf(tile,p,end,size*(tile===5?.91:.62),185+Math.round(r()*51));
       }
-      leaf(tile,b,[b[0]+sign*.075,b[1]+.095],tile===5?.092:.080,228);
+      leaf(tile,b,[b[0]+sign*.050,b[1]+.071],tile===5?.070:.060,228);
     }
-    leaf(tile,stem(.85),stem(.985),.105,235);
+    leaf(tile,stem(.89),stem(.985),.075,235);
   }
   const texture=new THREE.DataTexture(data,ATLAS_W,ATLAS_H,THREE.RGBAFormat);
   texture.colorSpace=THREE.SRGBColorSpace;
@@ -200,11 +200,20 @@ class TreeBuilder {
 export function buildTreeGeometry(variant,detail='near'){
   const species=Math.floor(variant/2),base=TREE_SPECIES[species],rng=random(84537+variant*19373);
   // The two warm variants are autumn morphs with their own skeletons.
-  const spec=variant%2===1&&species===3?{...base,foliage:'#a77d32',tips:'#e2bc61'}:
-    variant%2===1&&species===4?{...base,foliage:'#b68c37',tips:'#e4ca66'}:base;
+  const alternate=variant%2===1;
+  // Secondary morphs change the crown envelope, not only the random seed.
+  const alternates=[
+    {start:.08,spread:.207,taper:.79,droop:.46,tiers:13}, // older, pendulous spruce
+    {start:.17,spread:.198,taper:.59,rise:.19,tiers:14}, // narrow mature fir
+    {start:.47,spread:.257,taper:.47,rise:.17,tiers:10}, // high, wind-shaped pine
+    {start:.14,spread:.228,taper:.75,droop:.37,foliage:'#a77d32',tips:'#e2bc61'},
+    {start:.24,spread:.251,foliage:'#b68c37',tips:'#e4ca66'},
+    {start:.13,spread:.31},
+  ];
+  const spec=alternate?{...base,...alternates[species]}:base;
   if(spec.broadleaf)return buildBroadleaf(variant,spec,detail);
   const high=detail==='near',mid=detail==='mid',b=new TreeBuilder(spec,random(9173+variant*4177)),roots=random(47581+variant*391);
-  const yaw=rng()*TAU,lean=.013+rng()*.045,asym=.86+rng()*.29,phase=rng()*TAU;
+  const yaw=rng()*TAU,lean=(species===2&&alternate?.050:.012)+rng()*.045,asym=.90+rng()*.18,phase=rng()*TAU;
   const trunkAt=t=>[Math.cos(yaw)*lean*t*t+Math.sin(t*7+phase)*.012*t,t,Math.sin(yaw)*lean*t*t+Math.cos(t*8+phase)*.011*t];
   const baseRadius=(species===2?.017:.021)*(.84+rng()*.31);
   const rings=high?12:mid?8:5,points=[],radii=[];
@@ -221,14 +230,14 @@ export function buildTreeGeometry(variant,detail='near'){
   // Grow the skeleton once, regardless of LOD. Reduced meshes omit selected
   // limbs and secondary sprays, not resample the species into a different tree.
   for(let i=0;i<tiers;i++){
-    const f=i/(tiers-1),t=spec.start+f*(.94-spec.start)+(rng()-.5)*.028;
+    const f=i/(tiers-1),t=spec.start+f*(.96-spec.start)+(rng()-.5)*.020;
     const count=i===tiers-1?3:spec.limbs+(rng()>.68?1:0);
     for(let j=0;j<count;j++){
       const a=j*TAU/count+phase+i*2.399+(rng()-.5)*.46;
-      let spread=spec.spread*Math.pow(1-f,spec.taper)*(.69+rng()*.49);
-      spread=Math.max(.022,spread)*(1+.15*Math.sin(a+yaw))*asym;
-      if(species===2&&i===1)spread*=1.19;
-      const d=[Math.cos(a),0,Math.sin(a)],side=[-d[2],0,d[0]],origin=trunkAt(t);
+      let spread=spec.spread*Math.pow(Math.max(.015,1-f),spec.taper)*(.77+rng()*.39);
+      if(species===2)spread*=.60+.58*Math.sin(Math.PI*(f*.90+.08));
+      spread=Math.max(.029,spread)*(1+(species===2&&alternate?.32:.15)*Math.sin(a+yaw))*asym;
+      const d=[Math.cos(a),0,Math.sin(a)],side=[-d[2],0,d[0]],origin=trunkAt(t+(rng()-.5)*.036*(1-f));
       const curl=(rng()-.5)*spread*.24;
       const middle=add(origin,add(mul(d,spread*.49),[side[0]*curl,-spread*spec.droop,side[2]*curl]));
       const tip=add(origin,add(mul(d,spread),[side[0]*curl*1.6,spread*(spec.rise-spec.droop*.55),side[2]*curl*1.6]));
@@ -237,32 +246,40 @@ export function buildTreeGeometry(variant,detail='near'){
   }
   // Per-limb independent randomness makes simplification stable.
   for(const l of limbs){
-    if(!high&&!mid&&l.j%2===1&&l.j!==l.count-1)continue;
-    if(!high&&l.i%3===1&&l.j===l.count-1&&l.count>3)continue;
+    if(!high&&!mid&&l.j%3===1&&l.j!==l.count-1&&l.f<.85)continue;
+    if(!high&&l.i%4===1&&l.j===l.count-1&&l.count>3)continue;
     const {origin,middle,tip,side,d,spread,f}=l;
     if(high||(mid&&f<.78)){
       const radius=baseRadius*(.27-.17*f);
-      b.tube([origin,middle,tip],[radius,radius*.57,.0011],high?5:4,.85+l.tone*.16);
+      b.tube([origin,middle,tip],[radius,radius*.57,.0011],4,.85+l.tone*.16);
     }
-    const stages=high?[.24,.49,.72]:mid?[.32,.70]:[.48];
+    const stages=high?[.20,.45,.70]:mid?[.28,.68]:[.44];
     for(const u of stages){
       const p=u<.5?lerp(origin,middle,u*2):lerp(middle,tip,(u-.5)*2);
       for(const sign of [-1,1]){
         const reach=spread*(.48-.21*u),forward=spread*(.25+.07*u);
-        const end=add(p,add(mul(d,forward),add(mul(side,sign*reach),[0,spread*(.08+spec.rise*.21),0])));
-        b.spray(p,end,Math.max(.019,spread*(species===1?.67:species===2?.51:.60)),sign*(.39+l.skew)+l.tone*.55,l.tone,high);
+        const end=add(p,add(mul(d,forward),add(mul(side,sign*reach),[0,spread*(.04+spec.rise*.18+(sign===1?.10:-.12)),0])));
+        b.spray(p,end,Math.max(.026,spread*(species===1?.70:species===2?.58:.65)),sign*(.63+l.skew)+l.tone*.64,l.tone,high);
       }
     }
     const start=lerp(middle,tip,.12);
-    b.spray(start,add(tip,add(mul(d,spread*.15),[0,.017,0])),Math.max(.022,spread*.64),l.skew,l.tone+.15,high);
+    b.spray(start,add(tip,add(mul(d,spread*.14),[0,.012,0])),Math.max(.030,spread*.67),l.skew+.35,l.tone+.15,high);
     // Tilted upper spray adds a second volume layer and covers bare middles.
-    if(high||mid)b.spray(lerp(origin,middle,.48),add(middle,add(mul(d,spread*.40),[0,spread*.22+.014,0])),Math.max(.018,spread*.49),Math.PI*.37+l.skew,l.tone*.8,high);
+    b.spray(lerp(origin,middle,.28),add(middle,add(mul(d,spread*.24),[0,spread*.37+.025,0])),Math.max(.028,spread*.52),Math.PI*.37+l.skew,l.tone*.8,high);
   }
   // Extra hanging sprays make the profile volumetric from the low river camera.
-  if(high)for(const l of limbs){
-    if(l.f>.82)continue;
-    const a=lerp(l.middle,l.tip,.20),tip=add(l.tip,add(mul(l.side,l.spread*.15),[0,-l.spread*(species===0?.35:.21),0]));
-    b.spray(a,tip,l.spread*.47,1.1+l.skew,l.tone*.65,true);
+  if(high||mid)for(const l of limbs){
+    if(l.f>.91||(!high&&l.j%2===1))continue;
+    const a=lerp(l.middle,l.tip,.15),tip=add(l.tip,add(mul(l.side,l.spread*.13),[0,-l.spread*(species===0||species===3?.55:.32)-.013,0]));
+    b.spray(a,tip,Math.max(.023,l.spread*.52),1.1+l.skew,l.tone*.65,high);
+  }
+  // Small shoots fill the leader from different angles instead of leaving
+  // a bare pole between the crown tiers. They are sparse on mature pines.
+  const topStart=species===2?.73:.55;
+  for(let i=0;i<(high?13:mid?9:5);i++){
+    const count=high?13:mid?9:5,t=topStart+(i+.25)/count*(.96-topStart),a=phase+i*2.399,d=[Math.cos(a),0,Math.sin(a)];
+    const length=.064*(1-t)/Math.max(.1,1-topStart)+.022;
+    b.spray(trunkAt(t),add(trunkAt(t+.025),mul(d,length)),.034+i/count*.006,1.1+(i%3)*.50,.65,high);
   }
   // A living leader and narrow top whorl; no detached cap or perfect cone.
   for(let j=0;j<(high?5:3);j++){
@@ -278,7 +295,7 @@ export function buildTreeGeometry(variant,detail='near'){
 function buildBroadleaf(variant,spec,detail){
   const rng=random(61073+variant*19031),b=new TreeBuilder(spec,random(3107+variant*449));
   const high=detail==='near',mid=detail==='mid',alder=spec.tile===6;
-  const phase=rng()*TAU,lean=.024+rng()*.07,baseRadius=alder?.026:.019;
+  const alternate=variant%2===1,phase=rng()*TAU,lean=.016+rng()*.052,baseRadius=alder?.026:.019;
   const trunk=t=>[Math.cos(phase)*lean*t*t+Math.sin(t*9+phase)*.009*t,t,Math.sin(phase)*lean*t*t+Math.cos(t*8+phase)*.011*t];
   const rings=high?12:mid?8:6,points=[],radii=[];
   for(let i=0;i<=rings;i++){
@@ -286,39 +303,50 @@ function buildBroadleaf(variant,spec,detail){
     radii.push(Math.max(.001,baseRadius*Math.pow(1-t,.77)*(i===0?1.65:1)));
   }
   b.tube(points,radii,high?10:mid?7:5);
-  const limbs=[],count=alder?10:12;
+  // Forked alder and old aspen keep a secondary leader. Branch origins
+  // alternate between stems, producing several irregular crown lobes.
+  const forked=alder||alternate,forkAngle=phase+.92,forkDir=[Math.cos(forkAngle),0,Math.sin(forkAngle)];
+  const fork=t=>add(trunk(t),mul(forkDir,Math.pow(Math.max(0,t-.13),.85)*(alder?.18:.12)));
+  if(forked)b.tube([trunk(.13),fork(.30),fork(.56),fork(.76),fork(.91)],[baseRadius*.72,baseRadius*.53,baseRadius*.34,baseRadius*.14,.001],high?8:mid?6:4,.91);
+  const limbs=[],count=alder?14:15;
   for(let i=0;i<count;i++){
-    const f=i/(count-1),start=spec.start+f*(.90-spec.start)+(rng()-.5)*.07;
-    const angle=phase+i*2.399+(rng()-.5)*.9,d=[Math.cos(angle),0,Math.sin(angle)],side=[-d[2],0,d[0]];
-    const spread=spec.spread*(.48+.61*Math.sin(Math.PI*(f*.91+.08)))*(.75+rng()*.33);
-    const rise=(1-start)*(.55+rng()*.34),origin=trunk(start);
-    const midPoint=add(origin,add(mul(d,spread*.43),[0,rise*.55,0]));
+    const f=i/(count-1),start=spec.start+f*(.91-spec.start)+(rng()-.5)*.042;
+    const angle=phase+i*2.399+(rng()-.5)*.88,d=[Math.cos(angle),0,Math.sin(angle)],side=[-d[2],0,d[0]];
+    const spread=spec.spread*(.39+.69*Math.sin(Math.PI*(f*.93+.035)))*(.79+rng()*.27);
+    const rise=Math.min(.98-start,(1-start)*(alder?.20+rng()*.22:.31+rng()*.25));
+    const origin=forked&&i%3===1?fork(Math.min(start,.86)):trunk(start);
+    const midPoint=add(origin,add(mul(d,spread*.43),[0,rise*.45,0]));
     const end=add(origin,add(mul(d,spread),[0,rise,0]));
     limbs.push({origin,midPoint,end,d,side,spread,rise,tone:rng(),f});
   }
   for(const l of limbs){
     const {origin,midPoint,end,d,side,spread,rise,tone,f}=l;
     b.tube([origin,midPoint,end],[baseRadius*(alder?.48:.33)*(1-f*.63),baseRadius*.17,.001],high?6:mid?4:3,.91+tone*.1);
-    const forks=[.38,.68,.88];
+    const forks=[.24,.53,.79];
     for(const [k,u] of forks.entries()){
       if(!high&&!mid&&k===0)continue;
       const p=u<.5?lerp(origin,midPoint,u*2):lerp(midPoint,end,(u-.5)*2);
       for(const sign of [-1,1]){
-        const reach=spread*(.52-u*.22),q=add(p,add(mul(side,sign*reach),add(mul(d,spread*.16),[0,Math.max(.026,rise*.20),0])));
+        const reach=spread*(.49-u*.20),q=add(p,add(mul(side,sign*reach),add(mul(d,spread*.22),[0,Math.max(.018,rise*.26)+(sign===1?.024:-.018),0])));
         if(high||mid)b.tube([p,lerp(p,q,.53),q],[baseRadius*.12,.0018,.00055],high?4:3,.87+tone*.18);
-        const w=Math.max(.044,spread*(alder?.58:.49));
-        b.spray(p,add(q,[0,.025,0]),w,sign*.55+tone*.44,tone,high);
-        b.spray(lerp(p,q,.40),add(q,add(mul(d,.04),[0,.048,0])),w*.83,sign*1.35,tone+.15,high);
-        if(high)b.spray(lerp(p,q,.15),add(q,add(mul(side,sign*.025),[0,-.032,0])),w*.93,sign*.27-tone*.52,tone*.75,true);
+        const w=Math.max(.048,spread*(alder?.49:.45));
+        b.spray(p,add(q,[0,.022,0]),w,sign*.62+tone*.63,tone,high);
+        b.spray(lerp(p,q,.40),add(q,add(mul(d,.034),[0,.048,0])),w*.83,sign*1.35,tone+.15,high);
+        if(high)b.spray(lerp(p,q,.15),add(q,add(mul(side,sign*.025),[0,-.036,0])),w*.93,sign*.43-tone*.64,tone*.75,true);
+        if(high||mid)b.spray(lerp(p,q,.28),add(q,add(mul(d,-.027),[0,.038,0])),w*.76,sign*2.15+tone,tone*.94,high);
       }
     }
-    const q=add(end,add(mul(d,.025),[0,.045,0]));
-    b.spray(midPoint,q,Math.max(.047,spread*.68),.55+tone,tone,high);
-    b.spray(lerp(midPoint,end,.35),q,Math.max(.047,spread*.56),1.58+tone,tone+.14,high);
+    const q=add(end,add(mul(d,.024),[0,.038,0]));
+    b.spray(midPoint,q,Math.max(.048,spread*.56),.55+tone,tone,high);
+    b.spray(lerp(midPoint,end,.35),q,Math.max(.048,spread*.54),1.58+tone,tone+.14,high);
   }
-  for(let j=0;j<4;j++){
+  for(let j=0;j<7;j++){
+    const a=phase+j*2.399,d=[Math.cos(a),0,Math.sin(a)];
+    b.spray(trunk(.81+j*.015),add(trunk(.95+j*.006),mul(d,.045)),.071,j*.87,.80,high);
+  }
+  if(forked)for(let j=0;j<4;j++){
     const a=phase+j*TAU/4,d=[Math.cos(a),0,Math.sin(a)];
-    b.spray(trunk(.87),add(trunk(.985),mul(d,.04)),.075,j*.87,.80,high);
+    b.spray(fork(.77),add(fork(.93),mul(d,.063)),.072,j*.91,.71,high);
   }
   return b.finish(spec.name+' '+(variant%2+1)+' '+detail);
 }
