@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { riverCenter, riverWidth } from '../src/game/river.js';
 import { WATER_LEVEL, rapidStrength, rapidEnergy, channelDepth, surfaceHeight, surfaceSlope, waterFieldGLSL } from '../src/render/water-field.js';
 import { createFlowTexture, createBedTexture } from '../src/render/water-textures.js';
-import { RiverWater, waterGeometry, WakeTrail } from '../src/render/water.js';
+import { RiverWater, waterGeometry, WakeTrail, ReflectionBudget } from '../src/render/water.js';
+import { WhitewaterCrests } from '../src/render/whitewater-crests.js';
 import { RiverParticles } from '../src/render/particles.js';
 
 test('bathymetry is deepest in the channel and fades to a gravel shelf',()=>{
@@ -133,4 +134,63 @@ test('wake tracks turns, advects downstream, remains bounded and resets after te
   const next=trail.update(4.8,{x:0,z:1,speed:12},out);
   assert.equal(next,1);
   assert.ok(out.slice(1).every(p=>p.lengthSq()===0));
+});
+
+test('reflections follow a bounded cadence and refresh on camera motion or reset',()=>{
+  const budget=new ReflectionBudget(),cam=new THREE.PerspectiveCamera();
+  cam.position.set(0,5,0);
+  assert.equal(budget.shouldUpdate('low',cam),false);
+  assert.equal(budget.shouldUpdate('high',cam),true);
+  budget.captured(cam);
+  assert.equal(budget.shouldUpdate('high',cam),true); // second frame
+  assert.equal(budget.shouldUpdate('high',cam),false);
+  assert.equal(budget.shouldUpdate('high',cam),true);
+  budget.invalidate();assert.equal(budget.shouldUpdate('balanced',cam),true);
+  budget.captured(cam);
+  assert.equal(budget.shouldUpdate('balanced',cam),false);
+  assert.equal(budget.shouldUpdate('balanced',cam),true);
+  budget.captured(cam);
+  cam.position.z+=2;
+  assert.equal(budget.shouldUpdate('balanced',cam),true);
+  budget.captured(cam);
+  cam.rotateY(.25);
+  assert.equal(budget.shouldUpdate('balanced',cam),true);
+});
+
+test('3D breaker lips are real geometry, deterministic and quality bounded',()=>{
+  const scene=new THREE.Scene(),flow=createFlowTexture(),crests=new WhitewaterCrests(scene,flow,'high');
+  const objects=[{id:400,type:'rock',x:riverCenter(1073)-3,z:1073,radius:1.5}];
+  crests.update(1063,2,objects,'high');
+  const mesh=crests.mesh,high=mesh.count;
+  assert.ok(high>10&&high<=120,'high breaker count '+high);
+  assert.equal(mesh.geometry.getAttribute('instanceData').count,120);
+  assert.ok(mesh.geometry.index.count>=150&&mesh.geometry.index.count<500);
+  const transforms=Array.from(mesh.instanceMatrix.array.slice(0,high*16));
+  crests.update(1063,4.7,objects,'high');
+  assert.equal(mesh.count,high);
+  assert.deepEqual(Array.from(mesh.instanceMatrix.array.slice(0,high*16)),transforms);
+  crests.update(1063,5,objects,'balanced');
+  assert.ok(mesh.count>0&&mesh.count<=70);
+  crests.update(1063,5,objects,'low');
+  assert.ok(mesh.count>0&&mesh.count<=25);
+  assert.ok(mesh.instanceMatrix.array.every(Number.isFinite));
+  const geometry=crests.geometry,material=crests.material;
+  let disposed=0;
+  for(const res of [geometry,material])res.addEventListener('dispose',()=>disposed++);
+  crests.dispose();flow.dispose();
+  assert.equal(disposed,2);assert.equal(scene.children.length,0);
+});
+
+test('water reset clears wake history and invalidates its cached reflection',()=>{
+  const scene=new THREE.Scene(),water=new RiverWater(scene,new THREE.Vector3(0,.7,.7),'high');
+  for(let i=0;i<15;i++)water.update(i*.12,{x:riverCenter(i*2),z:i*2,speed:12},[]);
+  const u=water.mesh.material.uniforms;
+  assert.ok(u.wakeCount.value>1);
+  water.reflectionBudget.initialized=true;
+  water.reset();
+  assert.equal(u.wakeCount.value,0);
+  assert.equal(water.wake.samples.length,0);
+  assert.equal(water.reflectionBudget.initialized,false);
+  assert.ok(u.wakeTrail.value.every(v=>v.lengthSq()===0));
+  water.dispose();
 });
