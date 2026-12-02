@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { riverCenter, riverWidth } from '../src/game/river.js';
-import { WATER_LEVEL, rapidStrength, channelDepth, surfaceHeight, surfaceSlope, waterFieldGLSL } from '../src/render/water-field.js';
+import { WATER_LEVEL, rapidStrength, rapidEnergy, channelDepth, surfaceHeight, surfaceSlope, waterFieldGLSL } from '../src/render/water-field.js';
 import { createFlowTexture, createBedTexture } from '../src/render/water-textures.js';
-import { RiverWater, waterGeometry } from '../src/render/water.js';
+import { RiverWater, waterGeometry, WakeTrail } from '../src/render/water.js';
 import { RiverParticles } from '../src/render/particles.js';
 
 test('bathymetry is deepest in the channel and fades to a gravel shelf',()=>{
@@ -103,4 +103,34 @@ test('water droplets are retired on contact with the moving surface',()=>{
   particles.update(.025,t,{x,z,speed:0},false,[]);
   assert.equal(particles.life[0],0);assert.equal(particles.alphas[0],0);
   particles.dispose();assert.equal(scene.children.length,0);
+});
+
+test('hydraulic energy varies across the channel and goes quiet at the bank',()=>{
+  let variation=0;
+  for(let z=0;z<1600;z+=7){
+    const x=riverCenter(z),w=riverWidth(z),r=rapidStrength(z);
+    const energy=[-.6,-.3,0,.3,.6].map(u=>rapidEnergy(x+u*w,z));
+    assert.ok(energy.every(v=>v>=0&&v<=r+1e-12));
+    variation+=Math.max(...energy)-Math.min(...energy);
+    assert.equal(rapidEnergy(x+w*1.2,z),0);
+  }
+  assert.ok(variation>20);
+});
+
+test('wake tracks turns, advects downstream, remains bounded and resets after teleport',()=>{
+  const trail=new WakeTrail(),out=Array.from({length:19},()=>new THREE.Vector4());
+  let count=0;
+  for(let i=0;i<40;i++){
+    const t=i*.12,z=25+t*12,x=riverCenter(z)+2.3*Math.sin(t*1.5);
+    count=trail.update(t,{x,z,speed:12},out);
+    assert.ok(count<=19&&trail.samples.length<=19);
+  }
+  assert.ok(count>=12);
+  assert.ok(out.slice(1,count).every(p=>p.y<out[0].y&&p.z>0&&p.z<=2.25));
+  const oldest=out[count-1],raw=trail.samples.find(p=>Math.abs(p.time-(4.68-oldest.z))<1e-6);
+  assert.ok(raw&&Math.abs(oldest.y-raw.z-oldest.z*4.5)<1e-6);
+  assert.ok(Math.abs(oldest.x-out[0].x)>1);
+  const next=trail.update(4.8,{x:0,z:1,speed:12},out);
+  assert.equal(next,1);
+  assert.ok(out.slice(1).every(p=>p.lengthSq()===0));
 });
