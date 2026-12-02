@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const waterReview=process.argv.includes('--water');
-const review=waterReview?'water':'forest',views=waterReview?['calm','rapids','breaker','shallows','turn','balanced','low']:['gallery','river','amber'];
+const review=waterReview?'water':'forest',views=waterReview?['calm','rapids','breaker','shallows','shore','eddy','turn','balanced','low']:['gallery','river','amber'];
 const output=review+'-review-output',page='/tools/'+review+'-review.html',readyKey=waterReview?'__waterReview':'__forestReview';
 const port=4176,profile=await mkdtemp(join(tmpdir(),'rapids-'+review+'-'));
 const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:['ignore','pipe','pipe']});
@@ -58,6 +58,10 @@ try{
     if(waterReview){
       if(result.reflection!==(view==='low'?0:1))throw Error('Unexpected reflection mode: '+JSON.stringify(result));
       if(!Number.isInteger(result.crestCount)||result.crestCount<=0)throw Error('Missing 3D whitewater in '+view);
+      if(!Number.isInteger(result.foamRibbonCount)||result.foamRibbonCount<=0)throw Error('Missing flow-bound foam ribbons');
+      if(!Number.isInteger(result.bankRibbonCount)||result.bankRibbonCount<=0)throw Error('Missing shoreline swash');
+      if(!Number.isInteger(result.eddyRibbonCount)||(view==='eddy'&&result.eddyRibbonCount<2))throw Error('Missing rock-lee eddies in '+view);
+      if(result.foamRibbonCount>112)throw Error('Foam instance budget exceeded');
       if(!Number.isInteger(result.reflectionCaptures))throw Error('Missing reflection diagnostics');
       if(view==='low'&&result.reflectionCaptures!==0)throw Error('Low quality must skip planar reflections');
       if(view==='balanced'&&result.reflectionCaptures>2)throw Error('Balanced reflection caching regressed');
