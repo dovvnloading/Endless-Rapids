@@ -214,8 +214,8 @@ void main(){
   float crest=smoothstep(.045,.24,vHeight-${WATER_LEVEL});
   transmitted+=vec3(.018,.036,.030)*crest*rapid*(.5+.5*shadow);
   vec3 color=mix(transmitted,reflected,fresnel);
-  float roughness=clamp(.14+rapid*.085+length(micro)*.10,.12,.30);
-  float glint=min(1.05,ggxSun(n,view,normalize(sunDirection),roughness)*2.3)*shadow;
+  float roughness=clamp(.16+rapid*.12+length(micro)*.10,.14,.36);
+  float glint=min(.94,ggxSun(n,view,normalize(sunDirection),roughness)*2.0)*shadow;
   color+=sunColor*glint;
 
   // Aerated water: layered bubble networks, broken crest caps, foam rafts,
@@ -237,7 +237,13 @@ void main(){
     foam+=trailing*(.19+.34*lace)*breakup;
   #endif
   foam+=rapid*raft*lace*.055;
-  foam+=smoothstep(.77,.98,edge)*(1.0-smoothstep(.99,1.10,edge))*raft*(.12+.60*lace);
+  // Irregular shore swash appears in separated pockets where the current
+  // meets gravel shelves, not as a continuous white outline.
+  float bankFront=.86+.025*sin(p.y*.41-time*.93)+.025*sin(p.y*.81+time*.41);
+  float swash=1.0-smoothstep(.012,.083,abs(edge-bankFront));
+  swash*=smoothstep(.33,.68,coarse.a*.50+mid.a*.50);
+  foam+=swash*(.09+.27*lace)*(.62+.38*breakup);
+  foam+=smoothstep(.79,.95,edge)*(1.0-smoothstep(.97,1.055,edge))*raft*(.08+.32*lace);
   // Wakes are asymmetric: upstream bow wave, downstream turbulent V and
   // recirculation. Logs use their transverse extent rather than a huge ring.
   for(int i=0;i<${MAX_OBSTACLES};i++){
@@ -252,7 +258,21 @@ void main(){
     float wake=1.0-smoothstep(.14,.66,abs(abs(d.x)-spread*.64));
     wake*=smoothstep(.0,.75,d.y)*(1.0-smoothstep(r+3.0,r+10.0,d.y));
     float lee=exp(-d.x*d.x/(wide*wide+.2))*smoothstep(.0,r,d.y)*(1.0-smoothstep(r+1.2,r+7.0,d.y));
-    foam+=bow*(.34+.54*lace)+wake*breakup*.44+lee*raft*lace*.55;
+    // Paired rotating lees: thin, broken spiral filaments around an
+    // obstruction's downstream shear layer rather than uniform halo rings.
+    float whirl=0.0;
+    if(d.y>r*.15&&d.y<r+8.0){
+      for(int side=-1;side<=1;side+=2){
+        vec2 centre=vec2(float(side)*wide*.69,r+2.8+float(side)*.45);
+        vec2 e=(d-centre)/vec2(wide*.85+.7,r+2.0);
+        float rr=length(e),theta=atan(e.y,e.x);
+        float band=exp(-pow((rr-.48)*3.0,2.0))*(1.0-smoothstep(.67,1.1,rr));
+        float filament=.5+.5*sin(theta*3.0-float(side)*time*1.43-rr*8.0+coarse.a*3.1);
+        whirl+=band*smoothstep(.45,.83,filament)*breakup;
+      }
+    }
+    foam+=bow*(.34+.54*lace)+wake*breakup*.40+lee*raft*lace*.49+whirl*.38;
+    color*=1.0-.055*whirl*(1.0-fresnel);
     // Darker optical depth immediately beside the submerged base.
     color*=1.0-.18*(1.0-smoothstep(.72,1.8,radial))*(1.0-fresnel);
   }
