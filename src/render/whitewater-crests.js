@@ -140,7 +140,10 @@ export class WhitewaterCrests {
         // Lips occur only in localized rapid tongues, with genuinely broken gaps.
         const probability=clamp((energy-.34)*1.52,0,.82);
         const slope=surfaceSlope(x,zz,time)[1];
-        if(hash(seed,13)>probability||Math.abs(slope)<.14)continue;
+        if(hash(seed,13)>probability)continue;
+        // Selection never changes with time: soften instead of popping when
+        // the underlying moving wave becomes less steep.
+        const slopeFade=clamp((Math.abs(slope)-.055)/.27,0,1);
         const xWidth=(1.05+hash(seed,43)*2.7)*(this.quality==='low'?.82:1);
         const longitudinal=.32+hash(seed,53)*.58;
         pos.set(x,0,zz);
@@ -150,7 +153,7 @@ export class WhitewaterCrests {
         this.mesh.setMatrixAt(count,matrix);
         data.setXYZW(count,
           .48+hash(seed,31)*.52,hash(seed,15)*TWO_PI,
-          .32+hash(seed,25)*.43,hash(seed,18));
+          (.22+hash(seed,25)*.55)*(.16+.84*slopeFade),hash(seed,18));
         count++;
       }
     }
