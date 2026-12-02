@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { riverCenter, riverWidth } from '../game/river.js';
-import { rapidEnergy, surfaceSlope, waterFieldGLSL } from './water-field.js';
+import { rapidEnergy, breakerPotential, surfaceSlope, waterFieldGLSL } from './water-field.js';
 
 const MAX_PATCHES=120;
 const CELL_LENGTH=3.7;
@@ -98,13 +98,14 @@ void main(){
 }`;
 
 export class WhitewaterCrests {
-  constructor(scene,flowTexture,quality='high'){
+  constructor(scene,flowTexture,hydraulicTexture,quality='high'){
     this.scene=scene;
     this.material=new THREE.ShaderMaterial({
       name:'Animated breaking-wave foam lips',
       uniforms:{
         time:{value:0},
         flowSampler:{value:flowTexture},
+        hydraulicSampler:{value:hydraulicTexture},
         fogColor:{value:new THREE.Color()},
         fogNear:{value:0},fogFar:{value:1},fogDensity:{value:.0042},
       },
@@ -140,12 +141,14 @@ export class WhitewaterCrests {
         const x=center+offset;
         const energy=rapidEnergy(x,zz);
         // Lips occur only in localized rapid tongues, with genuinely broken gaps.
-        const probability=clamp((energy-.34)*1.52,0,.82);
+        const fracture=breakerPotential(x,zz);
+        const probability=clamp((energy-.24)*(.25+fracture*1.95),0,.85);
         if(hash(seed,13)>probability)continue;
         const slope=surfaceSlope(x,zz,time)[1];
         // Selection never changes with time: soften instead of popping when
         // the underlying moving wave becomes less steep.
         const slopeFade=clamp((Math.abs(slope)-.055)/.27,0,1);
+        const lipStrength=clamp(fracture*.80+.22,.18,.98);
         const xWidth=(1.05+hash(seed,43)*2.7)*(this.quality==='low'?.82:1);
         const longitudinal=.32+hash(seed,53)*.58;
         pos.set(x,0,zz);
@@ -155,9 +158,9 @@ export class WhitewaterCrests {
         this.mesh.setMatrixAt(count,matrix);
         data.setXYZW(count,
           .48+hash(seed,31)*.52,hash(seed,15)*TWO_PI,
-          (.22+hash(seed,25)*.55)*(.16+.84*slopeFade),hash(seed,18));
-        if(zz>z+2&&zz<z+55&&energy>.6&&slopeFade>.26&&this.emissionSites.length<32)
-          this.emissionSites.push({x,z:zz,intensity:energy*slopeFade});
+          (.22+hash(seed,25)*.55)*(.12+.88*slopeFade)*lipStrength,hash(seed,18));
+        if(zz>z+2&&zz<z+55&&fracture>.22&&slopeFade>.18&&this.emissionSites.length<32)
+          this.emissionSites.push({x,z:zz,intensity:fracture*slopeFade});
         count++;
       }
     }
