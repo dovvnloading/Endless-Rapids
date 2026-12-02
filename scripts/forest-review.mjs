@@ -55,11 +55,11 @@ try{
     const screenshot=await send('Page.captureScreenshot',{format:'png',fromSurface:true});
     await writeFile('forest-review-output/'+view+'.png',Buffer.from(screenshot.data,'base64'));
     console.log('FOREST_RENDER '+JSON.stringify(result));
-    if(view==='gallery'){
+    {
       const jpeg=await send('Page.captureScreenshot',{format:'jpeg',quality:64,fromSurface:true,clip:{x:0,y:0,width:1440,height:900,scale:.7}});
       // Small encoded preview enables visual inspection from the CI record.
-      console.log('::group::Forest contact sheet preview');
-      for(let i=0;i<jpeg.data.length;i+=3500)console.log('FOREST_JPEG '+jpeg.data.slice(i,i+3500));
+      console.log('::group::Forest '+view+' preview');
+      for(let i=0;i<jpeg.data.length;i+=3500)console.log('FOREST_JPEG '+view+' '+jpeg.data.slice(i,i+3500));
       console.log('::endgroup::');
     }
   }
