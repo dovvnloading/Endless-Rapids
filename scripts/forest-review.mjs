@@ -1,0 +1,67 @@
+// Run against the real WebGL renderer without additional npm dependencies.
+// Chrome/Chromium is required (preinstalled on GitHub's Ubuntu runners).
+import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, writeFile, mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const port=4176,profile=await mkdtemp(join(tmpdir(),'rapids-forest-'));
+const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:['ignore','pipe','pipe']});
+let chrome,ws,chromeOutput='',serverOutput='';
+for(const stream of [server.stdout,server.stderr])stream.on('data',d=>{serverOutput=(serverOutput+d).slice(-4000);});
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+async function until(fn,ms,label){
+  const end=Date.now()+ms;
+  while(Date.now()<end){try{const value=await fn();if(value)return value;}catch{}await delay(200);}
+  throw Error('Timed out waiting for '+label);
+}
+try{
+  await until(async()=> (await fetch('http://127.0.0.1:'+port+'/tools/forest-review.html')).ok,20000,'Vite');
+  chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless=new','--no-sandbox','--disable-dev-shm-usage','--no-first-run','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','pipe','pipe']});
+  for(const stream of [chrome.stdout,chrome.stderr])stream.on('data',d=>{chromeOutput=(chromeOutput+d).slice(-5000);});
+  chrome.on('error',err=>{chromeOutput+=String(err);});
+  const debugPort=await until(async()=>Number((await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]),20000,'Chrome debugging port');
+  const tabs=await (await fetch('http://127.0.0.1:'+debugPort+'/json/list')).json();
+  const tab=tabs.find(t=>t.type==='page');if(!tab)throw Error('No browser page');
+  ws=new WebSocket(tab.webSocketDebuggerUrl);
+  await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true});});
+  let nextId=0;
+  const pending=new Map(),errors=[];
+  ws.addEventListener('message',event=>{
+    const msg=JSON.parse(event.data);
+    if(msg.id&&pending.has(msg.id)){const {resolve,reject,timer}=pending.get(msg.id);clearTimeout(timer);pending.delete(msg.id);if(msg.error)reject(Error(JSON.stringify(msg.error)));else resolve(msg.result);}
+    if(msg.method==='Runtime.exceptionThrown')errors.push(msg.params.exceptionDetails.exception?.description||msg.params.exceptionDetails.text);
+    if(msg.method==='Runtime.consoleAPICalled'&&msg.params.type==='error')errors.push(msg.params.args.map(a=>a.value??a.description??'').join(' '));
+  });
+  function send(method,params={}){
+    return new Promise((resolve,reject)=>{
+      const id=++nextId,timer=setTimeout(()=>{pending.delete(id);reject(Error('CDP timeout: '+method));},90000);
+      pending.set(id,{resolve,reject,timer});ws.send(JSON.stringify({id,method,params}));
+    });
+  }
+  await send('Runtime.enable');await send('Page.enable');
+  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  await mkdir('forest-review-output',{recursive:true});
+  for(const view of ['gallery','river','amber']){
+    errors.length=0;
+    await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/tools/forest-review.html?view='+view});
+    const result=await until(async()=>{
+      const r=await send('Runtime.evaluate',{expression:'JSON.stringify(window.__forestReview||null)',returnByValue:true});
+      const value=JSON.parse(r.result?.value||'null');
+      return value?.view===view||value?.error?value:null;
+    },90000,view+' render');
+    if(!result.ready||errors.length)throw Error(view+': '+JSON.stringify({result,errors}));
+    if(!Number.isFinite(result.triangles)||result.triangles<=0)throw Error(view+' rendered no triangles');
+    const screenshot=await send('Page.captureScreenshot',{format:'png',fromSurface:true});
+    await writeFile('forest-review-output/'+view+'.png',Buffer.from(screenshot.data,'base64'));
+    console.log('FOREST_RENDER '+JSON.stringify(result));
+    {
+      const jpeg=await send('Page.captureScreenshot',{format:'jpeg',quality:64,fromSurface:true,clip:{x:0,y:0,width:1440,height:900,scale:.7}});
+      // Small encoded preview enables visual inspection from the CI record.
+      console.log('::group::Forest '+view+' preview');
+      for(let i=0;i<jpeg.data.length;i+=3500)console.log('FOREST_JPEG '+view+' '+jpeg.data.slice(i,i+3500));
+      console.log('::endgroup::');
+    }
+  }
+}catch(error){console.error(error);console.error(serverOutput,chromeOutput);process.exitCode=1;}
+finally{ws?.close();chrome?.kill();server.kill();await delay(300);await rm(profile,{recursive:true,force:true,maxRetries:3,retryDelay:250});}
