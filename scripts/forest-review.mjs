@@ -5,7 +5,10 @@ import { mkdtemp, readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const port=4176,profile=await mkdtemp(join(tmpdir(),'rapids-forest-'));
+const waterReview=process.argv.includes('--water');
+const review=waterReview?'water':'forest',views=waterReview?['calm','rapids','shallows','balanced','low']:['gallery','river','amber'];
+const output=review+'-review-output',page='/tools/'+review+'-review.html',readyKey=waterReview?'__waterReview':'__forestReview';
+const port=4176,profile=await mkdtemp(join(tmpdir(),'rapids-'+review+'-'));
 const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:['ignore','pipe','pipe']});
 let chrome,ws,chromeOutput='',serverOutput='';
 for(const stream of [server.stdout,server.stderr])stream.on('data',d=>{serverOutput=(serverOutput+d).slice(-4000);});
@@ -16,7 +19,7 @@ async function until(fn,ms,label){
   throw Error('Timed out waiting for '+label);
 }
 try{
-  await until(async()=> (await fetch('http://127.0.0.1:'+port+'/tools/forest-review.html')).ok,20000,'Vite');
+  await until(async()=> (await fetch('http://127.0.0.1:'+port+page)).ok,20000,'Vite');
   chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless=new','--no-sandbox','--disable-dev-shm-usage','--no-first-run','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','pipe','pipe']});
   for(const stream of [chrome.stdout,chrome.stderr])stream.on('data',d=>{chromeOutput=(chromeOutput+d).slice(-5000);});
   chrome.on('error',err=>{chromeOutput+=String(err);});
@@ -41,25 +44,26 @@ try{
   }
   await send('Runtime.enable');await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
-  await mkdir('forest-review-output',{recursive:true});
-  for(const view of ['gallery','river','amber']){
+  await mkdir(output,{recursive:true});
+  for(const view of views){
     errors.length=0;
-    await send('Page.navigate',{url:'http://127.0.0.1:'+port+'/tools/forest-review.html?view='+view});
+    await send('Page.navigate',{url:'http://127.0.0.1:'+port+page+'?view='+view});
     const result=await until(async()=>{
-      const r=await send('Runtime.evaluate',{expression:'JSON.stringify(window.__forestReview||null)',returnByValue:true});
+      const r=await send('Runtime.evaluate',{expression:'JSON.stringify(window['+JSON.stringify(readyKey)+']||null)',returnByValue:true});
       const value=JSON.parse(r.result?.value||'null');
       return value?.view===view||value?.error?value:null;
     },90000,view+' render');
     if(!result.ready||errors.length)throw Error(view+': '+JSON.stringify({result,errors}));
     if(!Number.isFinite(result.triangles)||result.triangles<=0)throw Error(view+' rendered no triangles');
+    if(waterReview&&result.reflection!==(view==='low'?0:1))throw Error('Unexpected reflection mode: '+JSON.stringify(result));
     const screenshot=await send('Page.captureScreenshot',{format:'png',fromSurface:true});
-    await writeFile('forest-review-output/'+view+'.png',Buffer.from(screenshot.data,'base64'));
-    console.log('FOREST_RENDER '+JSON.stringify(result));
+    await writeFile(output+'/'+view+'.png',Buffer.from(screenshot.data,'base64'));
+    console.log(review.toUpperCase()+'_RENDER '+JSON.stringify(result));
     {
       const jpeg=await send('Page.captureScreenshot',{format:'jpeg',quality:64,fromSurface:true,clip:{x:0,y:0,width:1440,height:900,scale:.7}});
       // Small encoded preview enables visual inspection from the CI record.
-      console.log('::group::Forest '+view+' preview');
-      for(let i=0;i<jpeg.data.length;i+=3500)console.log('FOREST_JPEG '+view+' '+jpeg.data.slice(i,i+3500));
+      console.log('::group::'+review+' '+view+' preview');
+      for(let i=0;i<jpeg.data.length;i+=3500)console.log(review.toUpperCase()+'_JPEG '+view+' '+jpeg.data.slice(i,i+3500));
       console.log('::endgroup::');
     }
   }
