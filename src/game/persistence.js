@@ -1,0 +1,122 @@
+export const PERSISTENCE_VERSION = 1;
+export const STORAGE_KEYS = Object.freeze({
+  settings: 'endless-rapids.settings.v1',
+  records: 'endless-rapids.records.v1',
+});
+
+export const DEFAULT_SETTINGS = Object.freeze({
+  quality: 'high',
+  volume: 0.65,
+  muted: false,
+  shake: true,
+});
+
+const DEFAULT_RECORDS = Object.freeze({ bestDistance: 0, bestScore: 0, runs: 0, bestGates: 0 });
+const unavailable = Symbol('storage unavailable');
+const unwrittenKeys = Symbol('unwritten keys');
+const storageMemory = new WeakMap();
+const sessionMemory = {};
+
+function browserStorage() {
+  try { return typeof localStorage === 'undefined' ? null : localStorage; }
+  catch { return null; }
+}
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const finiteNumber = (value, fallback, min, max, integer = false) => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  const bounded = Math.max(min, Math.min(max, value));
+  return integer ? Math.floor(bounded) : bounded;
+};
+
+function memoryFor(storage) {
+  if ((typeof storage !== 'object' || storage === null) && typeof storage !== 'function') return sessionMemory;
+  if (!storageMemory.has(storage)) storageMemory.set(storage, {});
+  return storageMemory.get(storage);
+}
+
+function normalizeSettings(value) {
+  const settings = isObject(value) ? value : {};
+  return {
+    quality: ['high', 'balanced', 'low'].includes(settings.quality) ? settings.quality : DEFAULT_SETTINGS.quality,
+    volume: finiteNumber(settings.volume, DEFAULT_SETTINGS.volume, 0, 1),
+    muted: typeof settings.muted === 'boolean' ? settings.muted : DEFAULT_SETTINGS.muted,
+    shake: typeof settings.shake === 'boolean' ? settings.shake : DEFAULT_SETTINGS.shake,
+  };
+}
+
+function normalizeRecords(value) {
+  const records = isObject(value) ? value : {};
+  return {
+    bestDistance: finiteNumber(records.bestDistance, 0, 0, 1e9),
+    bestScore: finiteNumber(records.bestScore, 0, 0, 1e12, true),
+    runs: finiteNumber(records.runs, 0, 0, 1e9, true),
+    bestGates: finiteNumber(records.bestGates, 0, 0, 1e7, true),
+  };
+}
+
+function read(storage, key) {
+  try {
+    if (!storage || typeof storage.getItem !== 'function') return unavailable;
+    const raw = storage.getItem(key);
+    if (raw === null || raw === undefined || raw === '') return null;
+    if (typeof raw !== 'string' || raw.length > 8192) return null;
+    const data = JSON.parse(raw);
+    if (!isObject(data) || data.version !== PERSISTENCE_VERSION || !isObject(data.value)) return null;
+    return data.value;
+  } catch { return unavailable; }
+}
+
+function write(storage, key, value) {
+  // Preserve a session copy even if storage is disabled or a quota is exhausted.
+  const memory = memoryFor(storage);
+  memory[key] = { ...value };
+  memory[unwrittenKeys] ??= new Set();
+  memory[unwrittenKeys].add(key);
+  try {
+    if (storage && typeof storage.setItem === 'function') {
+      storage.setItem(key, JSON.stringify({ version: PERSISTENCE_VERSION, value }));
+      memory[unwrittenKeys].delete(key);
+    }
+  } catch { /* Playing never depends on permission to store data. */ }
+}
+
+function load(storage, key, normalize, defaults) {
+  const memory = memoryFor(storage);
+  if (memory[unwrittenKeys]?.has(key)) return normalize(memory[key] ?? defaults);
+  const value = read(storage, key);
+  if (value === unavailable) return normalize(memory[key] ?? defaults);
+  const normalized = normalize(value ?? defaults);
+  memory[key] = normalized;
+  return { ...normalized };
+}
+
+export function loadSettings(storage = browserStorage()) {
+  return load(storage, STORAGE_KEYS.settings, normalizeSettings, DEFAULT_SETTINGS);
+}
+
+/** Save a complete setting object or a small patch; always return clean values. */
+export function saveSettings(settings, storage = browserStorage()) {
+  const current = loadSettings(storage);
+  const normalized = normalizeSettings({ ...current, ...(isObject(settings) ? settings : {}) });
+  write(storage, STORAGE_KEYS.settings, normalized);
+  return { ...normalized };
+}
+
+export function loadRecords(storage = browserStorage()) {
+  return load(storage, STORAGE_KEYS.records, normalizeRecords, DEFAULT_RECORDS);
+}
+
+/** Free paddle counts as an outing; only expedition runs set competitive records. */
+export function recordRun(state, storage = browserStorage()) {
+  const records = loadRecords(storage);
+  if (!isObject(state) || !['expedition', 'zen'].includes(state.mode)) return records;
+  records.runs = Math.min(1e9, records.runs + 1);
+  if (state.mode === 'expedition') {
+    records.bestDistance = Math.max(records.bestDistance, finiteNumber(state.distance, 0, 0, 1e9));
+    records.bestScore = Math.max(records.bestScore, finiteNumber(state.score, 0, 0, 1e12, true));
+    records.bestGates = Math.max(records.bestGates, finiteNumber(state.gates, 0, 0, 1e7, true));
+  }
+  write(storage, STORAGE_KEYS.records, records);
+  return { ...records };
+}

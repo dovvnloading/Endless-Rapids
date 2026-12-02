@@ -1,0 +1,303 @@
+import './style.css';
+
+const icons = {
+  waves: '<svg viewBox="0 0 40 32" fill="none" aria-hidden="true"><path d="M3 7c5-5 9-5 14 0s9 5 14 0l6-4M3 16c5-5 9-5 14 0s9 5 14 0l6-4M3 25c5-5 9-5 14 0s9 5 14 0l6-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  volume: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m11 4-5 4H3v8h3l5 4V4ZM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  muted: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m11 4-5 4H3v8h3l5 4V4Zm5 5 6 6m0-6-6 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  settings: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6m8 4v6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="7" r="2.5" fill="currentColor"/><circle cx="16" cy="17" r="2.5" fill="currentColor"/></svg>',
+  fullscreen: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 5v14m8-14v14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  leaf: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 3c-1 9-2 15-9 15a7 7 0 0 1-7-7c0-5 6-5 16-8ZM4 21 15 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  compass: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.3"/><path d="m15.7 8.3-2.1 5.3-5.3 2.1 2.1-5.3 5.3-2.1Z" fill="currentColor"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14 2-9 12h6l-1 8 9-12h-6l1-8Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+  mountain: '<svg viewBox="0 0 48 36" fill="none" aria-hidden="true"><path d="m2 31 14-22 7 11L32 3l14 28H2Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="m27 12 5 4 4-5M12 15l4 3 3-3" stroke="currentColor" stroke-width="1.3"/></svg>',
+  trophy: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 3h10v5c0 5-2 7-5 7S7 13 7 8V3Zm0 2H3v3c0 3 2 4 5 4m9-7h4v3c0 3-2 4-5 4M12 15v5m-4 1h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
+const formatDistance = (m = 0) => m >= 1000 ? `${(m / 1000).toFixed(2)}<span>km</span>` : `${Math.floor(m)}<span>m</span>`;
+const formatScore = (value = 0) => Math.floor(value).toLocaleString('en-US');
+const el = (root, selector) => root.querySelector(selector);
+
+export class Interface {
+  constructor(callbacks = {}) {
+    this.callbacks = callbacks;
+    this.element = document.getElementById('app');
+    this.screen = 'menu';
+    this.touchInputs = { steer: 0, boost: false, brake: false };
+    this.records = { bestDistance: 0, bestScore: 0, runs: 0 };
+    this.settings = { quality: 'high', volume: 0.6, muted: false, shake: true };
+    this.lastState = {};
+    this.noticeTimer = null;
+    this.dragPointer = null;
+    this.previousFocus = null;
+    this.ready = false;
+    this.element.innerHTML = this.template();
+    this.cache = {};
+    this.element.querySelectorAll('[data-value]').forEach(node => this.cache[node.dataset.value] = node);
+    this.bind();
+    this.setSettings(this.settings);
+    this.setScreen('menu');
+  }
+
+  template() { return `
+    <div class="scene-shade" aria-hidden="true"></div>
+    <div class="screen menu-screen" data-screen="menu">
+      <header class="menu-header">
+        <a class="wordmark" href="#" aria-label="Endless Rapids basecamp">${icons.waves}<span>ENDLESS<br>RAPIDS</span></a>
+        <span class="edition-mark">A WHITEWATER EXPEDITION</span>
+        <nav class="header-actions" aria-label="Game options">
+          <button class="text-button guide-link" data-action="guide">Field guide <span>?</span></button>
+          <button class="icon-button" data-action="settings" aria-label="Open settings">${icons.settings}</button>
+          <button class="icon-button fullscreen-button" data-action="fullscreen" aria-label="Toggle fullscreen">${icons.fullscreen}</button>
+        </nav>
+      </header>
+      <div class="menu-content">
+        <section class="menu-copy" aria-labelledby="game-title">
+          <div class="eyebrow title-eyebrow"><span class="line-mark"></span> GO WHERE THE RIVER TAKES YOU</div>
+          <h1 id="game-title"><span>ENDLESS</span><span>RAPIDS<span class="title-period">.</span></span></h1>
+          <p class="menu-description">Find your line.<br>Lose yourself in the wild.</p>
+          <div class="launch-actions">
+            <button class="primary-button launch-button" data-action="start" disabled><span class="button-icon">${icons.waves}</span><span>BEGIN EXPEDITION</span><kbd>ENTER</kbd></button>
+            <button class="free-paddle-button" data-action="zen" disabled>${icons.leaf}<span>Free paddle</span><span class="free-paddle-note">Just you & the river</span></button>
+          </div>
+        </section>
+        <aside class="route-card" aria-label="Current river">
+          <div class="route-heading"><span>YOUR NEXT HORIZON</span>${icons.compass}</div>
+          <div class="route-illustration" aria-hidden="true"><svg viewBox="0 0 300 90" fill="none"><path class="contour" d="M-10 56C29 7 49 15 79 43s47 23 75-9S212 0 243 31s31 13 65-5M-10 69C26 24 49 29 75 53s52 33 84-5 57-29 83 0 38 15 66-4M-10 82C28 43 46 44 75 67s57 29 90-6 48-23 77 0 42 13 65 1M-10 42C29-6 53 3 88 31s37 20 63-9 62-34 91-4 29 7 66-5"/><path class="river-route" d="M15 65c34-49 55 18 89-5s28-44 60-35 31 47 57 34 21-30 63-27"/><circle cx="15" cy="65" r="4" fill="currentColor"/><circle cx="284" cy="32" r="4" fill="#d3f56a"/><circle cx="284" cy="32" r="9" stroke="#d3f56a" stroke-opacity=".35"/></svg></div>
+          <div class="route-name"><span>Alpine Reach</span><span class="route-index">01 / ∞</span></div>
+          <div class="route-facts"><span>GLACIAL WATER</span><span>CLASS III–V</span><span>ENDLESS</span></div>
+          <div class="route-divider"></div>
+          <div class="personal-best">${icons.trophy}<span>PERSONAL BEST</span><strong data-value="menu-best">—</strong></div>
+        </aside>
+      </div>
+      <footer class="menu-footer">
+        <button class="sound-toggle" data-action="mute" aria-label="Mute sound">${icons.volume}<span>THE SOUND OF THE WILD</span></button>
+        <div class="menu-controls"><span><kbd>A</kbd><kbd>D</kbd> STEER</span><i></i><span><kbd>SPACE</kbd> SURGE</span><i></i><span><kbd>S</kbd> BRACE</span></div>
+        <span class="footer-note">NO FINISH LINE. JUST FLOW.</span>
+      </footer>
+    </div>
+    <div class="screen playing-screen" data-screen="playing" hidden>
+      <div class="steering-pad" aria-hidden="true"></div>
+      <header class="hud-top">
+        <div class="hud-expedition"><span class="hud-label" data-value="biome">ALPINE REACH</span><div class="distance-value" data-value="distance">0<span>m</span></div><span class="mode-tag" data-value="mode">EXPEDITION</span></div>
+        <div class="hud-score"><span class="hud-label">RIVER SCORE</span><strong data-value="score">0</strong><span class="combo-display" data-value="combo">FIND YOUR FLOW</span></div>
+        <div class="hud-right"><button class="icon-button hud-pause" data-action="pause" aria-label="Pause game">${icons.pause}</button><div class="hull-display"><span class="hud-label">HULL</span><div class="hull-pips" aria-label="Hull health"><i></i><i></i><i></i><i></i><i></i></div></div></div>
+      </header>
+      <div class="run-notice" data-value="run-notice" aria-live="polite"></div>
+      <div class="gate-hint" data-value="gate-hint">THREAD THE GREEN GATES</div>
+      <footer class="hud-bottom">
+        <div class="speedometer"><div class="speed-scale"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div><strong data-value="speed">0</strong><span>KM/H</span></div><span class="speed-caption" data-value="flow-label">RIVER FLOW</span></div>
+        <div class="stamina-display"><div class="stamina-label"><span>${icons.bolt} SURGE</span><span class="surge-key">HOLD <kbd>SPACE</kbd></span></div><div class="stamina-track"><div data-value="stamina"></div></div><span class="stamina-caption" data-value="stamina-caption">LET GO TO RECOVER</span></div>
+        <div class="hud-run-info"><span class="hud-label">CLEAN GATES</span><strong data-value="gates">00</strong><span class="hud-shortcut"><kbd>ESC</kbd> PAUSE</span></div>
+      </footer>
+      <div class="touch-controls"><button class="touch-button brake-button" data-touch="brake" aria-label="Hold to brace and slow">${icons.waves}<span>BRACE</span></button><span class="drag-hint">DRAG TO STEER</span><button class="touch-button surge-button" data-touch="boost" aria-label="Hold to surge">${icons.bolt}<span>SURGE</span></button></div>
+    </div>
+    <section class="screen overlay-screen paused-screen" data-screen="paused" hidden aria-labelledby="pause-title">
+      <div class="pause-panel"><span class="eyebrow">TAKE A BREATH</span><h2 id="pause-title">The river<br>can wait.</h2><p>Your next line is right where you left it.</p><div class="panel-actions"><button class="primary-button" data-action="resume">RESUME EXPEDITION <kbd>ESC</kbd></button><button class="secondary-button" data-action="restart">Start a fresh run</button><div class="panel-action-row"><button class="text-button" data-action="settings">Settings</button><button class="text-button" data-action="guide">Field guide</button><button class="text-button" data-action="menu">Basecamp</button></div></div></div>
+    </section>
+    <section class="screen overlay-screen results-screen" data-screen="results" hidden aria-labelledby="results-title">
+      <div class="results-panel"><span class="eyebrow" data-value="result-eyebrow">EVERY RIVER HAS A STORY</span><h2 id="results-title">What a<br>way to go.</h2><div class="result-distance" data-value="result-distance">0<span>m</span></div><span class="result-distance-label">OF WILD WATER BEHIND YOU</span><div class="result-stats"><div><span>SCORE</span><strong data-value="result-score">0</strong></div><div><span>GATES</span><strong data-value="result-gates">0</strong></div><div><span>NEAR MISSES</span><strong data-value="result-misses">0</strong></div></div><div class="result-record">${icons.trophy}<span data-value="result-record">Your story starts here.</span></div><div class="panel-actions"><button class="primary-button" data-action="restart">CHASE THE NEXT HORIZON <kbd>ENTER</kbd></button><button class="text-button" data-action="menu">Back to basecamp</button></div></div>
+    </section>
+    <div class="loading-screen" role="status" aria-live="polite"><div class="loading-mark">${icons.waves}</div><span class="eyebrow">ENDLESS RAPIDS</span><div class="loading-track"><div data-value="loading-progress"></div></div><span class="loading-caption" data-value="loading-label">Finding the river…</span></div>
+    ${this.dialogs()}
+    <div class="error-screen" hidden role="alert"><div class="error-panel">${icons.waves}<span class="eyebrow">A MOMENT ASHORE</span><h2>The river is<br>out of reach.</h2><p data-value="error-message"></p><button class="primary-button" data-action="reload">TRY AGAIN</button></div></div>
+    <div class="toast" role="status" aria-live="polite"></div><div class="damage-flash" aria-hidden="true"></div>
+  `; }
+
+  dialogs() { return `
+    <dialog class="game-dialog" id="guide-dialog" aria-labelledby="guide-title"><button class="icon-button dialog-close" data-action="close" aria-label="Close field guide">${icons.close}</button><span class="eyebrow">A FEW THINGS BEFORE YOU GO</span><h2 id="guide-title">Read the river.</h2><p class="dialog-intro">The current takes you forward. You choose the line.</p><div class="guide-grid"><div class="guide-item"><div class="guide-symbol">${icons.compass}</div><div><h3>Find your line</h3><p>Use <kbd>A</kbd> / <kbd>D</kbd> or <kbd>←</kbd> / <kbd>→</kbd> to steer. On touchscreens, drag across the river.</p></div></div><div class="guide-item"><div class="guide-symbol">${icons.bolt}</div><div><h3>Ride the rush</h3><p>Hold <kbd>SPACE</kbd> or <kbd>SHIFT</kbd> to surge. Release to recover. Hold <kbd>S</kbd> or <kbd>↓</kbd> to brace and slow.</p></div></div><div class="guide-item"><div class="guide-symbol gate-symbol"><i></i><i></i></div><div><h3>Keep it clean</h3><p>Pass between green gate poles to score and repair your hull. Link clean gates for a higher multiplier.</p></div></div><div class="guide-item"><div class="guide-symbol">${icons.mountain}</div><div><h3>Respect the wild</h3><p>Rocks and driftwood damage your hull. Close passes earn near-miss points. Free paddle lets you explore without damage.</p></div></div></div><div class="guide-shortcuts"><span><kbd>ESC</kbd> / <kbd>P</kbd> Pause</span><span><kbd>M</kbd> Sound</span><span><kbd>F</kbd> Fullscreen</span></div><button class="primary-button dialog-done" data-action="close">I'M READY FOR THE RIVER</button></dialog>
+    <dialog class="game-dialog settings-dialog" id="settings-dialog" aria-labelledby="settings-title"><button class="icon-button dialog-close" data-action="close" aria-label="Close settings">${icons.close}</button><span class="eyebrow">MAKE YOURSELF AT HOME</span><h2 id="settings-title">Your kind of wild.</h2><div class="settings-list"><label class="setting-row" for="quality-setting"><span><strong>Landscape detail</strong><small>Fine detail, lighting and resolution</small></span><select id="quality-setting"><option value="high">Cinematic</option><option value="balanced">Balanced</option><option value="low">Performance</option></select></label><label class="setting-row" for="volume-setting"><span><strong>Soundscape</strong><small>Water, wind and the rhythm of your paddle</small></span><span class="volume-control"><input id="volume-setting" type="range" min="0" max="100" step="1" value="60" aria-label="Soundscape volume"><output for="volume-setting" id="volume-output">60%</output></span></label><label class="setting-row" for="mute-setting"><span><strong>Mute audio</strong><small>A quiet moment on the river</small></span><span class="switch"><input id="mute-setting" type="checkbox"><span></span></span></label><label class="setting-row" for="shake-setting"><span><strong>Camera motion</strong><small>Gentle waves and impact feedback</small></span><span class="switch"><input id="shake-setting" type="checkbox" checked><span></span></span></label></div><p class="settings-note">Settings and personal records are saved on this device.</p><button class="primary-button dialog-done" data-action="close">BACK TO THE RIVER</button></dialog>
+  `; }
+
+  bind() {
+    this.element.addEventListener('click', event => {
+      const button = event.target.closest('[data-action]');
+      if (!button || button.disabled) return;
+      const action = button.dataset.action;
+      if (action === 'start' || action === 'zen') this.callbacks.onStart?.(action === 'zen' ? 'zen' : 'expedition');
+      if (action === 'resume') this.callbacks.onResume?.();
+      if (action === 'restart') this.callbacks.onRestart?.();
+      if (action === 'menu') this.callbacks.onMenu?.();
+      if (action === 'pause') this.callbacks.onPause?.();
+      if (action === 'fullscreen') this.callbacks.onFullscreen?.();
+      if (action === 'mute') this.callbacks.onMute?.();
+      if (action === 'guide' || action === 'settings') this.openDialog(action);
+      if (action === 'close') this.closeDialog();
+      if (action === 'reload') location.reload();
+    });
+    el(this.element, '.wordmark').addEventListener('click', event => event.preventDefault());
+    this.element.querySelectorAll('dialog').forEach(dialog => {
+      dialog.addEventListener('cancel', event => { event.preventDefault(); this.closeDialog(); });
+      dialog.addEventListener('click', event => {
+        if (event.target !== dialog) return;
+        const r = dialog.getBoundingClientRect();
+        if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) this.closeDialog();
+      });
+    });
+    const patch = value => { this.setSettings({ ...this.settings, ...value }); this.callbacks.onSettings?.(value); };
+    el(this.element, '#quality-setting').addEventListener('change', e => patch({ quality: e.target.value }));
+    el(this.element, '#volume-setting').addEventListener('input', e => patch({ volume: Number(e.target.value) / 100 }));
+    el(this.element, '#mute-setting').addEventListener('change', e => patch({ muted: e.target.checked }));
+    el(this.element, '#shake-setting').addEventListener('change', e => patch({ shake: e.target.checked }));
+    const pad = el(this.element, '.steering-pad');
+    pad.addEventListener('pointerdown', event => {
+      if (this.screen !== 'playing' || event.pointerType === 'mouse' && event.button !== 0) return;
+      this.dragPointer = event.pointerId;
+      this.dragStart = event.clientX;
+      pad.setPointerCapture(event.pointerId);
+      pad.classList.add('dragging');
+      event.preventDefault();
+    });
+    pad.addEventListener('pointermove', event => {
+      if (event.pointerId !== this.dragPointer) return;
+      this.touchInputs.steer = Math.max(-1, Math.min(1, (event.clientX - this.dragStart) / Math.min(100, innerWidth * .18)));
+    });
+    const releaseDrag = event => {
+      if (event.pointerId !== this.dragPointer) return;
+      this.dragPointer = null;
+      this.touchInputs.steer = 0;
+      pad.classList.remove('dragging');
+    };
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(name => pad.addEventListener(name, releaseDrag));
+    this.element.querySelectorAll('[data-touch]').forEach(button => {
+      const key = button.dataset.touch;
+      button.addEventListener('pointerdown', event => {
+        event.preventDefault();
+        button.setPointerCapture(event.pointerId);
+        this.touchInputs[key] = true;
+        button.classList.add('held');
+      });
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(name => button.addEventListener(name, () => {
+        this.touchInputs[key] = false;
+        button.classList.remove('held');
+      }));
+    });
+    window.addEventListener('blur', () => this.resetTouch());
+  }
+
+  resetTouch() {
+    this.touchInputs.steer = 0;
+    this.touchInputs.boost = false;
+    this.touchInputs.brake = false;
+    this.dragPointer = null;
+    this.element.querySelectorAll('.held, .dragging').forEach(node => node.classList.remove('held', 'dragging'));
+  }
+
+  get isDialogOpen() { return Boolean(el(this.element, 'dialog[open]')); }
+
+  openDialog(name) {
+    if (this.isDialogOpen) this.closeDialog();
+    this.previousFocus = document.activeElement;
+    const dialog = el(this.element, `#${name}-dialog`);
+    dialog?.showModal();
+  }
+
+  closeDialog() {
+    const wasOpen = this.isDialogOpen;
+    this.element.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+    if (wasOpen) this.previousFocus?.focus?.({ preventScroll: true });
+  }
+
+  setScreen(screen) {
+    if (this.screen !== screen) this.resetTouch();
+    this.screen = screen;
+    this.element.dataset.screen = screen;
+    this.element.querySelectorAll('[data-screen]').forEach(node => node.hidden = node.dataset.screen !== screen);
+    this.closeDialog();
+    if (screen !== 'playing') this.element.classList.remove('is-boosting', 'hull-critical');
+    const focusSelector = screen === 'menu' ? '[data-action="start"]' : screen === 'paused' ? '[data-action="resume"]' : screen === 'results' ? '.results-panel [data-action="restart"]' : null;
+    if (focusSelector && this.ready) requestAnimationFrame(() => el(this.element, focusSelector)?.focus({ preventScroll: true }));
+  }
+
+  update(state) {
+    this.lastState = state;
+    if (this.screen !== 'playing') return;
+    this.cache.distance.innerHTML = formatDistance(state.distance);
+    this.cache.score.textContent = formatScore(state.score);
+    const combo = state.multiplier || 1;
+    this.cache.combo.textContent = combo > 1 ? `${combo.toFixed(1).replace('.0', '')}× FLOW MULTIPLIER` : 'FIND YOUR FLOW';
+    this.cache.combo.classList.toggle('active', combo > 1);
+    this.cache.speed.textContent = Math.round((state.speed || 0) * 3.6);
+    this.cache.gates.textContent = String(state.gates || 0).padStart(2, '0');
+    this.cache.stamina.style.transform = `scaleX(${Math.max(0, Math.min(1, (state.stamina ?? 100) / 100))})`;
+    this.cache['stamina-caption'].textContent = state.boosting ? 'STAY IN THE FLOW' : (state.stamina ?? 100) < 30 ? 'CATCH YOUR BREATH' : 'LET GO TO RECOVER';
+    this.cache['flow-label'].textContent = state.boosting ? 'RIDING THE RUSH' : 'RIVER FLOW';
+    const biomes = ['ALPINE REACH', 'GRANITE GORGE', 'AMBER WILDS'];
+    this.cache.biome.textContent = biomes[(state.biomeIndex || 0) % 3];
+    this.cache.mode.textContent = state.mode === 'zen' ? 'FREE PADDLE' : 'EXPEDITION';
+    const health = state.health ?? 100;
+    this.element.querySelectorAll('.hull-pips i').forEach((pip, index) => pip.classList.toggle('empty', health <= index * 20));
+    el(this.element, '.hull-pips').setAttribute('aria-label', `Hull health ${Math.ceil(health)} percent`);
+    this.element.querySelectorAll('.speed-scale i').forEach((pip, index) => pip.classList.toggle('active', index < (state.speed || 0) / 30 * 12));
+    this.element.classList.toggle('is-boosting', Boolean(state.boosting));
+    this.element.classList.toggle('hull-critical', health < 25 && state.mode !== 'zen');
+    this.cache['gate-hint'].classList.toggle('faded', (state.elapsed || 0) > 12);
+  }
+
+  setRecords(records = {}) {
+    this.records = { ...this.records, ...records };
+    this.cache['menu-best'].innerHTML = this.records.bestDistance > 0 ? formatDistance(this.records.bestDistance) : 'THE RIVER AWAITS';
+  }
+
+  showResults(state, records = this.records) {
+    this.setRecords(records);
+    this.cache['result-distance'].innerHTML = formatDistance(state.distance);
+    this.cache['result-score'].textContent = formatScore(state.score);
+    this.cache['result-gates'].textContent = state.gates || 0;
+    this.cache['result-misses'].textContent = state.nearMisses || 0;
+    const isBest = state.distance > 0 && state.distance >= (records.bestDistance || 0);
+    this.cache['result-eyebrow'].textContent = isBest ? 'A NEW HORIZON. A NEW PERSONAL BEST.' : 'EVERY RIVER HAS A STORY';
+    this.cache['result-record'].textContent = isBest ? 'Your longest expedition yet.' : `Personal best: ${(Math.max(0, records.bestDistance || 0) / 1000).toFixed(2)} km`;
+    this.setScreen('results');
+  }
+
+  setSettings(settings = {}) {
+    this.settings = { ...this.settings, ...settings };
+    const { quality, volume, muted, shake } = this.settings;
+    el(this.element, '#quality-setting').value = quality;
+    el(this.element, '#volume-setting').value = Math.round(volume * 100);
+    el(this.element, '#volume-output').textContent = `${Math.round(volume * 100)}%`;
+    el(this.element, '#mute-setting').checked = muted;
+    el(this.element, '#shake-setting').checked = shake;
+    this.element.classList.toggle('reduced-motion', !shake);
+    this.element.querySelectorAll('[data-action="mute"]').forEach(button => {
+      button.innerHTML = `${muted ? icons.muted : icons.volume}<span>${muted ? 'SOUND IS OFF' : 'THE SOUND OF THE WILD'}</span>`;
+      button.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
+      button.setAttribute('aria-pressed', String(muted));
+    });
+  }
+
+  setLoading(progress = 0, label = 'Finding the river…') {
+    this.cache['loading-progress'].style.transform = `scaleX(${Math.max(0, Math.min(1, progress))})`;
+    this.cache['loading-label'].textContent = label;
+    if (progress >= 1) {
+      this.ready = true;
+      this.element.querySelectorAll('.launch-actions button').forEach(button => button.disabled = false);
+      el(this.element, '.loading-screen').classList.add('loaded');
+      setTimeout(() => { el(this.element, '.loading-screen').hidden = true; }, 600);
+    }
+  }
+
+  notify(text, type = 'info') {
+    clearTimeout(this.noticeTimer);
+    const toast = this.screen === 'playing' ? this.cache['run-notice'] : el(this.element, '.toast');
+    this.element.querySelectorAll('.run-notice, .toast').forEach(node => node.classList.remove('visible'));
+    toast.textContent = text;
+    toast.dataset.type = type;
+    requestAnimationFrame(() => toast.classList.add('visible'));
+    this.noticeTimer = setTimeout(() => toast.classList.remove('visible'), type === 'biome' ? 3400 : 2200);
+    if (type === 'hit' && this.settings.shake) {
+      const flash = el(this.element, '.damage-flash');
+      flash.classList.remove('flash');
+      void flash.offsetWidth;
+      flash.classList.add('flash');
+    }
+  }
+
+  showError(message) {
+    this.closeDialog();
+    el(this.element, '.loading-screen').hidden = true;
+    this.cache['error-message'].textContent = message;
+    el(this.element, '.error-screen').hidden = false;
+  }
+}

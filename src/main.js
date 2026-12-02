@@ -1,0 +1,340 @@
+import '@fontsource/barlow-condensed/latin-700.css';
+import '@fontsource/barlow-condensed/latin-800.css';
+import '@fontsource/inter/latin-400.css';
+import '@fontsource/inter/latin-500.css';
+import '@fontsource/inter/latin-600.css';
+import { Interface } from './ui/interface.js';
+import { Simulation } from './game/simulation.js';
+import { RiverAudio } from './game/audio.js';
+import { loadSettings, saveSettings, loadRecords, recordRun } from './game/persistence.js';
+import { clamp, riverCenter } from './game/river.js';
+
+const canvas = document.getElementById('world');
+const audio = new RiverAudio();
+const keys = new Set();
+const menuSimulation = new Simulation({ seed: 21765, mode: 'zen' });
+let settings = loadSettings();
+let records = loadRecords();
+let simulation = null;
+let renderer = null;
+let screen = 'menu';
+let ready = false;
+let running = true;
+let runSaved = false;
+let frameId = 0;
+let previousTime = performance.now();
+let hudClock = 0;
+let averageFPS = 60;
+let statsPanel = null;
+let statsClock = 0;
+
+// On a new device, respect the visitor's operating-system motion preference.
+// Explicitly saved choices continue to take precedence on later visits.
+try {
+  if (!localStorage.getItem('endless-rapids.settings.v1') && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    settings.shake = false;
+  }
+} catch {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) settings.shake = false;
+}
+
+const ui = new Interface({
+  onStart: mode => startRun(mode),
+  onPause: () => pause(),
+  onResume: () => resume(),
+  onRestart: () => restart(),
+  onMenu: () => returnToMenu(),
+  onSettings: patch => applySettings(patch),
+  onMute: () => toggleMute(),
+  onFullscreen: () => toggleFullscreen(),
+});
+ui.setSettings(settings);
+ui.setRecords(records);
+audio.setVolume(settings.volume);
+audio.setMuted(settings.muted);
+
+function freshSeed() {
+  try { return crypto.getRandomValues(new Uint32Array(1))[0]; }
+  catch { return (Date.now() ^ Math.floor(Math.random() * 0xFFFFFFFF)) >>> 0; }
+}
+
+function clearInput() {
+  keys.clear();
+  ui.resetTouch();
+}
+
+function setScreen(next) {
+  clearInput();
+  screen = next;
+  ui.setScreen(next);
+  document.body.dataset.mode = next;
+}
+
+async function activateAudio(cue) {
+  const started = await audio.start();
+  if (started && cue) audio.play(cue);
+  return started;
+}
+
+function saveCurrentRun() {
+  if (!simulation || runSaved) return;
+  runSaved = true;
+  if (simulation.state.distance <= 1) return;
+  records = recordRun(simulation.state);
+  ui.setRecords(records);
+}
+
+function startRun(mode = 'expedition', seed = freshSeed()) {
+  if (!ready) return;
+  saveCurrentRun();
+  simulation = new Simulation({ mode, seed });
+  runSaved = false;
+  renderer.reset();
+  previousTime = performance.now();
+  hudClock = 0;
+  setScreen('playing');
+  ui.update(simulation.state);
+  void activateAudio('launch');
+  ui.notify(mode === 'zen' ? 'The river is yours.' : 'Find your line.', 'info');
+}
+
+function pause() {
+  if (screen !== 'playing') return;
+  setScreen('paused');
+  audio.update({ ...simulation.state, paused: true }, 0);
+}
+
+function resume() {
+  if (!ready || screen !== 'paused' || !simulation || simulation.state.over) return;
+  previousTime = performance.now();
+  setScreen('playing');
+  void activateAudio();
+}
+
+function restart() {
+  if (!simulation) return startRun();
+  const { mode, seed } = simulation.state;
+  startRun(mode, seed);
+}
+
+function returnToMenu() {
+  saveCurrentRun();
+  setScreen('menu');
+  renderer?.reset();
+  previousTime = performance.now();
+  void activateAudio();
+}
+
+function finishRun() {
+  if (!simulation || screen !== 'playing') return;
+  saveCurrentRun();
+  screen = 'results';
+  clearInput();
+  ui.showResults(simulation.state, records);
+  document.body.dataset.mode = screen;
+}
+
+function applySettings(patch) {
+  const previousQuality = settings.quality;
+  settings = saveSettings({ ...settings, ...patch });
+  if (renderer && settings.quality !== previousQuality) renderer.setQuality(settings.quality);
+  renderer?.setShake(settings.shake);
+  audio.setVolume(settings.volume);
+  audio.setMuted(settings.muted);
+  ui.setSettings(settings);
+  if ('volume' in patch || 'muted' in patch) void activateAudio();
+}
+
+function toggleMute() {
+  applySettings({ muted: !settings.muted });
+}
+
+async function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+    else ui.notify('Fullscreen is unavailable in this browser.');
+  } catch {
+    ui.notify('Fullscreen is unavailable in this browser.');
+  }
+}
+
+function handleEvents() {
+  for (const event of simulation.consumeEvents()) {
+    renderer.event(event);
+    audio.play(event.type);
+    if (event.type === 'gate') ui.notify(`${event.perfect ? 'Perfect line' : 'Gate cleared'}  +${event.score}`, 'gate');
+    else if (event.type === 'hit') ui.notify(event.source === 'bank' ? 'Watch the riverbank' : 'Keep your hull clear', 'hit');
+    else if (event.type === 'near-miss') ui.notify(`Close call  +${event.score}`, 'near-miss');
+    else if (event.type === 'pickup') ui.notify('Fresh energy  +75', 'pickup');
+    else if (event.type === 'biome') ui.notify(event.name, 'biome');
+    else if (event.type === 'gate-missed') ui.notify('New gate. New line.', 'info');
+    else if (event.type === 'gameover') finishRun();
+  }
+}
+
+function isTextInput(target) {
+  return target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName));
+}
+
+const playKeys = new Set(['ArrowLeft', 'ArrowRight', 'ArrowDown', 'KeyA', 'KeyD', 'KeyS', 'Space', 'ShiftLeft', 'ShiftRight']);
+window.addEventListener('keydown', event => {
+  if (event.metaKey || event.ctrlKey || event.altKey || isTextInput(event.target)) return;
+  if (ui.isDialogOpen) return; // Native dialog Escape and focus behavior stay intact.
+  if (playKeys.has(event.code) && screen === 'playing') {
+    event.preventDefault();
+    keys.add(event.code);
+  }
+  if (event.repeat) return;
+  if (event.code === 'Escape' || event.code === 'KeyP') {
+    if (screen === 'playing') { event.preventDefault(); pause(); }
+    else if (screen === 'paused') { event.preventDefault(); resume(); }
+  } else if (event.code === 'KeyM') {
+    event.preventDefault();
+    toggleMute();
+  } else if (event.code === 'KeyF') {
+    event.preventDefault();
+    void toggleFullscreen();
+  } else if (event.code === 'Enter' && !event.target.closest?.('button, a')) {
+    if (screen === 'menu') { event.preventDefault(); startRun(); }
+    else if (screen === 'results') { event.preventDefault(); restart(); }
+  } else if (event.code === 'F3') {
+    event.preventDefault();
+    toggleStats();
+  }
+});
+window.addEventListener('keyup', event => keys.delete(event.code));
+window.addEventListener('pointermove', event => {
+  if (event.pointerType !== 'touch') renderer?.setPointer(event.clientX / innerWidth * 2 - 1, event.clientY / innerHeight * 2 - 1);
+});
+
+function suspendForBackground() {
+  clearInput();
+  if (screen === 'playing') pause();
+  if (audio.context?.state === 'running') void audio.context.suspend().catch(() => {});
+}
+window.addEventListener('blur', suspendForBackground);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) suspendForBackground();
+  previousTime = performance.now();
+});
+window.addEventListener('focus', () => {
+  previousTime = performance.now();
+  // A run remains paused until the player explicitly resumes it.
+  if (screen === 'menu' && audio.context && !document.hidden) void activateAudio();
+});
+window.addEventListener('pagehide', () => {
+  saveCurrentRun();
+  clearInput();
+  if (audio.context?.state === 'running') void audio.context.suspend().catch(() => {});
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted) {
+    previousTime = performance.now();
+    if (screen === 'playing') pause();
+  }
+});
+
+canvas.addEventListener('webglcontextlost', event => {
+  event.preventDefault();
+  running = false;
+  ready = false;
+  cancelAnimationFrame(frameId);
+  saveCurrentRun();
+  suspendForBackground();
+  ui.showError('The graphics session was interrupted. Reload to return to the river. For a lighter experience, select Performance in landscape settings.');
+});
+
+function toggleStats() {
+  if (!statsPanel) {
+    statsPanel = document.createElement('output');
+    statsPanel.setAttribute('aria-label', 'Rendering performance');
+    statsPanel.style.cssText = 'position:fixed;left:16px;bottom:125px;z-index:12;padding:8px 12px;background:rgba(4,24,27,.82);color:#d3f56a;border:1px solid #46635b;font:12px/1.6 monospace;pointer-events:none;white-space:pre;';
+    document.body.append(statsPanel);
+  } else statsPanel.hidden = !statsPanel.hidden;
+  statsClock = 1;
+}
+
+function stepFrame(now) {
+  if (!running) return;
+  frameId = requestAnimationFrame(stepFrame);
+  const realDt = Math.max(0, (now - previousTime) / 1000);
+  const dt = Math.min(realDt, 0.075);
+  previousTime = now;
+  if (document.hidden) return;
+  averageFPS += (1 / Math.max(realDt, 1 / 240) - averageFPS) * 0.04;
+
+  let visibleState;
+  let objects;
+  if (screen === 'menu') {
+    const desired = riverCenter(menuSimulation.state.z + 5);
+    menuSimulation.step(dt * 0.24, { steer: clamp((desired - menuSimulation.state.x) * 0.14, -.2, .2) });
+    menuSimulation.consumeEvents();
+    visibleState = { ...menuSimulation.state, speed: 3.3, steer: 0, boosting: false };
+    objects = menuSimulation.objects;
+  } else {
+    if (screen === 'playing') {
+      // Looking along +Z reverses world X on screen. A and a leftward drag
+      // therefore add world X, while D and rightward drag subtract world X.
+      const left = keys.has('KeyA') || keys.has('ArrowLeft');
+      const right = keys.has('KeyD') || keys.has('ArrowRight');
+      simulation.step(dt, {
+        steer: clamp(Number(left) - Number(right) - ui.touchInputs.steer, -1, 1),
+        boost: keys.has('Space') || keys.has('ShiftLeft') || keys.has('ShiftRight') || ui.touchInputs.boost,
+        brake: keys.has('KeyS') || keys.has('ArrowDown') || ui.touchInputs.brake,
+      });
+      handleEvents();
+      hudClock += dt;
+      if (hudClock >= 1 / 16) { ui.update(simulation.state); hudClock = 0; }
+    }
+    visibleState = simulation.state;
+    objects = simulation.objects;
+  }
+
+  renderer.update(screen === 'paused' ? 0 : dt, visibleState, objects, screen);
+  audio.update({ ...visibleState, mode: screen === 'menu' ? 'menu' : visibleState.mode, paused: screen === 'paused' || screen === 'results' }, dt);
+  if (statsPanel && !statsPanel.hidden) {
+    statsClock += dt;
+    if (statsClock >= .5) {
+      const stats = renderer.getStats();
+      statsPanel.textContent = `${Math.round(averageFPS)} FPS · ${settings.quality}\n${stats.drawCalls} draws · ${Math.round(stats.triangles / 1000)}k triangles\n${stats.pixelRatio.toFixed(2)}× resolution`;
+      statsClock = 0;
+    }
+  }
+}
+
+async function boot() {
+  try {
+    ui.setLoading(.1, 'Finding the river…');
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const { GameRenderer } = await import('./render/renderer.js');
+    ui.setLoading(.42, 'Carving the alpine wilderness…');
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    renderer = new GameRenderer(canvas, settings);
+    ui.setLoading(.78, 'Following the current…');
+    renderer.update(1 / 60, { ...menuSimulation.state, speed: 3.3 }, menuSimulation.objects, 'menu');
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    ready = true;
+    previousTime = performance.now();
+    ui.setLoading(1, 'The river is ready.');
+    frameId = requestAnimationFrame(stepFrame);
+  } catch (error) {
+    console.error('Unable to start Endless Rapids:', error);
+    running = false;
+    ready = false;
+    renderer?.dispose();
+    ui.showError('This river needs a browser with WebGL 2 graphics. Try a recent Chrome, Edge, Firefox, or Safari browser with hardware acceleration enabled.');
+  }
+}
+
+// Read-only diagnostics support reproducing a run and inspecting the release.
+Object.defineProperty(window, '__ENDLESS_RAPIDS__', {
+  configurable: true,
+  value: Object.freeze({
+    version: '1.0.0',
+    getState: () => ({ screen, ready, ...(simulation ? { ...simulation.state } : { ...menuSimulation.state }) }),
+    getStats: () => renderer ? { ...renderer.getStats(), fps: Math.round(averageFPS), quality: settings.quality } : null,
+  }),
+});
+
+void boot();

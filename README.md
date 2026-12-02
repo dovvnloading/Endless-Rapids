@@ -1,2 +1,84 @@
-# Endless-Rapids
-c o m p i l i n g. . .
+# Endless Rapids
+
+**A cinematic whitewater expedition, built for the browser.**
+
+Reflective turquoise water, finely sculpted voxel riverbanks, mountain forests, drifting mist, and an orange expedition kayak. Read the current, find your line, and keep going.
+
+## Play
+
+**[Launch Endless Rapids](https://dovvnloading.github.io/Endless-Rapids/)**
+
+Choose **Expedition** for an endless score chase, or **Free paddle** to explore without hull damage. The current carries you forward automatically. No account or installation is required.
+
+| Action | Keyboard / pointer |
+| --- | --- |
+| Steer | **A / D** or **Left / Right**; drag across the river on touchscreens |
+| Surge | Hold **Space** or **Shift**; release to recover stamina |
+| Brace / slow down | Hold **S** or **Down** |
+| Pause / resume | **Esc** or **P** |
+| Toggle sound | **M** |
+| Fullscreen | **F** |
+
+Touch controls provide steering, surge, and bracing. The in-game field guide explains the route markers and controls.
+
+### Read the river
+
+- **Green gates:** pass between the poles for points and a small hull repair. A centered pass earns more. Linking gates raises the multiplier, up to 5×.
+- **Rocks and driftwood:** contact damages the hull. Clean, close passes earn near-miss points.
+- **Energy pickups:** replenish stamina and a little hull condition.
+- **Surge:** spend stamina for speed; a fully exhausted surge needs a release before it can fire again.
+- **Changing reaches:** Alpine Reach, Granite Gorge, and Amber Wilds cycle as your expedition continues. The current becomes faster with distance.
+
+Personal bests and preferences stay on the current browser. Free paddle counts as an outing and leaves competitive records unchanged. If browser storage is unavailable, the game retains these values for the current session.
+
+## Graphics and sound
+
+Open **Settings** for landscape detail, soundscape volume, mute, and camera motion.
+
+| Preset | Best use |
+| --- | --- |
+| **Cinematic** | The most detailed scenery and highest resolution |
+| **Balanced** | A compromise between detail and GPU cost |
+| **Performance** | Reduced rendering cost for smaller or slower devices |
+
+The game uses WebGL 2 and works best in a current browser with hardware acceleration enabled. Rendering performance depends on device and display resolution. If movement feels uneven, choose Balanced or Performance. Audio begins only after an interaction; the game remains playable without audio support.
+
+## Run locally
+
+Use Node.js **22.12 or later** and npm.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the local URL printed by Vite. The application does not require credentials, an API server, or environment variables.
+
+```sh
+npm test          # Gameplay, persistence, and safe audio-fallback checks
+npm run build    # Production files in dist/
+npm run preview  # Serve the production build locally
+```
+
+The runtime assets are bundled locally, including fonts. No third-party runtime asset CDN is required.
+
+## GitHub Pages deployment
+
+The repository's GitHub Actions workflow builds and publishes `dist/` when `main` changes. In repository **Settings → Pages**, choose **GitHub Actions** as the publishing source. The workflow can also be started manually from the Actions tab.
+
+Vite uses relative asset URLs (`base: './'`), so the build works under `/Endless-Rapids/` and other static subdirectories. To host elsewhere, publish the contents of `dist/` using any static HTTPS host.
+
+## Inside the project
+
+- [Design and production plan](docs/DESIGN.md)
+- [Technical architecture and extension guide](TECHNICAL.md)
+- `src/game/`: deterministic simulation, course generation, soundscape, and persistence.
+- `src/render/`: Three.js terrain, reflective water, kayak, atmosphere, props, and particles.
+- `src/ui/`: full-screen interface, field guide, HUD, settings, and results.
+- `tests/`: focused regression tests using Node's built-in test runner.
+
+## License and credits
+
+This repository retains its original **GNU Affero General Public License v3.0**; see [LICENSE](LICENSE).
+
+Third-party dependencies retain their respective licenses: **Three.js** and **Vite** use the MIT License. **Inter** and **Barlow Condensed**, bundled through Fontsource, use the SIL Open Font License 1.1. Their license texts are included in the installed packages. The river scenery, craft, water textures, soundscape, and interface are generated or authored within this project.

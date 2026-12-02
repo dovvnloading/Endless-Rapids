@@ -1,0 +1,100 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RiverWorld } from './world.js';
+import { createKayak } from './kayak.js';
+import { RiverWater } from './water.js';
+import { Atmosphere } from './atmosphere.js';
+import { RiverProps } from './props.js';
+import { RiverParticles } from './particles.js';
+import { riverCenter, damp } from '../game/river.js';
+
+export class GameRenderer {
+  constructor(canvas,{quality='high',shake=true}={}) {
+    this.canvas=canvas;this.quality=quality;this.shakeEnabled=shake;this.hitShake=0;this.time=0;this.transition=0;this.pointer={x:0,y:0};this.lowFrames=0;
+    this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false});
+    this.renderer.outputColorSpace=THREE.SRGBColorSpace;this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.12;
+    this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;this.renderer.info.autoReset=false;
+    this.scene=new THREE.Scene();this.scene.background=new THREE.Color(0xa4c3bc);this.scene.fog=new THREE.FogExp2(0xa4c3bc,.0042);
+    this.camera=new THREE.PerspectiveCamera(55,1,.1,2200);
+    this.camera.position.set(riverCenter(0)+9,6.4,-12);this.camera.lookAt(riverCenter(30),1.4,30);
+    this.cameraTarget=new THREE.Vector3();this.targetPosition=new THREE.Vector3();this.lookTarget=new THREE.Vector3(riverCenter(30),1.4,30);
+    this.sunDirection=new THREE.Vector3(-.56,.72,.38).normalize();
+    this.scene.add(new THREE.HemisphereLight(0xd5eeeb,0x606647,2.1));
+    this.sun=new THREE.DirectionalLight(0xffe1b2,3.6);this.sun.castShadow=true;
+    this.sun.shadow.mapSize.set(2048,2048);Object.assign(this.sun.shadow.camera,{left:-55,right:55,top:65,bottom:-45,near:1,far:250});
+    this.sun.shadow.bias=-.00035;this.sun.shadow.normalBias=.12;this.sun.shadow.radius=2;
+    this.scene.add(this.sun);this.scene.add(this.sun.target);
+    this.scene.add(new THREE.AmbientLight(0xbcd7d0,.2));
+    this.atmosphere=new Atmosphere(this.scene,this.sunDirection);this.createEnvironment();
+    this.world=new RiverWorld(this.scene,{quality});this.water=new RiverWater(this.scene,this.sunDirection,quality);
+    this.props=new RiverProps(this.scene);this.kayak=createKayak();this.scene.add(this.kayak.group);
+    this.particles=new RiverParticles(this.scene);
+    this.composer=new EffectComposer(this.renderer);this.renderPass=new RenderPass(this.scene,this.camera);this.composer.addPass(this.renderPass);
+    this.bloom=new UnrealBloomPass(new THREE.Vector2(1,1),.16,.45,1.15);this.composer.addPass(this.bloom);
+    this.output=new OutputPass();this.composer.addPass(this.output);
+    this.setQuality(quality);this.resize();this._resize=()=>this.resize();window.addEventListener('resize',this._resize);
+  }
+  createEnvironment() {
+    const width=256,height=128,data=new Uint8Array(width*height*4);
+    const horizon=new THREE.Color(0xd7e2c9),zenith=new THREE.Color(0x77a8be),ground=new THREE.Color(0x28372b),forest=new THREE.Color(0x7e9e7c),c=new THREE.Color();
+    for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+      const h=1-y/height,sky=h>.5,t=sky?(h-.5)*2:h*2;
+      c.lerpColors(sky?horizon:ground,sky?zenith:forest,t);
+      const i=(y*width+x)*4;data[i]=c.r*255;data[i+1]=c.g*255;data[i+2]=c.b*255;data[i+3]=255;
+    }
+    const texture=new THREE.DataTexture(data,width,height,THREE.RGBAFormat);texture.mapping=THREE.EquirectangularReflectionMapping;texture.needsUpdate=true;
+    const pmrem=new THREE.PMREMGenerator(this.renderer);this.environment=pmrem.fromEquirectangular(texture);this.scene.environment=this.environment.texture;
+    this.scene.environmentIntensity=.45;texture.dispose();pmrem.dispose();
+  }
+  setQuality(quality) {
+    this.quality=quality;this.dynamicScale=1;this.renderer.shadowMap.enabled=quality!=='low';
+    if(this.bloom)this.bloom.enabled=quality!=='low';
+    this.world?.setQuality(quality);this.water?.setQuality(quality);this.atmosphere?.setQuality(quality);this.resize();
+  }
+  resize() {
+    const w=window.innerWidth,h=window.innerHeight,cap=this.quality==='high'?1.55:this.quality==='balanced'?1.15:.8;
+    this.pixelRatio=Math.min(window.devicePixelRatio||1,cap)*(this.dynamicScale||1);
+    this.renderer.setPixelRatio(this.pixelRatio);this.renderer.setSize(w,h,false);
+    this.composer?.setPixelRatio(this.pixelRatio);this.composer?.setSize(w,h);
+    this.camera.aspect=w/h;this.camera.updateProjectionMatrix();
+    if(this.particles)this.particles.material.uniforms.pixelRatio.value=this.pixelRatio;
+  }
+  setShake(enabled){this.shakeEnabled=enabled;}
+  setPointer(x,y){this.pointer.x=x;this.pointer.y=y;}
+  event(event) {
+    if(event.type==='hit'){this.hitShake=.4;this.particles.burst(event.x??this.kayak.group.position.x,event.z??this.kayak.group.position.z,'hit');}
+    if(event.type==='gate'||event.type==='pickup')this.particles.burst(event.x??this.kayak.group.position.x,event.z??this.kayak.group.position.z,'gate');
+  }
+  reset(){this.transition=0;this.hitShake=0;}
+  update(dt,state,objects,screen='playing') {
+    const menu=screen==='menu',paused=screen==='paused',animate=paused?0:dt;
+    this.time+=animate;this.transition=damp(this.transition,menu?0:1,2,dt);const t=this.time;
+    this.world.update(state.z,t,state.biomeIndex||0);this.props.update(objects,t);this.water.update(t,state,objects);
+    this.kayak.group.position.set(state.x,.06+Math.sin(t*3.1+state.z*.2)*.035,state.z);
+    this.kayak.group.rotation.y=damp(this.kayak.group.rotation.y,(state.steer||0)*.19,5,dt);
+    this.kayak.group.rotation.z=Math.sin(t*2.6)*.016-(state.steer||0)*.045;this.kayak.group.rotation.x=Math.sin(state.z*1.17-t*5)*.012;
+    this.kayak.update(t,state.steer||0,paused?0:state.speed,state.boosting);this.particles.update(animate,t,state,!menu&&!paused);
+    const center=riverCenter(state.z),aspect=this.camera.aspect,menuX=state.x+(aspect<.8?5.4:9.8)+this.pointer.x*.45,gameX=state.x*.72+center*.28,a=this.transition;
+    this.targetPosition.set(THREE.MathUtils.lerp(menuX,gameX,a),THREE.MathUtils.lerp(aspect<.8?7.3:6.1,5.2,a),state.z-THREE.MathUtils.lerp(12.0,10.5,a));
+    const spring=menu?2:5;
+    this.camera.position.x=damp(this.camera.position.x,this.targetPosition.x,spring,dt);this.camera.position.y=damp(this.camera.position.y,this.targetPosition.y,spring,dt);
+    if(Math.abs(this.camera.position.z-this.targetPosition.z)>40)this.camera.position.z=this.targetPosition.z;
+    else this.camera.position.z=damp(this.camera.position.z,this.targetPosition.z,10,dt);
+    this.cameraTarget.set(THREE.MathUtils.lerp(state.x-.2,riverCenter(state.z+25)*.65+state.x*.35,a),THREE.MathUtils.lerp(1.4,.4,a),state.z+THREE.MathUtils.lerp(26,20,a));
+    this.lookTarget.lerp(this.cameraTarget,1-Math.exp(-3.5*dt));if(Math.abs(this.lookTarget.z-this.cameraTarget.z)>45)this.lookTarget.copy(this.cameraTarget);
+    this.camera.lookAt(this.lookTarget);this.hitShake=Math.max(0,this.hitShake-dt*1.2);
+    if(this.shakeEnabled&&!paused){const strength=this.hitShake+(state.boosting?.02:0);this.camera.position.x+=Math.sin(t*83)*strength*.24;this.camera.position.y+=Math.cos(t*69)*strength*.18;this.camera.rotateZ((state.steer||0)*-.009*a);}
+    this.camera.fov=damp(this.camera.fov,menu?55:state.boosting?67:59,2.5,dt);this.camera.updateProjectionMatrix();
+    this.sun.position.set(center+this.sunDirection.x*110,110*this.sunDirection.y,state.z+40+this.sunDirection.z*110);this.sun.target.position.set(center,0,state.z+40);
+    this.atmosphere.update(state.z,t,this.camera);this.renderer.info.reset();this.composer.render();
+    if(dt>.035&&screen==='playing')this.lowFrames+=dt;else this.lowFrames=Math.max(0,this.lowFrames-dt*.5);
+    if(this.lowFrames>6&&this.dynamicScale>.72){this.dynamicScale=Math.max(.72,this.dynamicScale-.1);this.lowFrames=0;this.resize();}
+  }
+  getStats(){return {drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.pixelRatio};}
+  dispose(){
+    window.removeEventListener('resize',this._resize);this.world.dispose();this.kayak.dispose();this.water.dispose();this.props.dispose();this.atmosphere.dispose();this.particles.dispose();this.environment.dispose();this.composer.dispose();this.renderer.dispose();
+  }
+}
