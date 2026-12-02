@@ -31,14 +31,16 @@ function packet(cell,lane){
     frequency:1.6+hash(seed,13)*1.8,
   };
 }
+const packetCache=Array.from({length:CELL_COUNT*2},(_,i)=>packet(Math.floor(i/2),i%2));
 function fieldAt(u,z){
   let elevation=0,foam=0;
   const cell=Math.floor(z/CELL_SIZE);
   for(let k=-1;k<=1;k++)for(let lane=0;lane<2;lane++){
-    const p=packet(cell+k,lane);
+    const cellId=cell+k,wrapId=wrap(cellId,CELL_COUNT);
+    const p=packetCache[wrapId*2+lane];
     const dx=u-p.cx;
     const envelopeX=Math.exp(-dx*dx/(2*p.spread*p.spread));
-    const crestZ=z-p.cz+p.tilt*dx+p.arc*Math.sin(dx*.74+p.phase);
+    const crestZ=z-(p.cz+(cellId-wrapId)*CELL_SIZE)+p.tilt*dx+p.arc*Math.sin(dx*.74+p.phase);
     const g=Math.exp(-crestZ*crestZ/(2*p.length*p.length));
     const leeZ=crestZ-(1.0+p.length*.6);
     const lee=Math.exp(-leeZ*leeZ/(2*(p.length*1.8)**2));
