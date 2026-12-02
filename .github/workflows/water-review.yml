@@ -6,6 +6,7 @@ on:
       - 'src/render/water*.js'
       - 'src/render/hydraulics-texture.js'
       - 'src/render/whitewater-crests.js'
+      - 'src/render/foam-ribbons.js'
       - 'src/render/particles.js'
       - 'src/render/renderer.js'
       - 'tools/water-review.html'
@@ -16,7 +17,7 @@ permissions:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -24,7 +25,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - name: Capture deep water, rapids, gravel shallows and lower detail presets
+      - name: Capture hydraulic crests, shoreline swash, lee eddies and lower detail presets
         run: node scripts/forest-review.mjs --water
       - name: Upload water review screenshots
         uses: actions/upload-artifact@v4
