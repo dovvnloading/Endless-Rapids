@@ -4,6 +4,8 @@
 
 Reflective turquoise water, finely sculpted voxel riverbanks, mountain forests, drifting mist, and an orange expedition kayak. Read the current, find your line, and keep going.
 
+![Endless Rapids live title scene: reflective alpine water, fine voxel banks, mountain forest, and an expedition kayak](docs/images/endless-rapids.jpg)
+
 ## Play
 
 **[Launch Endless Rapids](https://dovvnloading.github.io/Endless-Rapids/)**
