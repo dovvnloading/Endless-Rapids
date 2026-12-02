@@ -29,11 +29,11 @@ function site(quiet){
   return z;
 }
 try{
-  const z=site(quiet),center=riverCenter(z),x=center+(view==='shallows'?riverWidth(z)*.74:view==='shore'?riverWidth(z)*.86:view==='eddy'?3.0:0);
+  const z=site(quiet),center=riverCenter(z),x=center+(view==='shallows'?riverWidth(z)*.74:view==='shore'?riverWidth(z)*.86:view==='eddy'?4.6:0);
   const renderer=new GameRenderer(document.querySelector('canvas'),{quality,shake:false});
   renderer.transition=1;renderer.time=8.1;
-  renderer.camera.position.set(x+(view==='breaker'?-2.3:view==='eddy'?-3:0),view==='shallows'||view==='shore'?4.2:view==='breaker'?2.45:view==='eddy'?3.0:view==='turn'?11.8:5.2,z-(view==='breaker'||view==='eddy'?7.5:10.5));
-  renderer.lookTarget.set(riverCenter(z+20)*.65+x*.35,view==='breaker'||view==='eddy'?.5:.4,z+(view==='breaker'||view==='eddy'?14:20));
+  renderer.camera.position.set(x+(view==='breaker'?-2.3:view==='eddy'?2.2:0),view==='shallows'||view==='shore'?4.2:view==='breaker'?2.45:view==='eddy'?2.85:view==='turn'?11.8:5.2,z-(view==='breaker'||view==='eddy'?7.5:10.5));
+  renderer.lookTarget.set(view==='eddy'?riverCenter(z+17)+4.7:riverCenter(z+20)*.65+x*.35,view==='breaker'||view==='eddy'?.5:.4,z+(view==='breaker'?14:view==='eddy'?17:20));
   const state={x,z,steer:0,speed:12.5,boosting:false,biomeIndex:0};
   const make=(id,zz,offset,radius)=>({id,type:'rock',x:riverCenter(zz)+offset,z:zz,radius,variant:id%3,rotation:id*.72});
   const objects=quiet?[make(1,z+25,-5,1.3)]:[make(1,z+8,-3.8,1.4),make(2,z+17,4.7,1.8),make(3,z+34,-4.7,1.55),make(4,z+48,2.8,1.7),{id:5,type:'log',x:riverCenter(z+28)+6.5,z:z+28,radius:.36,length:4.8,rotation:.23}];
