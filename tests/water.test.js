@@ -6,6 +6,7 @@ import { WATER_LEVEL, rapidStrength, rapidEnergy, channelDepth, surfaceHeight, s
 import { createFlowTexture, createBedTexture } from '../src/render/water-textures.js';
 import { RiverWater, waterGeometry, WakeTrail } from '../src/render/water.js';
 import { RiverParticles } from '../src/render/particles.js';
+import { HORIZON_DISTANCE } from '../src/render/aerial-perspective.js';
 
 test('bathymetry is deepest in the channel and fades to a gravel shelf',()=>{
   for(let z=-60;z<=3400;z+=37){
@@ -51,7 +52,7 @@ test('adaptive ribbon has finite positions, valid indices, and scalable triangle
     assert.ok(p.array.every(Number.isFinite));
     g.computeBoundingBox();
     assert.equal(g.boundingBox.min.x,-1);assert.equal(g.boundingBox.max.x,1);
-    assert.equal(g.boundingBox.min.z,-76);assert.equal(g.boundingBox.max.z,460);
+    assert.equal(g.boundingBox.min.z,-76);assert.equal(g.boundingBox.max.z,HORIZON_DISTANCE);
     assert.equal(g.boundingBox.min.y,0);
     g.dispose();
   }
