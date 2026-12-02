@@ -40,14 +40,14 @@ export function channelDepth(x,z){
 }
 export function surfaceHeight(x,z,t){
   const u=x-riverCenter(z),edge=Math.abs(u)/(riverWidth(z)+.30);
-  const rapid=rapidStrength(z),energy=rapidEnergy(x,z),bank=1-smooth(.78,1.10,edge);
+  const [a,b]=hydraulicLanes(u,z);
+  const rapid=rapidStrength(z),energy=rapid*(.26+.74*Math.max(a,b))*(1-smooth(.72,1.06,edge)),bank=1-smooth(.78,1.10,edge);
   let h=0;
   for(const [a,kx,kz,v,boost,phase] of waves){
     h+=a*(.40+boost+energy*.83)*Math.sin(u*kx+z*kz-t*kz*v+phase);
   }
   // Standing hydraulic features remain anchored in the river while individual
   // turbulent waves and foam travel downstream through them.
-  const [a,b]=hydraulicLanes(u,z);
   const phaseA=z*1.24+.53*u+1.14*Math.sin(z*.161+u*.31)+.65*Math.sin(u*.91+z*.043)+.37*Math.sin(t*1.7+z*.13);
   const phaseB=z*1.82-.73*u+1.30*Math.sin(z*.097-u*.56)+.31*Math.sin(t*2.1-u*.43);
   const core=1-smooth(.54,.98,edge);
@@ -89,9 +89,10 @@ float channelDepth(vec2 p){
 }
 float waveHeight(vec2 p,float t){
   float z=p.y,u=p.x-riverCenterAt(z),edge=abs(u)/(riverWidthAt(z)+.30);
-  float rapid=rapidStrength(z),energy=rapidEnergy(p),bank=1.0-smoothstep(.78,1.10,edge),h=0.0;
-${terms}
   vec2 lane=hydraulicLanes(u,z);
+  float rapid=rapidStrength(z),energy=rapid*(.26+.74*max(lane.x,lane.y))*(1.0-smoothstep(.72,1.06,edge));
+  float bank=1.0-smoothstep(.78,1.10,edge),h=0.0;
+${terms}
   float phaseA=z*1.24+.53*u+1.14*sin(z*.161+u*.31)+.65*sin(u*.91+z*.043)+.37*sin(t*1.7+z*.13);
   float phaseB=z*1.82-.73*u+1.30*sin(z*.097-u*.56)+.31*sin(t*2.1-u*.43);
   float core=1.0-smoothstep(.54,.98,edge);
