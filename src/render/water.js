@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createFlowTexture, createBedTexture } from './water-textures.js';
+import { WhitewaterCrests } from './whitewater-crests.js';
 import { riverCenter } from '../game/river.js';
 import { WATER_LEVEL, SHORE_OVERLAP, waterFieldGLSL, surfaceHeight } from './water-field.js';
 
@@ -285,6 +286,25 @@ void main(){
 // Dedicated, owned planar reflection target. A floating-point linear target
 // preserves highlight range; we restore all nested-render state even on error.
 // The oblique clipping plane excludes below-water geometry.
+// The cached reflection is reprojected in world space between captures.
+ // Update cadence is adaptive to quality and camera motion; teleporting or
+ // changing settings triggers a fresh capture immediately.
+export class ReflectionBudget{
+  constructor(){this.frame=0;this.initialized=false;this.lastPos=new THREE.Vector3();this.lastQuat=new THREE.Quaternion();}
+  invalidate(){this.initialized=false;this.frame=0;}
+  shouldUpdate(quality,camera){
+    if(quality==='low')return false;
+    this.frame++;
+    if(!this.initialized)return true;
+    const interval=quality==='high'?2:3;
+    if(this.frame%interval===0)return true;
+    if(this.lastPos.distanceToSquared(camera.position)>1.75*1.75)return true;
+    if(1-Math.abs(this.lastQuat.dot(camera.quaternion))>.005)return true;
+    return false;
+  }
+  captured(camera){this.initialized=true;this.lastPos.copy(camera.position);this.lastQuat.copy(camera.quaternion);}
+}
+
 class PlanarReflection {
   constructor(){
     this.target=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,depthBuffer:true,stencilBuffer:false});
@@ -297,7 +317,7 @@ class PlanarReflection {
     this.clip=new THREE.Vector4();this.q=new THREE.Vector4();this.rotation=new THREE.Matrix4();
     this.initialized=false;
   }
-  render(renderer,scene,camera,mesh,quality){
+  render(renderer,scene,camera,mesh,quality,extras=[]){
     if(camera.position.y<WATER_LEVEL+.015)return false;
     if(!this.initialized){
       if(!renderer.extensions.has('EXT_color_buffer_float'))this.target.texture.type=THREE.UnsignedByteType;
@@ -325,14 +345,17 @@ class PlanarReflection {
     mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert();
     const previous=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
     const xr=renderer.xr.enabled,autoShadow=renderer.shadowMap.autoUpdate,visible=mesh.visible;
-    mesh.visible=false;renderer.xr.enabled=false;renderer.shadowMap.autoUpdate=false;
+    const extraVisibility=extras.map(o=>o.visible);
+    mesh.visible=false;for(const o of extras)o.visible=false;
+    renderer.xr.enabled=false;renderer.shadowMap.autoUpdate=false;
     try{
       renderer.setRenderTarget(this.target);
       renderer.state.buffers.depth.setMask(true);
       if(!renderer.autoClear)renderer.clear();
       renderer.render(scene,mirror);
     }finally{
-      mesh.visible=visible;renderer.xr.enabled=xr;renderer.shadowMap.autoUpdate=autoShadow;
+      mesh.visible=visible;extras.forEach((o,i)=>{o.visible=extraVisibility[i];});
+      renderer.xr.enabled=xr;renderer.shadowMap.autoUpdate=autoShadow;
       renderer.setRenderTarget(previous,face,mip);
       if(camera.viewport!==undefined)renderer.state.viewport(camera.viewport);
     }
@@ -343,7 +366,7 @@ class PlanarReflection {
 
 export class RiverWater {
   constructor(scene,sunDirection,quality='high'){
-    this.scene=scene;this.flow=createFlowTexture();this.bed=createBedTexture();this.reflection=new PlanarReflection();this.wake=new WakeTrail();
+    this.scene=scene;this.flow=createFlowTexture();this.bed=createBedTexture();this.reflection=new PlanarReflection();this.wake=new WakeTrail();this.reflectionBudget=new ReflectionBudget();
     const uniforms=THREE.UniformsUtils.merge([THREE.UniformsLib.fog,THREE.UniformsLib.lights,{
       time:{value:0},textureMatrix:{value:new THREE.Matrix4()},mirrorSampler:{value:null},flowSampler:{value:null},bedSampler:{value:null},
       sunDirection:{value:sunDirection.clone()},sunColor:{value:new THREE.Color(0xffecd2)},eye:{value:new THREE.Vector3()},
@@ -357,15 +380,22 @@ export class RiverWater {
     this.mesh=new THREE.Mesh(waterGeometry(quality),material);
     this.mesh.name='Depth-aware alpine whitewater';this.mesh.receiveShadow=true;this.mesh.frustumCulled=false;
     this.mesh.onBeforeRender=(renderer,world,camera)=>{
-      if(this.quality==='low')return;
-      const ok=this.reflection.render(renderer,world,camera,this.mesh,this.quality);
-      uniforms.liveReflection.value=ok?1:0;
+      if(this.quality==='low'){uniforms.liveReflection.value=0;return;}
+      if(!this.reflectionBudget.shouldUpdate(this.quality,camera))return;
+      const ok=this.reflection.render(renderer,world,camera,this.mesh,this.quality,[this.crests.mesh]);
+      if(ok)this.reflectionBudget.captured(camera);
+      uniforms.liveReflection.value=this.reflectionBudget.initialized?1:0;
       uniforms.mirrorTexel.value.set(1/this.reflection.target.width,1/this.reflection.target.height);
     };
-    this.geometryQuality=quality;this.setQuality(quality);scene.add(this.mesh);
+    this.geometryQuality=quality;scene.add(this.mesh);
+    this.crests=new WhitewaterCrests(scene,this.flow,quality);
+    this.setQuality(quality);
   }
   setQuality(quality){
-    this.quality=quality==='medium'?'balanced':quality;
+    const normalized=quality==='medium'?'balanced':quality;
+    if(this.quality!==normalized)this.reflectionBudget.invalidate();
+    this.quality=normalized;
+    this.crests.setQuality(this.quality);
     const material=this.mesh.material,low=this.quality==='low';
     if(Boolean(material.defines.LOW_WATER)!==low){
       if(low)material.defines.LOW_WATER=1;else delete material.defines.LOW_WATER;
@@ -384,6 +414,7 @@ export class RiverWater {
     u.time.value=time;if(camera)u.eye.value.copy(camera.position);
     u.boatPosition.value.set(state.x,0,state.z);u.boatSpeed.value=state.speed||0;u.boatHeading.value=(state.steer||0)*.19;
     u.wakeCount.value=this.wake.update(time,state,u.wakeTrail.value);
+    this.crests.update(state.z,time,objects,this.quality);
     let i=0;
     for(const o of objects){
       if((o.type==='rock'||o.type==='log')&&o.z>state.z-30&&o.z<state.z+180&&i<MAX_OBSTACLES)
@@ -392,7 +423,13 @@ export class RiverWater {
     u.obstacleCount.value=i;
     while(i<MAX_OBSTACLES)u.obstacles.value[i++].set(0,0,0,0);
   }
+  reset(){
+    this.wake=new WakeTrail();
+    this.reflectionBudget.invalidate();
+    const u=this.mesh.material.uniforms;
+    u.wakeCount.value=0;for(const v of u.wakeTrail.value)v.set(0,0,0,0);
+  }
   dispose(){
-    this.scene.remove(this.mesh);this.reflection.dispose();this.mesh.geometry.dispose();this.mesh.material.dispose();this.flow.dispose();this.bed.dispose();
+    this.scene.remove(this.mesh);this.crests.dispose();this.reflection.dispose();this.mesh.geometry.dispose();this.mesh.material.dispose();this.flow.dispose();this.bed.dispose();
   }
 }
