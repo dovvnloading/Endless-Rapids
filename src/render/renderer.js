@@ -5,7 +5,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RiverWorld } from './world.js';
 import { createKayak } from './kayak.js';
-import { RiverWater, surfaceHeight } from './water.js';
+import { RiverWater } from './water.js';
+import { kayakSurfacePose } from './water-field.js';
 import { Atmosphere } from './atmosphere.js';
 import { RiverProps } from './props.js';
 import { RiverParticles } from './particles.js';
@@ -70,18 +71,19 @@ export class GameRenderer {
     if(event.type==='hit'){this.hitShake=.4;this.particles.burst(event.x??this.kayak.group.position.x,event.z??this.kayak.group.position.z,'hit');}
     if(event.type==='gate'||event.type==='pickup')this.particles.burst(event.x??this.kayak.group.position.x,event.z??this.kayak.group.position.z,'gate');
   }
-  reset(){this.transition=0;this.hitShake=0;}
+  reset(){this.transition=0;this.hitShake=0;this.water?.reset();}
   update(dt,state,objects,screen='playing',frameDt=dt) {
     if(screen==='paused'&&this.lastScreen==='paused'&&!this.needsRender)return;
     const frameStart=performance.now();
     const menu=screen==='menu',paused=screen==='paused',animate=paused?0:dt;
     this.time+=animate;this.transition=damp(this.transition,menu?0:1,2,dt);const t=this.time;
     this.world.update(state.z,t,state.biomeIndex||0);this.props.update(objects,t);
-    const bowHeight=surfaceHeight(state.x,state.z+1.2,t),sternHeight=surfaceHeight(state.x,state.z-1.2,t);
-    this.kayak.group.position.set(state.x,.06+(bowHeight+sternHeight)*.5,state.z);
+    const hull=kayakSurfacePose(state.x,state.z,t,state.steer||0);
+    this.kayak.group.position.set(state.x,damp(this.kayak.group.position.y,hull.height,9,dt),state.z);
     this.kayak.group.rotation.y=damp(this.kayak.group.rotation.y,(state.steer||0)*.19,5,dt);
-    this.kayak.group.rotation.z=Math.sin(t*2.6)*.016-(state.steer||0)*.045;this.kayak.group.rotation.x=-(bowHeight-sternHeight)/2.4;
-    this.kayak.update(t,state.steer||0,paused?0:state.speed,state.boosting);this.particles.update(animate,t,state,!menu&&!paused,objects);
+    this.kayak.group.rotation.z=damp(this.kayak.group.rotation.z,hull.roll,6,dt);
+    this.kayak.group.rotation.x=damp(this.kayak.group.rotation.x,hull.pitch,7,dt);
+    this.kayak.update(t,state.steer||0,paused?0:state.speed,state.boosting);
     const center=riverCenter(state.z),aspect=this.camera.aspect,menuX=state.x+(aspect<.8?2.5:9.8)+(this.shakeEnabled?this.pointer.x*.45:0),gameX=state.x*.72+center*.28,a=this.transition;
     this.targetPosition.set(THREE.MathUtils.lerp(menuX,gameX,a),THREE.MathUtils.lerp(aspect<.8?7.3:6.1,5.2,a),state.z-THREE.MathUtils.lerp(12.0,10.5,a));
     const spring=menu?2:5;
@@ -95,7 +97,7 @@ export class GameRenderer {
     this.camera.fov=damp(this.camera.fov,menu?55:state.boosting&&this.shakeEnabled?67:59,2.5,dt);this.camera.updateProjectionMatrix();
     this.sun.position.set(center+this.sunDirection.x*110,110*this.sunDirection.y,state.z+40+this.sunDirection.z*110);this.sun.target.position.set(center,0,state.z+40);
     this.fill.position.set(center+30,75,state.z-95);this.fill.target.position.set(center,0,state.z+100);
-    this.water.update(t,state,objects,this.camera);this.atmosphere.update(state.z,t,this.camera);this.renderer.info.reset();this.updateMs=performance.now()-frameStart;
+    this.water.update(t,state,objects,this.camera);this.particles.update(animate,t,state,!menu&&!paused,objects,this.water.crests.emissionSites);this.atmosphere.update(state.z,t,this.camera);this.renderer.info.reset();this.updateMs=performance.now()-frameStart;
     const drawStart=performance.now();this.composer.render();this.renderMs=performance.now()-drawStart;
     this.lastScreen=screen;this.needsRender=false;
     if(frameDt>.035&&screen==='playing')this.lowFrames+=Math.min(frameDt,.25);else this.lowFrames=Math.max(0,this.lowFrames-dt*.5);

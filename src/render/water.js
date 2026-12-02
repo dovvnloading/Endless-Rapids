@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { createFlowTexture, createBedTexture } from './water-textures.js';
+import { createHydraulicTexture } from './hydraulics-texture.js';
+import { WhitewaterCrests } from './whitewater-crests.js';
+import { FoamRibbons } from './foam-ribbons.js';
 import { riverCenter } from '../game/river.js';
 import { WATER_LEVEL, SHORE_OVERLAP, waterFieldGLSL, surfaceHeight } from './water-field.js';
 
@@ -211,8 +214,8 @@ void main(){
   float crest=smoothstep(.045,.24,vHeight-${WATER_LEVEL});
   transmitted+=vec3(.018,.036,.030)*crest*rapid*(.5+.5*shadow);
   vec3 color=mix(transmitted,reflected,fresnel);
-  float roughness=clamp(.14+rapid*.085+length(micro)*.10,.12,.30);
-  float glint=min(1.05,ggxSun(n,view,normalize(sunDirection),roughness)*2.3)*shadow;
+  float roughness=clamp(.16+rapid*.12+length(micro)*.10,.14,.36);
+  float glint=min(.94,ggxSun(n,view,normalize(sunDirection),roughness)*2.0)*shadow;
   color+=sunColor*glint;
 
   // Aerated water: layered bubble networks, broken crest caps, foam rafts,
@@ -220,11 +223,27 @@ void main(){
   float lace=smoothstep(.26,.79,mid.b*.56+fine.b*.44);
   float raft=smoothstep(.49,.73,coarse.a*.62+mid.a*.38);
   float breakup=smoothstep(.32,.62,mid.a*.68+fine.a*.32);
-  float whitewater=rapid*smoothstep(.06,.47,crest+raft*.33);
-  float foam=whitewater*(lace*.72+breakup*.16)*(.42+.58*raft);
-  foam+=rapid*crest*smoothstep(.41,.70,mid.a)*.46;
-  foam+=rapid*raft*lace*.17;
-  foam+=smoothstep(.77,.98,edge)*(1.0-smoothstep(.99,1.10,edge))*raft*(.12+.60*lace);
+  // Hydraulic breakup is anchored to individual, seeded 2D wave packets,
+  // not to a repeating full-width sinusoidal elevation band.
+  float fracture=breakerPotential(p);
+  float steep=rapid*smoothstep(.18,.58,length(vSlope));
+  float whitewater=fracture*.93+steep*.10;
+  float foam=whitewater*(lace*.73+breakup*.27)*(.38+.62*raft);
+  foam+=fracture*crest*smoothstep(.38,.70,mid.a)*.37;
+  // Short, advected downstream froth survives the stationary jump instead
+  // of ending abruptly in a bright circular spot.
+  #ifndef LOW_WATER
+    float trailing=breakerPotential(p-vec2(0.0,2.1+coarse.a*1.2));
+    foam+=trailing*(.19+.34*lace)*breakup;
+  #endif
+  foam+=rapid*raft*lace*.055;
+  // Irregular shore swash appears in separated pockets where the current
+  // meets gravel shelves, not as a continuous white outline.
+  float bankFront=.86+.025*sin(p.y*.41-time*.93)+.025*sin(p.y*.81+time*.41);
+  float swash=1.0-smoothstep(.012,.083,abs(edge-bankFront));
+  swash*=smoothstep(.33,.68,coarse.a*.50+mid.a*.50);
+  foam+=swash*(.09+.27*lace)*(.62+.38*breakup);
+  foam+=smoothstep(.79,.95,edge)*(1.0-smoothstep(.97,1.055,edge))*raft*(.08+.32*lace);
   // Wakes are asymmetric: upstream bow wave, downstream turbulent V and
   // recirculation. Logs use their transverse extent rather than a huge ring.
   for(int i=0;i<${MAX_OBSTACLES};i++){
@@ -239,7 +258,22 @@ void main(){
     float wake=1.0-smoothstep(.14,.66,abs(abs(d.x)-spread*.64));
     wake*=smoothstep(.0,.75,d.y)*(1.0-smoothstep(r+3.0,r+10.0,d.y));
     float lee=exp(-d.x*d.x/(wide*wide+.2))*smoothstep(.0,r,d.y)*(1.0-smoothstep(r+1.2,r+7.0,d.y));
-    foam+=bow*(.34+.54*lace)+wake*breakup*.44+lee*raft*lace*.55;
+    // Paired rotating lees: thin, broken spiral filaments around an
+    // obstruction's downstream shear layer rather than uniform halo rings.
+    float whirl=0.0;
+    if(d.y>r*.15&&d.y<r+8.0){
+      for(int sideIndex=0;sideIndex<2;sideIndex++){
+        float handed=sideIndex==0?-1.0:1.0;
+        vec2 centre=vec2(handed*wide*.69,r+2.8+handed*.45);
+        vec2 e=(d-centre)/vec2(wide*.85+.7,r+2.0);
+        float rr=length(e),theta=atan(e.y,e.x);
+        float band=exp(-pow((rr-.48)*3.0,2.0))*(1.0-smoothstep(.67,1.1,rr));
+        float filament=.5+.5*sin(theta*3.0-handed*time*1.43-rr*8.0+coarse.a*3.1);
+        whirl+=band*smoothstep(.45,.83,filament)*breakup;
+      }
+    }
+    foam+=bow*(.34+.54*lace)+wake*breakup*.40+lee*raft*lace*.49+whirl*.61;
+    color*=1.0-.055*whirl*(1.0-fresnel);
     // Darker optical depth immediately beside the submerged base.
     color*=1.0-.18*(1.0-smoothstep(.72,1.8,radial))*(1.0-fresnel);
   }
@@ -285,6 +319,25 @@ void main(){
 // Dedicated, owned planar reflection target. A floating-point linear target
 // preserves highlight range; we restore all nested-render state even on error.
 // The oblique clipping plane excludes below-water geometry.
+// The cached reflection is reprojected in world space between captures.
+ // Update cadence is adaptive to quality and camera motion; teleporting or
+ // changing settings triggers a fresh capture immediately.
+export class ReflectionBudget{
+  constructor(){this.frame=0;this.captures=0;this.initialized=false;this.lastPos=new THREE.Vector3();this.lastQuat=new THREE.Quaternion();}
+  invalidate(){this.initialized=false;this.frame=0;this.captures=0;}
+  shouldUpdate(quality,camera){
+    if(quality==='low')return false;
+    this.frame++;
+    if(!this.initialized)return true;
+    const interval=quality==='high'?2:3;
+    if(this.frame%interval===0)return true;
+    if(this.lastPos.distanceToSquared(camera.position)>1.75*1.75)return true;
+    if(1-Math.abs(this.lastQuat.dot(camera.quaternion))>.005)return true;
+    return false;
+  }
+  captured(camera){this.initialized=true;this.captures++;this.lastPos.copy(camera.position);this.lastQuat.copy(camera.quaternion);}
+}
+
 class PlanarReflection {
   constructor(){
     this.target=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,depthBuffer:true,stencilBuffer:false});
@@ -297,7 +350,7 @@ class PlanarReflection {
     this.clip=new THREE.Vector4();this.q=new THREE.Vector4();this.rotation=new THREE.Matrix4();
     this.initialized=false;
   }
-  render(renderer,scene,camera,mesh,quality){
+  render(renderer,scene,camera,mesh,quality,extras=[]){
     if(camera.position.y<WATER_LEVEL+.015)return false;
     if(!this.initialized){
       if(!renderer.extensions.has('EXT_color_buffer_float'))this.target.texture.type=THREE.UnsignedByteType;
@@ -325,14 +378,17 @@ class PlanarReflection {
     mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert();
     const previous=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
     const xr=renderer.xr.enabled,autoShadow=renderer.shadowMap.autoUpdate,visible=mesh.visible;
-    mesh.visible=false;renderer.xr.enabled=false;renderer.shadowMap.autoUpdate=false;
+    const extraVisibility=extras.map(o=>o.visible);
+    mesh.visible=false;for(const o of extras)o.visible=false;
+    renderer.xr.enabled=false;renderer.shadowMap.autoUpdate=false;
     try{
       renderer.setRenderTarget(this.target);
       renderer.state.buffers.depth.setMask(true);
       if(!renderer.autoClear)renderer.clear();
       renderer.render(scene,mirror);
     }finally{
-      mesh.visible=visible;renderer.xr.enabled=xr;renderer.shadowMap.autoUpdate=autoShadow;
+      mesh.visible=visible;extras.forEach((o,i)=>{o.visible=extraVisibility[i];});
+      renderer.xr.enabled=xr;renderer.shadowMap.autoUpdate=autoShadow;
       renderer.setRenderTarget(previous,face,mip);
       if(camera.viewport!==undefined)renderer.state.viewport(camera.viewport);
     }
@@ -343,29 +399,38 @@ class PlanarReflection {
 
 export class RiverWater {
   constructor(scene,sunDirection,quality='high'){
-    this.scene=scene;this.flow=createFlowTexture();this.bed=createBedTexture();this.reflection=new PlanarReflection();this.wake=new WakeTrail();
+    this.scene=scene;this.flow=createFlowTexture();this.bed=createBedTexture();this.hydraulic=createHydraulicTexture();this.reflection=new PlanarReflection();this.wake=new WakeTrail();this.reflectionBudget=new ReflectionBudget();
     const uniforms=THREE.UniformsUtils.merge([THREE.UniformsLib.fog,THREE.UniformsLib.lights,{
-      time:{value:0},textureMatrix:{value:new THREE.Matrix4()},mirrorSampler:{value:null},flowSampler:{value:null},bedSampler:{value:null},
+      time:{value:0},textureMatrix:{value:new THREE.Matrix4()},mirrorSampler:{value:null},flowSampler:{value:null},bedSampler:{value:null},hydraulicSampler:{value:null},
       sunDirection:{value:sunDirection.clone()},sunColor:{value:new THREE.Color(0xffecd2)},eye:{value:new THREE.Vector3()},
       boatPosition:{value:new THREE.Vector3()},boatSpeed:{value:0},boatHeading:{value:0},liveReflection:{value:0},
       wakeCount:{value:0},wakeTrail:{value:Array.from({length:MAX_WAKE},()=>new THREE.Vector4())},
       mirrorTexel:{value:new THREE.Vector2(1,1)},obstacleCount:{value:0},obstacles:{value:Array.from({length:MAX_OBSTACLES},()=>new THREE.Vector4())}
     }]);
-    uniforms.flowSampler.value=this.flow;uniforms.bedSampler.value=this.bed;
+    uniforms.flowSampler.value=this.flow;uniforms.bedSampler.value=this.bed;uniforms.hydraulicSampler.value=this.hydraulic;
     uniforms.mirrorSampler.value=this.reflection.target.texture;uniforms.textureMatrix.value=this.reflection.matrix;
     const material=new THREE.ShaderMaterial({name:'Refractive whitewater',uniforms,vertexShader,fragmentShader,lights:true,fog:true});
     this.mesh=new THREE.Mesh(waterGeometry(quality),material);
     this.mesh.name='Depth-aware alpine whitewater';this.mesh.receiveShadow=true;this.mesh.frustumCulled=false;
     this.mesh.onBeforeRender=(renderer,world,camera)=>{
-      if(this.quality==='low')return;
-      const ok=this.reflection.render(renderer,world,camera,this.mesh,this.quality);
-      uniforms.liveReflection.value=ok?1:0;
+      if(this.quality==='low'){uniforms.liveReflection.value=0;return;}
+      if(!this.reflectionBudget.shouldUpdate(this.quality,camera))return;
+      const ok=this.reflection.render(renderer,world,camera,this.mesh,this.quality,[this.crests.mesh,this.foamRibbons.mesh]);
+      if(ok)this.reflectionBudget.captured(camera);
+      uniforms.liveReflection.value=this.reflectionBudget.initialized?1:0;
       uniforms.mirrorTexel.value.set(1/this.reflection.target.width,1/this.reflection.target.height);
     };
-    this.geometryQuality=quality;this.setQuality(quality);scene.add(this.mesh);
+    this.geometryQuality=quality;scene.add(this.mesh);
+    this.crests=new WhitewaterCrests(scene,this.flow,this.hydraulic,quality);
+    this.foamRibbons=new FoamRibbons(scene,this.flow,this.hydraulic,quality);
+    this.setQuality(quality);
   }
   setQuality(quality){
-    this.quality=quality==='medium'?'balanced':quality;
+    const normalized=quality==='medium'?'balanced':quality;
+    if(this.quality!==normalized)this.reflectionBudget.invalidate();
+    this.quality=normalized;
+    this.crests.setQuality(this.quality);
+    this.foamRibbons.setQuality(this.quality);
     const material=this.mesh.material,low=this.quality==='low';
     if(Boolean(material.defines.LOW_WATER)!==low){
       if(low)material.defines.LOW_WATER=1;else delete material.defines.LOW_WATER;
@@ -384,6 +449,8 @@ export class RiverWater {
     u.time.value=time;if(camera)u.eye.value.copy(camera.position);
     u.boatPosition.value.set(state.x,0,state.z);u.boatSpeed.value=state.speed||0;u.boatHeading.value=(state.steer||0)*.19;
     u.wakeCount.value=this.wake.update(time,state,u.wakeTrail.value);
+    this.crests.update(state.z,time,objects,this.quality);
+    this.foamRibbons.update(state.z,time,objects,this.quality);
     let i=0;
     for(const o of objects){
       if((o.type==='rock'||o.type==='log')&&o.z>state.z-30&&o.z<state.z+180&&i<MAX_OBSTACLES)
@@ -392,7 +459,13 @@ export class RiverWater {
     u.obstacleCount.value=i;
     while(i<MAX_OBSTACLES)u.obstacles.value[i++].set(0,0,0,0);
   }
+  reset(){
+    this.wake=new WakeTrail();
+    this.reflectionBudget.invalidate();
+    const u=this.mesh.material.uniforms;
+    u.wakeCount.value=0;for(const v of u.wakeTrail.value)v.set(0,0,0,0);
+  }
   dispose(){
-    this.scene.remove(this.mesh);this.reflection.dispose();this.mesh.geometry.dispose();this.mesh.material.dispose();this.flow.dispose();this.bed.dispose();
+    this.scene.remove(this.mesh);this.crests.dispose();this.foamRibbons.dispose();this.reflection.dispose();this.mesh.geometry.dispose();this.mesh.material.dispose();this.flow.dispose();this.bed.dispose();this.hydraulic.dispose();
   }
 }

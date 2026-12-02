@@ -4,7 +4,9 @@ import * as THREE from 'three';
 import { riverCenter, riverWidth } from '../src/game/river.js';
 import { WATER_LEVEL, rapidStrength, rapidEnergy, channelDepth, surfaceHeight, surfaceSlope, waterFieldGLSL } from '../src/render/water-field.js';
 import { createFlowTexture, createBedTexture } from '../src/render/water-textures.js';
-import { RiverWater, waterGeometry, WakeTrail } from '../src/render/water.js';
+import { RiverWater, waterGeometry, WakeTrail, ReflectionBudget } from '../src/render/water.js';
+import { WhitewaterCrests } from '../src/render/whitewater-crests.js';
+import { createHydraulicTexture, hydraulicHeight, hydraulicFoam, hydraulicData, HYDRAULIC_WIDTH, HYDRAULIC_HEIGHT, HYDRAULIC_SPAN_Z } from '../src/render/hydraulics-texture.js';
 import { RiverParticles } from '../src/render/particles.js';
 
 test('bathymetry is deepest in the channel and fades to a gravel shelf',()=>{
@@ -92,8 +94,8 @@ test('water owns reflection resources, tracks obstacles and changes detail safel
   assert.equal(u.obstacleCount.value,0);assert.ok(u.obstacles.value.every(o=>o.lengthSq()===0));
   water.setQuality('balanced');assert.equal(water.mesh.material.defines.LOW_WATER,undefined);
   let disposed=0;
-  for(const r of [water.mesh.geometry,water.mesh.material,water.flow,water.bed,water.reflection.target])r.addEventListener('dispose',()=>disposed++);
-  water.dispose();assert.equal(disposed,5);assert.equal(scene.children.length,0);
+  for(const r of [water.mesh.geometry,water.mesh.material,water.flow,water.bed,water.hydraulic,water.reflection.target])r.addEventListener('dispose',()=>disposed++);
+  water.dispose();assert.equal(disposed,6);assert.equal(scene.children.length,0);
 });
 
 test('water droplets are retired on contact with the moving surface',()=>{
@@ -133,4 +135,105 @@ test('wake tracks turns, advects downstream, remains bounded and resets after te
   const next=trail.update(4.8,{x:0,z:1,speed:12},out);
   assert.equal(next,1);
   assert.ok(out.slice(1).every(p=>p.lengthSq()===0));
+});
+
+test('reflections follow a bounded cadence and refresh on camera motion or reset',()=>{
+  const budget=new ReflectionBudget(),cam=new THREE.PerspectiveCamera();
+  cam.position.set(0,5,0);
+  assert.equal(budget.shouldUpdate('low',cam),false);
+  assert.equal(budget.shouldUpdate('high',cam),true);
+  budget.captured(cam);
+  assert.equal(budget.captures,1);
+  assert.equal(budget.shouldUpdate('high',cam),true); // second frame
+  assert.equal(budget.shouldUpdate('high',cam),false);
+  assert.equal(budget.shouldUpdate('high',cam),true);
+  budget.invalidate();assert.equal(budget.captures,0);
+  assert.equal(budget.shouldUpdate('balanced',cam),true);
+  budget.captured(cam);
+  assert.equal(budget.shouldUpdate('balanced',cam),false);
+  assert.equal(budget.shouldUpdate('balanced',cam),true);
+  budget.captured(cam);
+  cam.position.z+=2;
+  assert.equal(budget.shouldUpdate('balanced',cam),true);
+  budget.captured(cam);
+  cam.rotateY(.25);
+  assert.equal(budget.shouldUpdate('balanced',cam),true);
+});
+
+test('3D breaker lips are real geometry, deterministic and quality bounded',()=>{
+  const scene=new THREE.Scene(),flow=createFlowTexture(),hydro=createHydraulicTexture(),crests=new WhitewaterCrests(scene,flow,hydro,'high');
+  const objects=[{id:400,type:'rock',x:riverCenter(1073)-3,z:1073,radius:1.5}];
+  crests.update(1063,2,objects,'high');
+  const mesh=crests.mesh,high=mesh.count;
+  assert.ok(high>2&&high<=120,'high breaker count '+high);
+  assert.equal(mesh.geometry.getAttribute('instanceData').count,120);
+  assert.ok(crests.emissionSites.every(site=>site.z>1065&&site.z<1118&&site.intensity>0&&site.intensity<=1));
+  assert.ok(mesh.geometry.index.count>=150&&mesh.geometry.index.count<500);
+  const transforms=Array.from(mesh.instanceMatrix.array.slice(0,high*16));
+  crests.update(1063,4.7,objects,'high');
+  assert.equal(mesh.count,high);
+  assert.deepEqual(Array.from(mesh.instanceMatrix.array.slice(0,high*16)),transforms);
+  crests.update(1063,5,objects,'balanced');
+  assert.ok(mesh.count>0&&mesh.count<=70);
+  crests.update(1063,5,objects,'low');
+  assert.ok(mesh.count>0&&mesh.count<=25);
+  assert.ok(mesh.instanceMatrix.array.every(Number.isFinite));
+  const geometry=crests.geometry,material=crests.material;
+  let disposed=0;
+  for(const res of [geometry,material])res.addEventListener('dispose',()=>disposed++);
+  crests.dispose();flow.dispose();hydro.dispose();
+  assert.equal(disposed,2);assert.equal(scene.children.length,0);
+});
+
+test('water reset clears wake history and invalidates its cached reflection',()=>{
+  const scene=new THREE.Scene(),water=new RiverWater(scene,new THREE.Vector3(0,.7,.7),'high');
+  for(let i=0;i<15;i++)water.update(i*.12,{x:riverCenter(i*2),z:i*2,speed:12},[]);
+  const u=water.mesh.material.uniforms;
+  assert.ok(u.wakeCount.value>1);
+  water.reflectionBudget.initialized=true;
+  water.reset();
+  assert.equal(u.wakeCount.value,0);
+  assert.equal(water.wake.samples.length,0);
+  assert.equal(water.reflectionBudget.initialized,false);
+  assert.ok(u.wakeTrail.value.every(v=>v.lengthSq()===0));
+  water.dispose();
+});
+
+test('spray emission follows actual breaker locations rather than arbitrary foam',()=>{
+  const scene=new THREE.Scene(),particles=new RiverParticles(scene),x=riverCenter(1063),z=1063;
+  const sites=[{x:x+4,z:z+11,intensity:1}];
+  for(let i=0;i<5;i++)particles.update(.1,i*.1,{x,z,speed:12,boosting:false},true,[],sites);
+  let matching=0;
+  for(let i=0;i<particles.life.length;i++){
+    if(particles.life[i]<=0||particles.kind[i]!==0)continue;
+    const px=particles.positions[i*3],pz=particles.positions[i*3+2];
+    if(Math.abs(px-sites[0].x)<2.5&&Math.abs(pz-sites[0].z)<4.0)matching++;
+  }
+  assert.ok(matching>0,'no splash particles were emitted near the breaker');
+  particles.dispose();
+});
+
+test('seeded hydraulic atlas is periodic, varied and contains distinct breaking packets',()=>{
+  const data=hydraulicData(),tex=createHydraulicTexture();
+  assert.equal(tex.image.width,HYDRAULIC_WIDTH);
+  assert.equal(tex.image.height,HYDRAULIC_HEIGHT);
+  assert.equal(data.length,HYDRAULIC_WIDTH*HYDRAULIC_HEIGHT*4);
+  assert.equal(tex.wrapS,THREE.RepeatWrapping);
+  assert.equal(tex.wrapT,THREE.RepeatWrapping);
+  let high=0,low=1,mask=0;
+  for(let z=0;z<HYDRAULIC_SPAN_Z;z+=5){
+    for(let u=-19;u<=19;u+=2.5){
+      const h=hydraulicHeight(u,z),f=hydraulicFoam(u,z);
+      assert.ok(Number.isFinite(h)&&Math.abs(h)<.5);
+      assert.ok(f>=0&&f<=1);
+      low=Math.min(low,h);high=Math.max(high,h);
+      if(f>.25)mask++;
+      assert.ok(Math.abs(h-hydraulicHeight(u,z+HYDRAULIC_SPAN_Z))<1e-8);
+      assert.ok(Math.abs(f-hydraulicFoam(u,z+HYDRAULIC_SPAN_Z))<1e-8);
+    }
+  }
+  assert.ok(high>.10&&low<-.04);
+  assert.ok(mask>12,'atlas has insufficient breaker coverage');
+  assert.ok(mask<500,'atlas covers too much of the river surface');
+  tex.dispose();
 });

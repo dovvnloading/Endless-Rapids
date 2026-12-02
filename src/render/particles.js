@@ -135,7 +135,7 @@ export class RiverParticles {
     }
   }
 
-  update(dt, time, state, playing = true, objects = []) {
+  update(dt, time, state, playing = true, objects = [], crestSites = []) {
     this.time=time;
     dt = Math.min(0.1, Math.max(0, dt));
     const rng = this.random;
@@ -162,18 +162,32 @@ export class RiverParticles {
 
     // Small breakers throw spray at actual wave crests and the upstream face
     // of nearby obstructions. Particle positions are anchored in world space.
-    this.breakerAccumulator+=dt*(playing?26:12);
+    this.breakerAccumulator+=dt*(playing?30:9);
     const blockers=objects.filter(o=>(o.type==='rock'||o.type==='log')&&o.z>z-12&&o.z<z+48);
     while(this.breakerAccumulator>=1){
       this.breakerAccumulator-=1;
       let zz=z+3+rng()*43,xx=riverCenter(zz)+(rng()-.5)*riverWidth(zz)*1.45;
-      if(blockers.length&&rng()<.56){
+      const choice=rng();
+      let strength=1;
+      if(crestSites.length&&choice<.59){
+        const site=crestSites[Math.floor(rng()*crestSites.length)];
+        xx=site.x+(rng()-.5)*.42;
+        zz=site.z+(rng()-.5)*.65;
+        strength=.85+site.intensity*.65;
+      }else if(blockers.length&&choice<.88){
         const o=blockers[Math.floor(rng()*blockers.length)],angle=(rng()-.5)*2.45;
         const r=o.radius||.85;
         xx=o.x+Math.sin(angle)*(r+(o.type==='log'?(o.length||3.5)*.35:0));zz=o.z-Math.cos(angle)*(r+.19);
       }else if(rapidStrength(zz)<.55||surfaceHeight(xx,zz,time)<.135)continue;
       const y=surfaceHeight(xx,zz,time);
-      this.emit(xx,y+.04+rng()*.11,zz,(rng()-.5)*1.65,.85+rng()*1.65,2.6+rng()*2.4,.45+rng()*.65,.025+rng()*.067,.55+rng()*.35);
+      this.emit(xx,y+.04+rng()*.11,zz,(rng()-.5)*1.65,.75+rng()*1.6*strength,2.4+rng()*2.6,.45+rng()*.65,.025+rng()*.067,.53+rng()*.35);
+      // A few short-lived, semi-translucent aeration puffs lift from real
+      // breakers. Subtle depth-softened spray, not persistent screen-space fog.
+      if(strength>1.04&&rng()<.26){
+        this.emit(xx+(rng()-.5)*.22,y+.06,zz+(rng()-.5)*.32,
+          (rng()-.5)*.55,.16+rng()*.38,1.1+rng()*1.5,
+          .34+rng()*.32,.12+rng()*.23,.11+rng()*.10,MIST);
+      }
     }
 
     // Sparse ambient particles catch the sun over nearby bank and riffles.
