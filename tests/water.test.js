@@ -142,10 +142,12 @@ test('reflections follow a bounded cadence and refresh on camera motion or reset
   assert.equal(budget.shouldUpdate('low',cam),false);
   assert.equal(budget.shouldUpdate('high',cam),true);
   budget.captured(cam);
+  assert.equal(budget.captures,1);
   assert.equal(budget.shouldUpdate('high',cam),true); // second frame
   assert.equal(budget.shouldUpdate('high',cam),false);
   assert.equal(budget.shouldUpdate('high',cam),true);
-  budget.invalidate();assert.equal(budget.shouldUpdate('balanced',cam),true);
+  budget.invalidate();assert.equal(budget.captures,0);
+  assert.equal(budget.shouldUpdate('balanced',cam),true);
   budget.captured(cam);
   assert.equal(budget.shouldUpdate('balanced',cam),false);
   assert.equal(budget.shouldUpdate('balanced',cam),true);
@@ -164,6 +166,7 @@ test('3D breaker lips are real geometry, deterministic and quality bounded',()=>
   const mesh=crests.mesh,high=mesh.count;
   assert.ok(high>10&&high<=120,'high breaker count '+high);
   assert.equal(mesh.geometry.getAttribute('instanceData').count,120);
+  assert.ok(crests.emissionSites.every(site=>site.z>1065&&site.z<1118&&site.intensity>0&&site.intensity<=1));
   assert.ok(mesh.geometry.index.count>=150&&mesh.geometry.index.count<500);
   const transforms=Array.from(mesh.instanceMatrix.array.slice(0,high*16));
   crests.update(1063,4.7,objects,'high');
@@ -193,4 +196,18 @@ test('water reset clears wake history and invalidates its cached reflection',()=
   assert.equal(water.reflectionBudget.initialized,false);
   assert.ok(u.wakeTrail.value.every(v=>v.lengthSq()===0));
   water.dispose();
+});
+
+test('spray emission follows actual breaker locations rather than arbitrary foam',()=>{
+  const scene=new THREE.Scene(),particles=new RiverParticles(scene),x=riverCenter(1063),z=1063;
+  const sites=[{x:x+4,z:z+11,intensity:1}];
+  for(let i=0;i<5;i++)particles.update(.1,i*.1,{x,z,speed:12,boosting:false},true,[],sites);
+  let matching=0;
+  for(let i=0;i<particles.life.length;i++){
+    if(particles.life[i]<=0||particles.kind[i]!==0)continue;
+    const px=particles.positions[i*3],pz=particles.positions[i*3+2];
+    if(Math.abs(px-sites[0].x)<2.5&&Math.abs(pz-sites[0].z)<4.0)matching++;
+  }
+  assert.ok(matching>0,'no splash particles were emitted near the breaker');
+  particles.dispose();
 });
