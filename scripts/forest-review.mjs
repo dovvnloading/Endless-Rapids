@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const waterReview=process.argv.includes('--water');
-const review=waterReview?'water':'forest',views=waterReview?['calm','rapids','shallows','balanced','low']:['gallery','river','amber'];
+const review=waterReview?'water':'forest',views=waterReview?['calm','rapids','breaker','shallows','turn','balanced','low']:['gallery','river','amber'];
 const output=review+'-review-output',page='/tools/'+review+'-review.html',readyKey=waterReview?'__waterReview':'__forestReview';
 const port=4176,profile=await mkdtemp(join(tmpdir(),'rapids-'+review+'-'));
 const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:['ignore','pipe','pipe']});
