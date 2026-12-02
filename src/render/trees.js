@@ -27,6 +27,8 @@ const uv=(tile,u,v)=>[(tile%2*TILE+PAD+u*(TILE-2*PAD))/ATLAS,(Math.floor(tile/2)
 // No image downloads, canvas, DOM, or runtime dependencies beyond Three.
 export function createTreeAtlas(){
   const data=new Uint8Array(ATLAS*ATLAS*4), rng=random(74923);
+  // Keep transparent texels color-dilated so filtered needle edges do not turn black.
+  for(let i=0;i<data.length;i+=4)data[i]=data[i+1]=data[i+2]=205;
   const set=(tile,x,y,g,a)=>{
     const i=((Math.floor(tile/2)*TILE+y)*ATLAS+tile%2*TILE+x)*4;
     if(a>=data[i+3]){data[i]=data[i+1]=data[i+2]=g;data[i+3]=a;}
@@ -73,7 +75,7 @@ export function createTreeAtlas(){
       for(const side of [-1,1]){
         const a=stem(t+(r()-.5)*.025),b=[a[0]+side*spread*(.82+r()*.21),Math.min(.96,a[1]+.14+(1-t)*.075)];
         stroke(tile,a,b,1.7,181,.25);
-        needles(a,b,tile===1?13:tile===2?7:9,tile===1?.070:tile===2?.133:.096,tile===2?1.55:1.35);
+        needles(a,b,tile===1?13:tile===2?7:9,tile===1?.070:tile===2?.133:.096,tile===2?2.05:1.95);
         if(tile===3){
           // Soft, radial tufts at spur shoots rather than a solid fern edge.
           for(let k=1;k<5;k++){
@@ -83,7 +85,7 @@ export function createTreeAtlas(){
         }
       }
     }
-    needles(stem(.08),stem(.97),tile===2?22:36,tile===2?.095:.060,1.5);
+    needles(stem(.08),stem(.97),tile===2?22:36,tile===2?.095:.060,1.9);
   }
   const texture=new THREE.DataTexture(data,ATLAS,ATLAS,THREE.RGBAFormat);
   texture.colorSpace=THREE.SRGBColorSpace;
@@ -141,7 +143,7 @@ class TreeBuilder {
 
 export function buildTreeGeometry(variant,detail='near'){
   const species=Math.floor(variant/2),spec=TREE_SPECIES[species],rng=random(84537+variant*19373);
-  const high=detail==='near',mid=detail==='mid',b=new TreeBuilder(spec,rng);
+  const high=detail==='near',mid=detail==='mid',b=new TreeBuilder(spec,random(9173+variant*4177)),roots=random(47581+variant*391);
   const yaw=rng()*TAU,lean=.013+rng()*.045,asym=.86+rng()*.29,phase=rng()*TAU;
   const trunkAt=t=>[Math.cos(yaw)*lean*t*t+Math.sin(t*7+phase)*.012*t,t,Math.sin(yaw)*lean*t*t+Math.cos(t*8+phase)*.011*t];
   const baseRadius=(species===2?.017:.021)*(.84+rng()*.31);
@@ -152,8 +154,8 @@ export function buildTreeGeometry(variant,detail='near'){
   }
   b.tube(points,radii,high?10:mid?7:5);
   if(high)for(let j=0;j<5;j++){
-    const a=j*TAU/5+yaw+rng()*.45,d=[Math.cos(a),0,Math.sin(a)];
-    b.tube([add(mul(d,.067+rng()*.025),[0,-.022,0]),add(mul(d,.032),[0,.007,0]),trunkAt(.051)],[.004,.012,baseRadius*.7],5,.82);
+    const a=j*TAU/5+yaw+roots()*.45,d=[Math.cos(a),0,Math.sin(a)];
+    b.tube([add(mul(d,.067+roots()*.025),[0,-.022,0]),add(mul(d,.032),[0,.007,0]),trunkAt(.051)],[.004,.012,baseRadius*.7],5,.82);
   }
   const tiers=spec.tiers,limbs=[];
   // Grow the skeleton once, regardless of LOD. Reduced meshes omit selected
