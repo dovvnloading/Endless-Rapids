@@ -28,13 +28,14 @@ let averageFPS = 60;
 let statsPanel = null;
 let statsClock = 0;
 
-// On a new device, respect the visitor's operating-system motion preference.
-// Explicitly saved choices continue to take precedence on later visits.
+// Start phones with a lighter landscape and respect the operating system's
+// motion preference. Explicitly saved choices always take precedence.
+let hasSavedSettings = false;
 try {
-  if (!localStorage.getItem('endless-rapids.settings.v1') && matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    settings.shake = false;
-  }
-} catch {
+  hasSavedSettings = Boolean(localStorage.getItem('endless-rapids.settings.v1'));
+} catch { /* Storage may be unavailable; session defaults still work. */ }
+if (!hasSavedSettings) {
+  if (matchMedia('(max-width: 700px)').matches) settings.quality = 'balanced';
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) settings.shake = false;
 }
 
@@ -72,6 +73,10 @@ function setScreen(next) {
 
 async function activateAudio(cue) {
   const started = await audio.start();
+  if (document.hidden) {
+    if (audio.context?.state === 'running') await audio.context.suspend().catch(() => {});
+    return false;
+  }
   if (started && cue) audio.play(cue);
   return started;
 }
@@ -231,7 +236,13 @@ window.addEventListener('pagehide', () => {
 window.addEventListener('pageshow', event => {
   if (event.persisted) {
     previousTime = performance.now();
-    if (screen === 'playing') pause();
+    // Leaving the page commits the outing. A back-forward-cache return shows
+    // that completed outing rather than letting an already-counted run resume.
+    if (simulation && runSaved && screen !== 'menu' && simulation.state.distance > 1) {
+      screen = 'results';
+      ui.showResults(simulation.state, records);
+      document.body.dataset.mode = screen;
+    } else if (screen === 'playing') pause();
   }
 });
 

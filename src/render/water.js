@@ -43,9 +43,9 @@ void main() {
   vec3 p = position;
   vec3 wp = (modelMatrix * vec4(p, 1.0)).xyz;
   float rapid = .35 + .65 * pow(.5 + .5 * sin(wp.z * .067), 3.0);
-  float h = sin(wp.z * 1.17 - time * 5.0 + sin(wp.x * .8)) * .075;
-  h += sin(wp.x * 1.35 + wp.z * .62 - time * 3.9) * .055;
-  h += sin(wp.z * 2.7 - time * 8.0 + wp.x * 1.1) * .025;
+  float h = sin(wp.z * 1.17 - time * 5.0 + sin(wp.x * .8)) * .145;
+  h += sin(wp.x * 1.35 + wp.z * .62 - time * 3.9) * .085;
+  h += sin(wp.z * 2.7 - time * 8.0 + wp.x * 1.1) * .035;
   p.z += h * rapid;
   vCrest = h;
   worldPosition = modelMatrix * vec4(p, 1.0);
@@ -96,11 +96,12 @@ void main() {
   vec3 n1 = texture2D(normalSampler, uv).xyz * 2.0 - 1.0;
   vec3 n2 = texture2D(normalSampler, uv * 2.17 + vec2(time*.017, -time*.024)).xyz * 2.0 - 1.0;
   vec3 n3 = texture2D(normalSampler, uv * .39 + vec2(.3, time*.019)).xyz * 2.0 - 1.0;
-  vec3 normal = normalize(vec3(n1.x*.42+n2.x*.21+n3.x*.32, 1.0, n1.y*.42+n2.y*.21+n3.y*.32));
+  vec3 n4 = texture2D(normalSampler, uv * 5.7 - vec2(time*.021,time*.037)).xyz * 2.0 - 1.0;
+  vec3 normal = normalize(vec3(n1.x*.38+n2.x*.21+n3.x*.22+n4.x*.10, 1.0, n1.y*.38+n2.y*.21+n3.y*.22+n4.y*.10));
   vec3 toEye = eye - worldPosition.xyz;
   float dist = length(toEye);
   vec3 view = normalize(toEye);
-  float fresnel = .045 + .90 * pow(1.0-max(0.0,dot(view,normal)), 4.0);
+  float fresnel = .035 + .90 * pow(1.0-max(0.0,dot(view,normal)), 4.2);
   vec2 distortion = normal.xz * min(.023, .35 / max(dist, 1.0));
   vec2 reflectionUV = mirrorCoord.xy / mirrorCoord.w + distortion;
   vec3 reflection = texture2D(mirrorSampler, clamp(reflectionUV, .002, .998)).rgb;
@@ -157,7 +158,7 @@ void main() {
 export class RiverWater {
   constructor(scene, sunDirection, quality = 'high') {
     this.normals = normalTexture();
-    this.mesh = new Water(new THREE.PlaneGeometry(260, 680, 100, 250), {
+    this.mesh = new Water(new THREE.PlaneGeometry(200, 680, 100, 440), {
       textureWidth: quality === 'low' ? 256 : 768,
       textureHeight: quality === 'low' ? 256 : 768,
       waterNormals: this.normals,
@@ -184,6 +185,8 @@ export class RiverWater {
   }
   setQuality(quality) {
     this.quality = quality;
+    const size = quality === 'high' ? 768 : quality === 'balanced' ? 512 : 256;
+    this.mesh.material.uniforms.mirrorSampler.value.renderTarget?.setSize(size, size);
     this.mesh.onBeforeRender = (...args) => {
       if (this.frame++ % (this.quality === 'high' ? 1 : 2) === 0) this._reflect(...args);
     };
@@ -203,7 +206,16 @@ export class RiverWater {
     while (i < 24) u.obstacles.value[i++].set(0,0,0,0);
   }
   dispose() {
-    this.mesh.material.uniforms.mirrorSampler.value?.dispose();
+    const reflection = this.mesh.material.uniforms.mirrorSampler.value;
+    if (reflection?.renderTarget) reflection.renderTarget.dispose();
+    else reflection?.dispose();
     this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.normals.dispose();
   }
+}
+
+export function surfaceHeight(x, z, time) {
+  const rapid = .35 + .65 * Math.pow(.5 + .5 * Math.sin(z * .067), 3);
+  return (Math.sin(z * 1.17 - time * 5 + Math.sin(x * .8)) * .145
+    + Math.sin(x * 1.35 + z * .62 - time * 3.9) * .085
+    + Math.sin(z * 2.7 - time * 8 + x * 1.1) * .035) * rapid;
 }

@@ -81,4 +81,4 @@ Vite uses relative asset URLs (`base: './'`), so the build works under `/Endless
 
 This repository retains its original **GNU Affero General Public License v3.0**; see [LICENSE](LICENSE).
 
-Third-party dependencies retain their respective licenses: **Three.js** and **Vite** use the MIT License. **Inter** and **Barlow Condensed**, bundled through Fontsource, use the SIL Open Font License 1.1. Their license texts are included in the installed packages. The river scenery, craft, water textures, soundscape, and interface are generated or authored within this project.
+Third-party dependencies retain their respective licenses: **Three.js** and **Vite** use the MIT License. **Inter** and **Barlow Condensed**, bundled through Fontsource, use the SIL Open Font License 1.1. License notices for the bundled runtime and fonts ship in [public/licenses/](public/licenses/). The river scenery, craft, water textures, soundscape, and interface are generated or authored within this project.

@@ -2,310 +2,174 @@ import * as THREE from 'three';
 import { riverCenter, riverWidth, random } from '../game/river.js';
 
 const CHUNK = 36;
-const matrix = new THREE.Matrix4();
-const quat = new THREE.Quaternion();
-const position = new THREE.Vector3();
-const scale = new THREE.Vector3();
-const color = new THREE.Color();
+const matrix = new THREE.Matrix4(), quat = new THREE.Quaternion(), position = new THREE.Vector3(), scale = new THREE.Vector3(), color = new THREE.Color();
 const palettes = [
-  { stone: '#717d72', light: '#a8ad94', moss: '#647553', foliage: '#324d3d', tips: '#5f7951', earth: '#414e3d' },
-  { stone: '#6b7c7b', light: '#a0aaa0', moss: '#536e5d', foliage: '#2c4940', tips: '#577568', earth: '#3d4c44' },
-  { stone: '#877e65', light: '#b3aa87', moss: '#817b43', foliage: '#5b633d', tips: '#a29148', earth: '#514f36' },
+  { stone: '#737e7b', moss: '#506d43', foliage: '#244939', tips: '#6b8b4f', earth: '#3d5141' },
+  { stone: '#718082', moss: '#496858', foliage: '#23493e', tips: '#638576', earth: '#354c40' },
+  { stone: '#8b8576', moss: '#7b7b43', foliage: '#4c5b34', tips: '#a69b52', earth: '#4d5138' },
 ];
-
-function noise(x, z) {
-  return Math.sin(x * 0.37 + z * 0.125) * 0.46 + Math.sin(x * 0.83 - z * 0.251) * 0.28 + Math.sin(x * 1.73 + z * 0.587) * 0.14;
+const mix = (a,b,t) => a+(b-a)*t;
+const clamp = (x,a,b) => Math.max(a,Math.min(b,x));
+function hash(x,z) {const h=Math.sin(x*127.1+z*311.7)*43758.5453;return h-Math.floor(h);}
+function valueNoise(x,z) {
+  const ix=Math.floor(x),iz=Math.floor(z);let fx=x-ix,fz=z-iz;fx*=fx*(3-2*fx);fz*=fz*(3-2*fz);
+  return mix(mix(hash(ix,iz),hash(ix+1,iz),fx),mix(hash(ix,iz+1),hash(ix+1,iz+1),fx),fz);
+}
+function fbm(x,z){return valueNoise(x,z)*.57+valueNoise(x*2.03,z*2.03)*.28+valueNoise(x*4.07,z*4.07)*.15;}
+function noise(x,z){return fbm(x*.38,z*.38)*2-1;}
+function landHeight(offset,z,side){
+  const d=Math.max(0,offset-.7),ridge=.68+.32*Math.sin(z*.024+side*2.4);
+  return -.18+d*.23+Math.pow(Math.max(0,d-6),.82)*ridge*.32+noise(offset*side*.85+side*20,z*.7)*Math.min(2.1,d*.3)+Math.sin(z*.046+offset*.15+side)*Math.min(.8,d*.08);
+}
+function shoreline(z,side){return riverCenter(z)+side*(riverWidth(z)+.2+Math.sin(z*.19+side)*.19);}
+function append(list,x,y,z,sx,sy,sz,hex,rotation=0,variation=1,lean=0){list.push({x,y,z,sx,sy,sz,hex,rotation,variation,lean});}
+function makeInstances(geometry,material,list,name,shadows=true){
+  if(!list.length)return null;const mesh=new THREE.InstancedMesh(geometry,material,list.length);mesh.name=name;
+  for(let i=0;i<list.length;i++){const a=list[i];position.set(a.x,a.y,a.z);scale.set(a.sx,a.sy,a.sz);quat.setFromEuler(new THREE.Euler(a.lean,a.rotation,0));matrix.compose(position,quat,scale);mesh.setMatrixAt(i,matrix);color.set(a.hex).multiplyScalar(a.variation);mesh.setColorAt(i,color);}
+  mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;mesh.castShadow=shadows;mesh.receiveShadow=true;mesh.computeBoundingSphere();return mesh;
 }
 
-function landHeight(offset, z, side) {
-  const terrace = Math.max(0, offset - 2.5);
-  const ridge = 0.65 + 0.35 * Math.sin(z * 0.024 + side * 2.4);
-  const height = 0.15 + terrace * 0.24 + Math.pow(Math.max(0, terrace - 5), 0.72) * ridge * 0.46;
-  return Math.max(0.1, height + noise(offset * side, z) * Math.min(1.9, offset * 0.19));
-}
-
-function append(list, x, y, z, sx, sy, sz, hex, rotation = 0, variation = 1, lean = 0) {
-  list.push({ x, y, z, sx, sy, sz, hex, rotation, variation, lean });
-}
-
-function makeInstances(geometry, material, list, name, shadows = true) {
-  if (!list.length) return null;
-  const mesh = new THREE.InstancedMesh(geometry, material, list.length);
-  mesh.name = name;
-  for (let i = 0; i < list.length; i++) {
-    const a = list[i];
-    position.set(a.x, a.y, a.z);
-    scale.set(a.sx, a.sy, a.sz);
-    quat.setFromEuler(new THREE.Euler(a.lean, a.rotation, 0));
-    matrix.compose(position, quat, scale);
-    mesh.setMatrixAt(i, matrix);
-    color.set(a.hex).multiplyScalar(a.variation);
-    mesh.setColorAt(i, color);
-  }
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  mesh.castShadow = shadows;
-  mesh.receiveShadow = true;
-  mesh.computeBoundingSphere();
-  return mesh;
-}
-
-function makeMountain(cx, cz, radius, height, seed, distance) {
-  const rng = random(seed);
-  const n = 48;
-  const positions = [];
-  const colors = [];
-  const indices = [];
-  const stone = new THREE.Color(distance ? '#8da5a0' : '#738c80');
-  const snow = new THREE.Color(distance ? '#e0e7d9' : '#cbd3bd');
-  const foothill = new THREE.Color(distance ? '#7e9a8f' : '#4d6c57');
-  const c = new THREE.Color();
-  const phase = rng() * 8;
-  const peakOffset = (rng() - 0.5) * radius * 0.35;
-  for (let iz = 0; iz <= n; iz++) {
-    for (let ix = 0; ix <= n; ix++) {
-      const x = (ix / n * 2 - 1) * radius;
-      const z = (iz / n * 2 - 1) * radius;
-      const dx = (x - peakOffset) / radius;
-      const dz = z / radius;
-      const r = Math.sqrt(dx * dx + dz * dz);
-      const angle = Math.atan2(dz, dx);
-      const ridges = 1 + Math.sin(angle * 5 + phase) * 0.11 + Math.sin(angle * 11 - r * 4 + phase) * 0.055;
-      let y = Math.pow(Math.max(0, 1 - r * ridges), 1.35) * height;
-      y += Math.sin(x * 0.107 + z * 0.036 + phase) * Math.sin(z * 0.132 - x * 0.04) * Math.min(4.5, y * 0.1);
-      y += Math.sin(x * 0.318 + phase) * Math.cos(z * 0.283) * Math.min(1.5, y * 0.03);
-      positions.push(cx + x, y - 1.6, cz + z);
-      const snowline = height * (0.65 + 0.1 * Math.sin(x * 0.089 + z * 0.08));
-      c.copy(y > snowline ? snow : y > height * 0.36 ? stone : foothill);
-      c.multiplyScalar(0.92 + (Math.sin(x * 0.29 + z * 0.12) * 0.5 + 0.5) * 0.14);
-      colors.push(c.r, c.g, c.b);
-      if (iz < n && ix < n) {
-        const a = iz * (n + 1) + ix;
-        indices.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2);
-      }
+/** Locally rasterized individual needles replace the original solid planks. */
+function needleTexture(){
+  const size=128,data=new Uint8Array(size*size*4);
+  const stroke=(ax,ay,bx,by,width,shade)=>{
+    ax=(ax*.5+.5)*size;bx=(bx*.5+.5)*size;ay=(ay*.5+.5)*size;by=(by*.5+.5)*size;
+    const dx=bx-ax,dy=by-ay,length=dx*dx+dy*dy,w=width*size;
+    for(let y=Math.max(0,Math.floor(Math.min(ay,by)-w-1));y<=Math.min(size-1,Math.ceil(Math.max(ay,by)+w+1));y++)for(let x=Math.max(0,Math.floor(Math.min(ax,bx)-w-1));x<=Math.min(size-1,Math.ceil(Math.max(ax,bx)+w+1));x++){
+      const t=clamp(((x-ax)*dx+(y-ay)*dy)/Math.max(.001,length),0,1),distance=Math.hypot(x-ax-t*dx,y-ay-t*dy),alpha=clamp((w+.65-distance)/.9,0,1)*255,index=(y*size+x)*4;
+      if(alpha>data[index+3]){data[index]=shade;data[index+1]=Math.min(255,shade+9);data[index+2]=shade;data[index+3]=alpha;}
     }
+  };
+  stroke(0,-.94,0,.98,.006,218);
+  for(let j=0;j<22;j++){
+    const y=-.84+j*.079,reach=(.9-y*.55)*(.45+hash(j,7)*.14);
+    for(const side of [-1,1]){const ex=side*reach,ey=y+.12+hash(j,side)*.06;stroke(0,y,ex,ey,.0042,222+Math.floor(hash(j,side+3)*30));for(let k=1;k<=4;k++){const t=k/5;stroke(ex*t,mix(y,ey,t),ex*t+side*.1,mix(y,ey,t)+.065,.0032,240);}}
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, flatShading: true, fog: false }));
-  mesh.name = 'Alpine summit';
-  return mesh;
+  const texture=new THREE.DataTexture(data,size,size,THREE.RGBAFormat);texture.colorSpace=THREE.SRGBColorSpace;texture.magFilter=THREE.LinearFilter;texture.minFilter=THREE.LinearMipmapLinearFilter;texture.generateMipmaps=true;texture.needsUpdate=true;return texture;
+}
+function needleGeometry(){
+  const p=[],n=[],uv=[],ids=[];
+  for(let plane=0;plane<3;plane++){const a=plane*Math.PI/3,c=Math.cos(a),s=Math.sin(a),start=p.length/3;for(const [x,z,u,v]of[[-.5,-.5,0,0],[.5,-.5,1,0],[-.5,.5,0,1],[.5,.5,1,1]]){p.push(x*c,x*s,z);n.push(-s,c,0);uv.push(u,v);}ids.push(start,start+2,start+1,start+1,start+2,start+3);}
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('normal',new THREE.Float32BufferAttribute(n,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(ids);return geo;
+}
+function mineralTexture(){
+  const size=128,data=new Uint8Array(size*size*4);for(let y=0;y<size;y++)for(let x=0;x<size;x++){const v=200+hash(x,y)*36+valueNoise(x*.17,y*.17)*19,i=(y*size+x)*4;data[i]=data[i+1]=data[i+2]=v;data[i+3]=255;}
+  const texture=new THREE.DataTexture(data,size,size);texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;texture.magFilter=THREE.LinearFilter;texture.minFilter=THREE.LinearMipmapLinearFilter;texture.generateMipmaps=true;texture.needsUpdate=true;return texture;
 }
 
-/** Bounded, deterministic terrain. A chunk is eight instanced draws at most. */
+function makeMountain(cx,cz,radius,height,seed,distance,texture){
+  const rng=random(seed),n=distance?112:144,positions=[],uvs=[],indices=[],phase=rng()*10,peakOffset=(rng()-.5)*radius*.32;
+  for(let iz=0;iz<=n;iz++)for(let ix=0;ix<=n;ix++){
+    const x=(ix/n*2-1)*radius,z=(iz/n*2-1)*radius,dx=(x-peakOffset)/radius,dz=z/radius,r=Math.hypot(dx,dz),angle=Math.atan2(dz,dx);
+    const spine=1+Math.sin(angle*5+phase)*.14+Math.sin(angle*11-r*4+phase)*.065;
+    let y=Math.pow(Math.max(0,1-r*spine),1.5)*height;
+    const erosion=Math.abs(Math.sin(angle*13+Math.sin(r*9+phase)*.75+phase));y-=erosion*Math.min(1,r*4)*Math.max(0,1-r)*height*.075;
+    y+=(fbm(x*.048+phase,z*.048)-.5)*Math.min(14,y*.22);y+=(valueNoise(x*.21,z*.21+phase)-.5)*Math.min(2.1,y*.035);
+    positions.push(cx+x,y-1.6,cz+z);uvs.push(x*.11,z*.11);if(iz<n&&ix<n){const a=iz*(n+1)+ix;indices.push(a,a+n+1,a+1,a+1,a+n+1,a+n+2);}
+  }
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));geo.setIndex(indices);geo.computeVertexNormals();
+  const colors=[],stone=new THREE.Color(distance?'#87989b':'#647b78'),snow=new THREE.Color(distance?'#d9e0dc':'#d5dcd2'),forest=new THREE.Color(distance?'#738e8b':'#4a6657'),c=new THREE.Color();
+  for(let i=0;i<positions.length/3;i++){
+    const x=positions[i*3]-cx,y=positions[i*3+1]+1.6,z=positions[i*3+2]-cz,ny=geo.attributes.normal.getY(i),altitude=y/height;
+    c.copy(forest).lerp(stone,clamp((altitude-.22)*3.4,0,1));const snowline=.53+(fbm(x*.035+seed,z*.035)-.5)*.24,snowCover=clamp((altitude-snowline)*6,0,1)*clamp((ny-.26)*2.5,0,1);
+    c.lerp(snow,snowCover);c.multiplyScalar(.85+fbm(x*.13,z*.13)*.27);colors.push(c.r,c.g,c.b);
+  }
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));const material=new THREE.MeshStandardMaterial({vertexColors:true,map:texture,roughness:1,metalness:0,fog:false});const mesh=new THREE.Mesh(geo,material);mesh.name='Eroded alpine massif';return mesh;
+}
+
+/** Smooth glacial landform under fine mineral voxels and cutout conifer needles. */
 export class RiverWorld {
-  constructor(scene, { quality = 'high' } = {}) {
-    this.scene = scene;
-    this.quality = quality === 'medium' ? 'balanced' : quality;
-    this.chunks = new Map();
-    this.root = new THREE.Group();
-    this.root.name = 'Endless alpine river';
-    this.scene.add(this.root);
-    this.box = new THREE.BoxGeometry(1, 1, 1);
-    this.rockMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0.025 });
-    this.wetMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.37, metalness: 0.05 });
-    this.leafMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.98, metalness: 0 });
-    this.barkMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
-    this.mountains = new THREE.Group();
-    this.mountains.name = 'Atmospheric mountain range';
-    this.root.add(this.mountains);
-    const peaks = [
-      [-275, 395, 190, 160, 511, true],
-      [-90, 465, 205, 185, 523, true],
-      [125, 455, 185, 151, 543, true],
-      [300, 410, 210, 168, 572, true],
-      [-205, 280, 145, 115, 91, false],
-      [220, 310, 150, 132, 104, false],
-      [35, 440, 130, 136, 183, false],
-    ];
-    peaks.forEach((p) => this.mountains.add(makeMountain(...p)));
-    this.birds = new THREE.Group();
-    this.root.add(this.birds);
-    const birdGeometry = new THREE.BufferGeometry();
-    birdGeometry.setAttribute('position', new THREE.Float32BufferAttribute([-0.65, 0.14, 0, 0, 0, 0.08, 0.65, 0.14, 0, 0, 0, 0.08, -0.65, 0.14, 0, -0.2, 0.03, 0.18, 0, 0, 0.08, 0.65, 0.14, 0, 0.2, 0.03, 0.18], 3));
-    const birdMaterial = new THREE.MeshBasicMaterial({ color: '#354b44', side: THREE.DoubleSide });
-    for (let i = 0; i < 6; i++) {
-      const bird = new THREE.Mesh(birdGeometry, birdMaterial);
-      bird.scale.setScalar(0.75 + i * 0.07);
-      this.birds.add(bird);
-    }
-    this.lastZ = 0;
-    this.update(0, 0);
+  constructor(scene,{quality='high'}={}){
+    this.scene=scene;this.quality=quality==='medium'?'balanced':quality;this.chunks=new Map();this.root=new THREE.Group();this.root.name='Endless alpine river';scene.add(this.root);
+    this.box=new THREE.BoxGeometry(1,1,1);this.needles=needleGeometry();this.needleMap=needleTexture();this.minerals=mineralTexture();
+    this.rockMaterial=new THREE.MeshStandardMaterial({color:0xffffff,map:this.minerals,roughness:.84,metalness:.015});
+    this.groundMaterial=new THREE.MeshStandardMaterial({vertexColors:true,map:this.minerals,roughness:.97});
+    this.wetMaterial=new THREE.MeshStandardMaterial({color:0xffffff,map:this.minerals,roughness:.3,metalness:.045});
+    this.leafMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:1});
+    this.needleMaterial=new THREE.MeshStandardMaterial({color:0xffffff,map:this.needleMap,alphaTest:.14,side:THREE.DoubleSide,roughness:1,alphaToCoverage:true});
+    this.barkMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:1});
+    this.mountains=new THREE.Group();this.mountains.name='Atmospheric mountain range';this.root.add(this.mountains);
+    const peaks=[[-275,430,205,160,511,true],[-95,510,218,198,523,true],[135,490,190,166,543,true],[325,450,220,180,572,true],[-225,325,150,125,91,false],[245,340,160,143,104,false],[35,480,135,157,183,false]];
+    peaks.forEach(p=>this.mountains.add(makeMountain(...p,this.minerals)));this.lastZ=0;this.update(0,0);
   }
-
-  buildChunk(index) {
-    const group = new THREE.Group();
-    group.name = `Riverbank ${index}`;
-    group.position.z = index * CHUNK;
-    const start = index * CHUNK;
-    const rng = random((index + 50000) * 62851);
-    const biome = ((Math.floor(Math.max(0, start) / 1500) % 3) + 3) % 3;
-    const palette = palettes[biome];
-    const low = this.quality === 'low';
-    const banks = [], caps = [], rocks = [], wet = [], foliage = [], bark = [], accents = [];
-    const step = low ? 2 : 1.5;
-    for (const side of [-1, 1]) {
-      for (let zz = 0; zz < CHUNK; zz += step) {
-        const worldZ = start + zz;
-        const center = riverCenter(worldZ);
-        const edge = riverWidth(worldZ);
-        for (let d = 0; d < 33; d += step) {
-          const terrace = Math.floor(landHeight(d, worldZ, side) / 0.34) * 0.34;
-          const y = Math.max(0.06, terrace);
-          const jitter = noise(d * side * 0.25, worldZ) * 0.32;
-          const x = center + side * (edge + d + 0.28 + jitter);
-          append(banks, x, (y - 2.7) / 2, zz, step + 0.045, y + 2.7, step + 0.055, d < 4.5 ? palette.stone : palette.earth, 0, 0.84 + rng() * 0.24);
-          if (d < 7.5 || rng() < 0.22) {
-            append(caps, x, y + 0.025, zz, step * (0.88 + rng() * 0.12), 0.12 + rng() * 0.08, step * (0.82 + rng() * 0.16), d < 4 ? palette.light : palette.moss, 0, 0.78 + rng() * 0.35);
-          }
-          if (d < 2 && rng() < 0.46) {
-            append(wet, x - side * (0.2 + rng() * 0.7), -0.08 + rng() * 0.21, zz + rng() * 0.7, 0.24 + rng() * 0.55, 0.22 + rng() * 0.38, 0.3 + rng() * 0.65, palette.stone, rng() * 0.3, 0.6 + rng() * 0.26);
-          }
+  makeGround(side,start,palette){
+    const low=this.quality==='low',steps=low?24:48;
+    const offsets=low?[0,.7,1.5,2.5,4,6,8,11,15,20,26,34,44,57,73,94,120]:[0,.35,.7,1.1,1.6,2.2,3,4,5.2,6.6,8.2,10,12.2,15,18.5,23,28.5,35,43,52,63,76,92,111,132];
+    const p=[],c=[],uv=[],ids=[],tone=new THREE.Color(),rock=new THREE.Color(palette.stone),earth=new THREE.Color(palette.earth),moss=new THREE.Color(palette.moss);
+    for(let j=0;j<=steps;j++){
+      const zz=j/steps*CHUNK,z=start+zz;
+      for(let i=0;i<offsets.length;i++){
+        const d=offsets[i],x=shoreline(z,side)+side*d,height=landHeight(d,z,side);p.push(x,height,zz);uv.push(x*.38,z*.38);
+        const patch=fbm(x*.26+side*20,z*.26);tone.copy(rock).lerp(earth,clamp((d-1.4)/6,0,1));tone.lerp(moss,Math.max(0,patch-.38)*1.3*clamp(d/3,0,1));tone.multiplyScalar(.76+fbm(x*1.5,z*1.5)*.32);c.push(tone.r,tone.g,tone.b);
+        if(j<steps&&i<offsets.length-1){const a=j*offsets.length+i,b=a+offsets.length;if(side===1)ids.push(a,b,a+1,a+1,b,b+1);else ids.push(a,a+1,b,a+1,b+1,b);}
+      }
+    }
+    const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('color',new THREE.Float32BufferAttribute(c,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(ids);geo.computeVertexNormals();
+    const mesh=new THREE.Mesh(geo,this.groundMaterial);mesh.name='Continuous glacial forest floor';mesh.receiveShadow=true;mesh.userData.ownedGeometry=true;return mesh;
+  }
+  buildChunk(index){
+    const group=new THREE.Group();group.name=`Riverbank ${index}`;group.position.z=index*CHUNK;
+    const start=index*CHUNK,rng=random((index+50000)*62851),palette=palettes[((Math.floor(Math.max(0,start)/1500)%3)+3)%3],low=this.quality==='low';
+    const rocks=[],wet=[],foliage=[],bark=[],accents=[];
+    for(const side of [-1,1]){
+      group.add(this.makeGround(side,start,palette));
+      // Irregular gravel and wet, fine fragments break the waterline naturally.
+      for(let p=0;p<(low?65:150);p++){
+        const zz=rng()*CHUNK,z=start+zz,d=.4+Math.pow(rng(),1.8)*4.5,x=shoreline(z,side)+side*d,size=.07+Math.pow(rng(),3)*.34;
+        append(wet,x,landHeight(d,z,side)+size*.26,zz,size*1.3,size*.65,size,palette.stone,rng()*Math.PI,.58+rng()*.35,(rng()-.5)*.5);
+      }
+      // Sub-20 cm cells follow each boulder's own rotation and mineral strata.
+      for(let b=0;b<(low?3:4);b++){
+        const zz=rng()*CHUNK,worldZ=start+zz,radius=.9+rng()*1.5,offset=.9+rng()*7,x=shoreline(worldZ,side)+side*offset,base=landHeight(offset,worldZ,side)-.1;
+        const cell=low?.36:.19,stretch=.8+rng()*.5,angle=rng()*Math.PI,cs=Math.cos(angle),sn=Math.sin(angle);
+        for(let rx=-radius;rx<=radius;rx+=cell)for(let rz=-radius;rz<=radius;rz+=cell){
+          const dist=(rx*rx+rz*rz*stretch)/(radius*radius);if(dist>.94+noise(rx*3+b,rz*3)*.12)continue;
+          const h=Math.max(cell,Math.sqrt(Math.max(0,1-dist))*radius*.78+noise(rx*3,rz*3+b)*.19),q=Math.ceil(h/cell)*cell,px=x+rx*cs+rz*sn,pz=zz-rx*sn+rz*cs;
+          append(rocks,px,base+q*.5,pz,cell*.995,q,cell*.995,palette.stone,angle,.74+rng()*.25);
+          if(dist<.72&&rng()<.32)append(accents,px,base+q+.022,pz,cell,.045+rng()*.06,cell,palette.moss,angle,.74+rng()*.36);
         }
       }
-      // The forest floor continues out of view, closing the horizon behind the fine bank detail.
-      for (let zz = 0; zz < CHUNK; zz += 4.5) {
-        const worldZ = start + zz;
-        for (let d = 35; d < 98; d += 5) {
-          const height = landHeight(d, worldZ, side) + Math.sin(worldZ * 0.018 + side * 1.7) * Math.max(0, d - 30) * 0.06;
-          append(banks, riverCenter(worldZ) + side * (riverWidth(worldZ) + d), (height - 3) / 2, zz, 5.1, height + 3, 4.6, palette.earth, 0, 0.82 + rng() * 0.16);
-        }
-      }
-      // Boulders are sculpted from small mineral cells with moss tucked into their crowns.
-      for (let b = 0; b < (low ? 3 : 5); b++) {
-        const zz = rng() * CHUNK;
-        const worldZ = start + zz;
-        const radius = 1.05 + rng() * 1.7;
-        const offset = 1 + rng() * 6.5;
-        const x = riverCenter(worldZ) + side * (riverWidth(worldZ) + offset);
-        const base = landHeight(offset, worldZ, side) - 0.2;
-        const cell = low ? 0.6 : 0.44;
-        const stretch = 0.75 + rng() * 0.6;
-        for (let rx = -radius; rx <= radius; rx += cell) {
-          for (let rz = -radius; rz <= radius; rz += cell) {
-            const dist = (rx * rx + rz * rz * stretch) / (radius * radius);
-            if (dist > 0.93 + rng() * 0.13) continue;
-            const h = Math.max(cell, Math.sqrt(1 - Math.min(1, dist)) * radius * 0.85 + noise(rx * 4, rz * 4 + b) * 0.3);
-            const quantized = Math.ceil(h / cell) * cell;
-            append(rocks, x + rx, base + quantized * 0.5, zz + rz, cell * 0.99, quantized, cell * 0.99, palette.stone, 0, 0.75 + rng() * 0.35);
-            if (dist < 0.6 && rng() < 0.39) append(accents, x + rx, base + quantized + 0.035, zz + rz, cell * 0.99, 0.07, cell * 0.99, palette.moss, 0, 0.8 + rng() * 0.5);
-          }
-        }
-      }
-      // Fine layered sprays, not stacked cone primitives: the silhouette reads as fir needles.
-      const treeCount = low ? 5 : 8;
-      for (let t = 0; t < treeCount; t++) {
-        const zz = (t + rng() * 0.8) / treeCount * CHUNK;
-        const worldZ = start + zz;
-        const offset = 9 + rng() * 25;
-        const x = riverCenter(worldZ) + side * (riverWidth(worldZ) + offset);
-        const y = landHeight(offset, worldZ, side);
-        const height = 7 + rng() * 11;
-        const radius = height * (0.15 + rng() * 0.035);
-        const trunkWidth = height * 0.022;
-        append(bark, x, y + height * 0.45, zz, trunkWidth, height * 0.9, trunkWidth, '#554f3e', 0, 0.8 + rng() * 0.3);
-        const tiers = low ? 8 : 11;
-        const phase = rng() * Math.PI * 2;
-        for (let tier = 0; tier < tiers; tier++) {
-          const fraction = tier / tiers;
-          const yy = y + height * (0.16 + fraction * 0.78);
-          const spread = radius * (1 - fraction) * (0.87 + rng() * 0.2);
-          const branches = tier > tiers - 3 ? 5 : low ? 7 : 9;
-          for (let branch = 0; branch < branches; branch++) {
-            const angle = branch / branches * Math.PI * 2 + phase + tier * 0.57;
-            const reach = spread * (0.8 + rng() * 0.28);
-            const dx = Math.sin(angle), dz = Math.cos(angle);
-            append(foliage, x + dx * reach * 0.47, yy + reach * 0.06, zz + dz * reach * 0.47, Math.max(0.12, reach * 0.31), 0.18 + (1 - fraction) * 0.23, reach * 1.05, palette.foliage, angle, 0.72 + rng() * 0.44, 0.11);
-            if (!low) {
-              append(foliage, x + dx * reach * 0.84, yy + reach * 0.16 + 0.08, zz + dz * reach * 0.84, 0.14 + reach * 0.14, 0.14 + (1 - fraction) * 0.13, reach * 0.37, tier > tiers * 0.62 || branch % 3 === 0 ? palette.tips : palette.foliage, angle, 0.88 + rng() * 0.26, -0.13);
+      // Hundreds of cutout needle sprays form asymmetric, overlapping boughs.
+      const treeCount=low?5:7;
+      for(let t=0;t<treeCount;t++){
+        const zz=(t+rng()*.85)/treeCount*CHUNK,z=start+zz,offset=7+rng()*31,x=shoreline(z,side)+side*offset,y=landHeight(offset,z,side),height=7+rng()*11,radius=height*(.15+rng()*.04);
+        const trunk=height*.014;append(bark,x,y+height*.44,zz,trunk,height*.88,trunk,'#605343',.1,.75+rng()*.2);
+        const tiers=low?10:14,phase=rng()*Math.PI*2;
+        for(let tier=0;tier<tiers;tier++){
+          const f=tier/tiers,ty=y+height*(.12+f*.82)+(rng()-.5)*.3,spread=radius*Math.pow(1-f,.79),branches=tier>tiers-3?4:7;
+          for(let branch=0;branch<branches;branch++){
+            const a=branch/branches*Math.PI*2+phase+tier*.78+(rng()-.5)*.33,reach=spread*(.72+rng()*.37),dx=Math.sin(a),dz=Math.cos(a);
+            if(tier<tiers-3&&branch%2===0)append(bark,x+dx*reach*.42,ty-reach*.03,zz+dz*reach*.42,.035+height*.001,.035,reach*.86,'#544c3e',a,.8,-.06);
+            const sprays=low?2:3;
+            for(let shoot=0;shoot<sprays;shoot++){
+              const u=.22+shoot/Math.max(1,sprays-1)*.72,r=reach*u,tuft=(.40+(1-u)*.52)*(height/12)+.15,leafY=ty-reach*.10+u*u*reach*.19+(rng()-.5)*height*.035;
+              append(foliage,x+dx*r,leafY,zz+dz*r,tuft,tuft*.8,Math.max(.5,reach/sprays*1.5),shoot===sprays-1&&rng()>.5?palette.tips:palette.foliage,a+(rng()-.5)*.5,.72+rng()*.42,(rng()-.5)*.52);
             }
           }
-          append(foliage, x, yy + 0.2, zz, Math.max(0.16, spread * 0.5), 0.48, Math.max(0.16, spread * 0.5), palette.foliage, phase, 0.84);
+          append(foliage,x+(rng()-.5)*.14,ty,zz,Math.max(.35,spread*.65),Math.max(.4,spread*.6),Math.max(.45,spread*.65),palette.foliage,phase+tier*.6,.85,.6);
         }
-        append(foliage, x, y + height * 0.97, zz, 0.13, height * 0.12, 0.13, palette.tips, 0, 1.1);
+        append(foliage,x,y+height*.96,zz,.35,.36,height*.15,palette.tips,phase,.9,Math.PI/2);
       }
-      // Low riverside plants, fern leaflets, grasses and occasional tiny wildflowers.
-      for (let p = 0; p < (low ? 14 : 28); p++) {
-        const zz = rng() * CHUNK;
-        const worldZ = start + zz;
-        const offset = 3.5 + rng() * 12;
-        const x = riverCenter(worldZ) + side * (riverWidth(worldZ) + offset);
-        const y = Math.floor(landHeight(offset, worldZ, side) / 0.34) * 0.34 + 0.12;
-        const radius = 0.3 + rng() * 0.5;
-        for (let leaf = 0; leaf < 5; leaf++) {
-          const angle = leaf * 1.256 + rng() * 0.4;
-          append(accents, x + Math.sin(angle) * radius * 0.28, y + radius * 0.3, zz + Math.cos(angle) * radius * 0.28, 0.07 + radius * 0.08, 0.07, radius, palette.tips, angle, 0.8 + rng() * 0.4, -0.42);
-        }
-        if (!low && rng() < 0.15) append(accents, x, y + radius * 0.65, zz, 0.08, 0.08, 0.08, '#d3be73', 0, 1.15);
+      for(let p=0;p<(low?16:35);p++){
+        const zz=rng()*CHUNK,z=start+zz,offset=3.2+rng()*13,x=shoreline(z,side)+side*offset,y=landHeight(offset,z,side)+.03,r=.28+rng()*.48;
+        for(let leaf=0;leaf<7;leaf++){const angle=leaf*.897+rng()*.3;append(foliage,x+Math.sin(angle)*r*.3,y+r*.25,zz+Math.cos(angle)*r*.3,r*.5,r*.45,r*1.5,palette.tips,angle,.85+rng()*.3,-.35);}
+        if(!low&&rng()<.18)append(accents,x,y+r*.7,zz,.055,.045,.055,'#d9d2b1',0,1.1);
       }
     }
-
-    const specs = [
-      [banks, this.rockMaterial, 'Terraced riverbank', false],
-      [caps, this.rockMaterial, 'Granite and moss surface', true],
-      [rocks, this.rockMaterial, 'Sculpted mineral boulders', true],
-      [wet, this.wetMaterial, 'Wet shoreline pebbles', true],
-      [bark, this.barkMaterial, 'Fir trunks', true],
-      [foliage, this.leafMaterial, 'Fine fir needle sprays', !low],
-      [accents, this.leafMaterial, 'Moss, ferns and wildflowers', false],
-    ];
-    for (const [list, material, name, shadow] of specs) {
-      const mesh = makeInstances(this.box, material, list, name, shadow);
-      if (mesh) group.add(mesh);
-    }
-    this.root.add(group);
-    this.chunks.set(index, group);
+    const specs=[[rocks,this.box,this.rockMaterial,'Fine mineral voxels',true],[wet,this.box,this.wetMaterial,'Wet glacial gravel',false],[bark,this.box,this.barkMaterial,'Fir trunks and branches',true],[foliage,this.needles,this.needleMaterial,'Individual fir needles and ferns',!low],[accents,this.box,this.leafMaterial,'Moss crowns and wildflowers',false]];
+    for(const [list,geometry,material,name,shadows]of specs){const mesh=makeInstances(geometry,material,list,name,shadows);if(mesh)group.add(mesh);}
+    this.root.add(group);this.chunks.set(index,group);
   }
-
-  update(z, time) {
-    this.lastZ = z;
-    const current = Math.floor(z / CHUNK);
-    const before = 2;
-    const ahead = this.quality === 'low' ? 7 : this.quality === 'balanced' ? 9 : 11;
-    for (const [index, group] of this.chunks) {
-      if (index < current - before || index > current + ahead) {
-        this.root.remove(group);
-        group.traverse((object) => { if (object.isInstancedMesh) object.dispose(); });
-        this.chunks.delete(index);
-      }
-    }
-    for (let index = current - before; index <= current + ahead; index++) {
-      if (!this.chunks.has(index)) this.buildChunk(index);
-    }
-    // Parallax moves the broad peaks slowly and continuously; there is no horizon seam.
-    this.mountains.position.set(riverCenter(z) * 0.3, -2, z);
-    this.birds.position.z = z;
-    for (let i = 0; i < this.birds.children.length; i++) {
-      const bird = this.birds.children[i];
-      bird.position.set(riverCenter(z) + Math.sin(time * 0.055 + i * 0.31) * 40 + i * 3, 30 + i * 1.8 + Math.sin(time * 0.6 + i) * 0.8, 155 + i * 9);
-      bird.rotation.z = Math.sin(time * 1.1 + i * 2) * 0.15;
-      bird.rotation.y = Math.sin(time * 0.07) * 0.7;
-    }
+  releaseChunk(group){this.root.remove(group);group.traverse(object=>{if(object.isInstancedMesh)object.dispose();else if(object.userData.ownedGeometry)object.geometry.dispose();});}
+  update(z){
+    this.lastZ=z;const current=Math.floor(z/CHUNK),before=2,ahead=this.quality==='low'?7:this.quality==='balanced'?9:11;
+    for(const[index,group]of this.chunks)if(index<current-before||index>current+ahead){this.releaseChunk(group);this.chunks.delete(index);}
+    for(let index=current-before;index<=current+ahead;index++)if(!this.chunks.has(index))this.buildChunk(index);
+    this.mountains.position.set(riverCenter(z)*.3,-2,z);
   }
-
-  setQuality(quality) {
-    quality = quality === 'medium' ? 'balanced' : quality;
-    if (quality === this.quality) return;
-    this.quality = quality;
-    for (const group of this.chunks.values()) {
-      this.root.remove(group);
-      group.traverse((object) => { if (object.isInstancedMesh) object.dispose(); });
-    }
-    this.chunks.clear();
-    this.update(this.lastZ, 0);
-  }
-
-  dispose() {
-    this.scene.remove(this.root);
-    for (const group of this.chunks.values()) group.traverse((object) => { if (object.isInstancedMesh) object.dispose(); });
-    this.chunks.clear();
-    this.box.dispose();
-    for (const material of [this.rockMaterial, this.wetMaterial, this.leafMaterial, this.barkMaterial]) material.dispose();
-    this.mountains.traverse((object) => { object.geometry?.dispose(); object.material?.dispose(); });
-    this.birds.children[0]?.geometry.dispose();
-    this.birds.children[0]?.material.dispose();
+  setQuality(quality){quality=quality==='medium'?'balanced':quality;if(quality===this.quality)return;this.quality=quality;for(const group of this.chunks.values())this.releaseChunk(group);this.chunks.clear();this.update(this.lastZ);}
+  dispose(){
+    this.scene.remove(this.root);for(const group of this.chunks.values())this.releaseChunk(group);this.chunks.clear();this.box.dispose();this.needles.dispose();this.needleMap.dispose();this.minerals.dispose();
+    for(const material of[this.rockMaterial,this.groundMaterial,this.wetMaterial,this.leafMaterial,this.needleMaterial,this.barkMaterial])material.dispose();this.mountains.traverse(object=>{object.geometry?.dispose();object.material?.dispose();});
   }
 }

@@ -42,6 +42,18 @@ export class RiverProps {
     this.poleGeometry=new THREE.CylinderGeometry(.065,.065,.55,8);
     this.floatGeometry=new THREE.SphereGeometry(.23,12,8);
     this.energyGeometry=new THREE.OctahedronGeometry(.42,0);
+    const greenParts=[],whiteParts=[];
+    for(const side of [-1,1]) {
+      for(let j=0;j<7;j++) {
+        const piece=this.poleGeometry.clone().translate(side*3.1,.65+j*.55,0);
+        (j%2?whiteParts:greenParts).push(piece);
+      }
+      greenParts.push(this.floatGeometry.clone().scale(1.8,.8,1.8).translate(side*3.1,.25,0));
+    }
+    this.gateGreenGeometry=mergeGeometries(greenParts);this.gateWhiteGeometry=mergeGeometries(whiteParts);
+    [...greenParts,...whiteParts].forEach(g=>g.dispose());
+    const catenary=new THREE.CatmullRomCurve3([new THREE.Vector3(-3.1,4.25,0),new THREE.Vector3(0,4.0,0),new THREE.Vector3(3.1,4.25,0)]);
+    this.gateRopeGeometry=new THREE.TubeGeometry(catenary,16,.018,4,false);
   }
   create(object) {
     const group=new THREE.Group();group.name=`${object.type} ${object.id}`;const extras=[];
@@ -58,15 +70,9 @@ export class RiverProps {
       log.rotation.y=-(object.rotation||0);group.add(log);group.position.y=.08;
     } else if(object.type==='gate') {
       const width=object.width||6.2;
-      for(const side of [-1,1]) {
-        const pole=new THREE.Group();pole.position.x=side*width/2;
-        for(let j=0;j<7;j++) {
-          const band=new THREE.Mesh(this.poleGeometry,j%2?this.white:this.green);band.position.y=.65+j*.55;band.castShadow=true;pole.add(band);
-        }
-        const float=new THREE.Mesh(this.floatGeometry,this.green);float.position.y=.25;float.scale.set(1.8,.8,1.8);pole.add(float);group.add(pole);
+      for(const [geometry,material] of [[this.gateGreenGeometry,this.green],[this.gateWhiteGeometry,this.white],[this.gateRopeGeometry,this.rope]]) {
+        const mesh=new THREE.Mesh(geometry,material);mesh.scale.x=width/6.2;mesh.castShadow=true;group.add(mesh);
       }
-      const catenary=new THREE.CatmullRomCurve3([new THREE.Vector3(-width/2,4.25,0),new THREE.Vector3(0,4.0,0),new THREE.Vector3(width/2,4.25,0)]);
-      const ropeGeo=new THREE.TubeGeometry(catenary,16,.018,4,false);extras.push(ropeGeo);group.add(new THREE.Mesh(ropeGeo,this.rope));
       const texture=labelTexture(String(Math.max(1,Math.round(object.z/110))).padStart(2,'0'));
       const material=new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide});const geo=new THREE.PlaneGeometry(1.0,.5);
       const label=new THREE.Mesh(geo,material);label.position.y=3.65;label.rotation.y=Math.PI;group.add(label);extras.push(texture,material,geo);
@@ -89,6 +95,6 @@ export class RiverProps {
   }
   dispose() {
     for(const item of this.items.values()){this.scene.remove(item.group);item.extras.forEach(a=>a.dispose());}this.items.clear();
-    [...this.rockGeometries,this.rockMaterial,this.wood,this.woodEnd,this.green,this.white,this.rope,this.logGeometry,this.poleGeometry,this.floatGeometry,this.energyGeometry].forEach(x=>x.dispose());
+    [...this.rockGeometries,this.rockMaterial,this.wood,this.woodEnd,this.green,this.white,this.rope,this.logGeometry,this.poleGeometry,this.floatGeometry,this.energyGeometry,this.gateGreenGeometry,this.gateWhiteGeometry,this.gateRopeGeometry].forEach(x=>x.dispose());
   }
 }

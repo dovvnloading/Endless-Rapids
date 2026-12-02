@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RiverWorld } from './world.js';
 import { createKayak } from './kayak.js';
-import { RiverWater } from './water.js';
+import { RiverWater, surfaceHeight } from './water.js';
 import { Atmosphere } from './atmosphere.js';
 import { RiverProps } from './props.js';
 import { RiverParticles } from './particles.js';
@@ -15,15 +15,15 @@ export class GameRenderer {
   constructor(canvas,{quality='high',shake=true}={}) {
     this.canvas=canvas;this.quality=quality;this.shakeEnabled=shake;this.hitShake=0;this.time=0;this.transition=0;this.pointer={x:0,y:0};this.lowFrames=0;
     this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false});
-    this.renderer.outputColorSpace=THREE.SRGBColorSpace;this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.12;
+    this.renderer.outputColorSpace=THREE.SRGBColorSpace;this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.03;
     this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;this.renderer.info.autoReset=false;
     this.scene=new THREE.Scene();this.scene.background=new THREE.Color(0xa4c3bc);this.scene.fog=new THREE.FogExp2(0xa4c3bc,.0042);
     this.camera=new THREE.PerspectiveCamera(55,1,.1,2200);
     this.camera.position.set(riverCenter(0)+9,6.4,-12);this.camera.lookAt(riverCenter(30),1.4,30);
     this.cameraTarget=new THREE.Vector3();this.targetPosition=new THREE.Vector3();this.lookTarget=new THREE.Vector3(riverCenter(30),1.4,30);
-    this.sunDirection=new THREE.Vector3(-.56,.72,.38).normalize();
-    this.scene.add(new THREE.HemisphereLight(0xd5eeeb,0x606647,2.1));
-    this.sun=new THREE.DirectionalLight(0xffe1b2,3.6);this.sun.castShadow=true;
+    this.sunDirection=new THREE.Vector3(-.4,.38,.835).normalize();
+    this.scene.add(new THREE.HemisphereLight(0xd5eeeb,0x606647,1.65));
+    this.sun=new THREE.DirectionalLight(0xffdda9,3.2);this.sun.castShadow=true;
     this.sun.shadow.mapSize.set(2048,2048);Object.assign(this.sun.shadow.camera,{left:-55,right:55,top:65,bottom:-45,near:1,far:250});
     this.sun.shadow.bias=-.00035;this.sun.shadow.normalBias=.12;this.sun.shadow.radius=2;
     this.scene.add(this.sun);this.scene.add(this.sun.target);
@@ -73,11 +73,12 @@ export class GameRenderer {
     const menu=screen==='menu',paused=screen==='paused',animate=paused?0:dt;
     this.time+=animate;this.transition=damp(this.transition,menu?0:1,2,dt);const t=this.time;
     this.world.update(state.z,t,state.biomeIndex||0);this.props.update(objects,t);this.water.update(t,state,objects);
-    this.kayak.group.position.set(state.x,.06+Math.sin(t*3.1+state.z*.2)*.035,state.z);
+    const bowHeight=surfaceHeight(state.x,state.z+1.2,t),sternHeight=surfaceHeight(state.x,state.z-1.2,t);
+    this.kayak.group.position.set(state.x,.06+(bowHeight+sternHeight)*.5,state.z);
     this.kayak.group.rotation.y=damp(this.kayak.group.rotation.y,(state.steer||0)*.19,5,dt);
-    this.kayak.group.rotation.z=Math.sin(t*2.6)*.016-(state.steer||0)*.045;this.kayak.group.rotation.x=Math.sin(state.z*1.17-t*5)*.012;
+    this.kayak.group.rotation.z=Math.sin(t*2.6)*.016-(state.steer||0)*.045;this.kayak.group.rotation.x=-(bowHeight-sternHeight)/2.4;
     this.kayak.update(t,state.steer||0,paused?0:state.speed,state.boosting);this.particles.update(animate,t,state,!menu&&!paused);
-    const center=riverCenter(state.z),aspect=this.camera.aspect,menuX=state.x+(aspect<.8?5.4:9.8)+this.pointer.x*.45,gameX=state.x*.72+center*.28,a=this.transition;
+    const center=riverCenter(state.z),aspect=this.camera.aspect,menuX=state.x+(aspect<.8?2.5:9.8)+(this.shakeEnabled?this.pointer.x*.45:0),gameX=state.x*.72+center*.28,a=this.transition;
     this.targetPosition.set(THREE.MathUtils.lerp(menuX,gameX,a),THREE.MathUtils.lerp(aspect<.8?7.3:6.1,5.2,a),state.z-THREE.MathUtils.lerp(12.0,10.5,a));
     const spring=menu?2:5;
     this.camera.position.x=damp(this.camera.position.x,this.targetPosition.x,spring,dt);this.camera.position.y=damp(this.camera.position.y,this.targetPosition.y,spring,dt);
@@ -87,7 +88,7 @@ export class GameRenderer {
     this.lookTarget.lerp(this.cameraTarget,1-Math.exp(-3.5*dt));if(Math.abs(this.lookTarget.z-this.cameraTarget.z)>45)this.lookTarget.copy(this.cameraTarget);
     this.camera.lookAt(this.lookTarget);this.hitShake=Math.max(0,this.hitShake-dt*1.2);
     if(this.shakeEnabled&&!paused){const strength=this.hitShake+(state.boosting?.02:0);this.camera.position.x+=Math.sin(t*83)*strength*.24;this.camera.position.y+=Math.cos(t*69)*strength*.18;this.camera.rotateZ((state.steer||0)*-.009*a);}
-    this.camera.fov=damp(this.camera.fov,menu?55:state.boosting?67:59,2.5,dt);this.camera.updateProjectionMatrix();
+    this.camera.fov=damp(this.camera.fov,menu?55:state.boosting&&this.shakeEnabled?67:59,2.5,dt);this.camera.updateProjectionMatrix();
     this.sun.position.set(center+this.sunDirection.x*110,110*this.sunDirection.y,state.z+40+this.sunDirection.z*110);this.sun.target.position.set(center,0,state.z+40);
     this.atmosphere.update(state.z,t,this.camera);this.renderer.info.reset();this.composer.render();
     if(dt>.035&&screen==='playing')this.lowFrames+=dt;else this.lowFrames=Math.max(0,this.lowFrames-dt*.5);
@@ -95,6 +96,6 @@ export class GameRenderer {
   }
   getStats(){return {drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.pixelRatio};}
   dispose(){
-    window.removeEventListener('resize',this._resize);this.world.dispose();this.kayak.dispose();this.water.dispose();this.props.dispose();this.atmosphere.dispose();this.particles.dispose();this.environment.dispose();this.composer.dispose();this.renderer.dispose();
+    window.removeEventListener('resize',this._resize);this.world.dispose();this.kayak.dispose();this.water.dispose();this.props.dispose();this.atmosphere.dispose();this.particles.dispose();this.environment.dispose();this.bloom.dispose();this.output.dispose();this.composer.dispose();this.renderer.dispose();
   }
 }
