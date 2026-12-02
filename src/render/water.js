@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createFlowTexture, createBedTexture } from './water-textures.js';
 import { riverCenter } from '../game/river.js';
+import { aerialGLSL, createAerialUniforms, HORIZON_DISTANCE } from './aerial-perspective.js';
 import { WATER_LEVEL, SHORE_OVERLAP, waterFieldGLSL, surfaceHeight } from './water-field.js';
 
 export { surfaceHeight };
@@ -46,10 +47,13 @@ export function waterGeometry(quality='high'){
     const z=rows.at(-1),spacing=z<110&&z>-36?step:z<190?step*2:step*5;
     rows.push(Math.min(460,z+spacing));
   }
+  while(rows.at(-1)<HORIZON_DISTANCE){
+    const z=rows.at(-1);rows.push(Math.min(HORIZON_DISTANCE,z+24));
+  }
   const p=[],n=[],uv=[],indices=[],stride=columns+1;
   for(let j=0;j<rows.length;j++)for(let i=0;i<=columns;i++){
     const x=i/columns*2-1;
-    p.push(x,0,rows[j]);n.push(0,1,0);uv.push(i/columns,(rows[j]+76)/536);
+    p.push(x,0,rows[j]);n.push(0,1,0);uv.push(i/columns,(rows[j]+76)/(HORIZON_DISTANCE+76));
     if(j<rows.length-1&&i<columns){const k=j*stride+i;indices.push(k,k+stride,k+1,k+1,k+stride,k+stride+1);}
   }
   const g=new THREE.BufferGeometry();
@@ -73,8 +77,9 @@ ${waterFieldGLSL}
 void main(){
   float z=(modelMatrix*vec4(position,1.0)).z;
   vec2 p=vec2(riverCenterAt(z)+position.x*(riverWidthAt(z)+${SHORE_OVERLAP.toFixed(1)}),z);
-  vHeight=waveHeight(p,time);
-  vSlope=waveSlope(p,time);
+  float detail=1.0-smoothstep(175.0,345.0,position.z);
+  vHeight=mix(${WATER_LEVEL},waveHeight(p,time),detail);
+  vSlope=waveSlope(p,time)*detail;
   worldPosition=vec4(p.x,vHeight,p.y,1.0);
   mirrorCoord=textureMatrix*vec4(p.x,${WATER_LEVEL},p.y,1.0);
   vec4 mvPosition=viewMatrix*worldPosition;
@@ -117,6 +122,7 @@ varying float vHeight;
 #include <shadowmap_pars_fragment>
 #include <shadowmask_pars_fragment>
 ${waterFieldGLSL}
+${aerialGLSL}
 
 // Schlick Fresnel at an air/water interface (IOR 1.333), not a fixed mirror tint.
 float fresnelWater(float nv){
@@ -133,8 +139,7 @@ float ggxSun(vec3 n,vec3 v,vec3 l,float rough){
   return D*Gv*Gl*fresnelWater(vh)/(4.0*nv+.0001);
 }
 vec3 skyReflection(vec3 r){
-  vec3 horizon=vec3(.39,.50,.48),zenith=vec3(.12,.25,.39);
-  return mix(horizon,zenith,smoothstep(0.0,.8,max(0.0,r.y)));
+  return skyAirlight(r);
 }
 void main(){
   #include <logdepthbuf_fragment>
@@ -143,6 +148,14 @@ void main(){
   float local=p.x-center,edge=abs(local)/width,rapid=rapidEnergy(p);
   vec3 toEye=eye-worldPosition.xyz,view=normalize(toEye);
   float dist=length(toEye);
+  // Resolve far water as a subdued reflection, skipping subpixel foam and wakes.
+  vec3 distant=mix(vec3(.038,.091,.102),skyAirlight(reflect(-view,vec3(0.0,1.0,0.0))),.55);
+  if(dist>=350.0){
+    gl_FragColor=vec4(applyAerial(distant,cameraPosition,worldPosition.xyz),1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    return;
+  }
   // Independent scales advect downstream, with local speed and lateral shear.
   // Their non-harmonic scales break the original repeating wave grid.
   vec2 flow=vec2(local+.24*sin(p.y*.15-time*.8),p.y);
@@ -276,10 +289,10 @@ void main(){
   vec3 foamColor=mix(vec3(.34,.43,.46),vec3(.87,.91,.91),.52+.48*lace);
   foamColor*=.63+.37*shadow;
   color=mix(color,foamColor,foam);
-  gl_FragColor=vec4(max(vec3(0.0),color),1.0);
+  color=mix(color,distant,smoothstep(200.0,350.0,dist));
+  gl_FragColor=vec4(applyAerial(max(vec3(0.0),color),cameraPosition,worldPosition.xyz),1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  #include <fog_fragment>
 }`;
 
 // Dedicated, owned planar reflection target. A floating-point linear target
@@ -342,7 +355,7 @@ class PlanarReflection {
 }
 
 export class RiverWater {
-  constructor(scene,sunDirection,quality='high'){
+  constructor(scene,sunDirection,quality='high',aerialUniforms=createAerialUniforms(sunDirection)){
     this.scene=scene;this.flow=createFlowTexture();this.bed=createBedTexture();this.reflection=new PlanarReflection();this.wake=new WakeTrail();
     const uniforms=THREE.UniformsUtils.merge([THREE.UniformsLib.fog,THREE.UniformsLib.lights,{
       time:{value:0},textureMatrix:{value:new THREE.Matrix4()},mirrorSampler:{value:null},flowSampler:{value:null},bedSampler:{value:null},
@@ -351,9 +364,10 @@ export class RiverWater {
       wakeCount:{value:0},wakeTrail:{value:Array.from({length:MAX_WAKE},()=>new THREE.Vector4())},
       mirrorTexel:{value:new THREE.Vector2(1,1)},obstacleCount:{value:0},obstacles:{value:Array.from({length:MAX_OBSTACLES},()=>new THREE.Vector4())}
     }]);
+    Object.assign(uniforms,aerialUniforms);
     uniforms.flowSampler.value=this.flow;uniforms.bedSampler.value=this.bed;
     uniforms.mirrorSampler.value=this.reflection.target.texture;uniforms.textureMatrix.value=this.reflection.matrix;
-    const material=new THREE.ShaderMaterial({name:'Refractive whitewater',uniforms,vertexShader,fragmentShader,lights:true,fog:true});
+    const material=new THREE.ShaderMaterial({name:'Refractive whitewater',uniforms,vertexShader,fragmentShader,lights:true,fog:false});
     this.mesh=new THREE.Mesh(waterGeometry(quality),material);
     this.mesh.name='Depth-aware alpine whitewater';this.mesh.receiveShadow=true;this.mesh.frustumCulled=false;
     this.mesh.onBeforeRender=(renderer,world,camera)=>{

@@ -2,8 +2,12 @@ import * as THREE from 'three';
 import { riverCenter, riverWidth, random } from '../game/river.js';
 import { buildTreeGeometry, createTreeAtlas, forestLayout, TREE_VARIANTS, attachTreeWind } from './trees.js';
 import { buildFernGeometry, buildSedgeGeometry } from './undergrowth.js';
+import { attachAerialPerspective, createAerialUniforms, HORIZON_DISTANCE } from './aerial-perspective.js';
 
-const CHUNK = 36;
+export const CHUNK = 36;
+const MOUNTAIN_REGION=320;
+// Identical cross sections at all LOD boundaries, including low quality.
+const BANK_OFFSETS=[0,.35,.7,1.1,1.6,2.2,3,4,5.2,6.6,8.2,10,12.2,15,18.5,23,28.5,35,43,52,63,76,92,111,132,165,205,255,320,400,500,620];
 const matrix = new THREE.Matrix4(), quat = new THREE.Quaternion(), position = new THREE.Vector3(), scale = new THREE.Vector3(), color = new THREE.Color();
 const palettes = [
   { stone: '#737e7b', moss: '#506d43', foliage: '#244939', tips: '#6b8b4f', earth: '#3d5141' },
@@ -32,8 +36,8 @@ function makeInstances(geometry,material,list,name,shadows=true){
   mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;mesh.castShadow=shadows;mesh.userData.shadowCandidate=shadows;mesh.receiveShadow=true;mesh.computeBoundingSphere();return mesh;
 }
 
-function makeMountain(cx,cz,radius,height,seed,distance){
-  const rng=random(seed),n=distance?64:80,positions=[],uvs=[],indices=[],phase=rng()*10,peakOffset=(rng()-.5)*radius*.32;
+function makeMountain(cx,cz,radius,height,seed,distance,material){
+  const rng=random(seed),n=distance?36:48,positions=[],uvs=[],indices=[],phase=rng()*10,peakOffset=(rng()-.5)*radius*.32;
   for(let iz=0;iz<=n;iz++)for(let ix=0;ix<=n;ix++){
     const x=(ix/n*2-1)*radius,z=(iz/n*2-1)*radius,dx=(x-peakOffset)/radius,dz=z/radius,r=Math.hypot(dx,dz),angle=Math.atan2(dz,dx);
     const spine=1+Math.sin(angle*5+phase)*.14+Math.sin(angle*11-r*4+phase)*.065;
@@ -49,13 +53,13 @@ function makeMountain(cx,cz,radius,height,seed,distance){
     c.copy(forest).lerp(stone,clamp((altitude-.22)*3.4,0,1));const snowline=.53+(fbm(x*.035+seed,z*.035)-.5)*.24,snowCover=clamp((altitude-snowline)*6,0,1)*clamp((ny-.26)*2.5,0,1);
     c.lerp(snow,snowCover);c.multiplyScalar(.85+fbm(x*.13,z*.13)*.27);colors.push(c.r,c.g,c.b);
   }
-  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0,fog:false});const mesh=new THREE.Mesh(geo,material);mesh.name='Eroded alpine massif';return mesh;
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));const mesh=new THREE.Mesh(geo,material);mesh.name='Eroded alpine massif';return mesh;
 }
 
 /** Smooth glacial landform, fine mineral voxels and instanced alpine forest assets. */
 export class RiverWorld {
-  constructor(scene,{quality='high'}={}){
-    this.scene=scene;this.quality=quality==='medium'?'balanced':quality;this.chunks=new Map();this.root=new THREE.Group();this.root.name='Endless alpine river';scene.add(this.root);
+  constructor(scene,{quality='high',aerialUniforms=createAerialUniforms()}={}){
+    this.scene=scene;this.aerialUniforms=aerialUniforms;this.horizonChunks=new Map();this.mountainRegions=new Map();this.quality=quality==='medium'?'balanced':quality;this.chunks=new Map();this.root=new THREE.Group();this.root.name='Endless alpine river';scene.add(this.root);
     this.box=new THREE.BoxGeometry(1,1,1);this.fern=buildFernGeometry(8175);this.sedge=buildSedgeGeometry(45832);this.forestClock={value:0};
     this.treeAtlas=createTreeAtlas();
     this.treeGeometries=Object.fromEntries(['near','mid','far'].map(detail=>[detail,Array.from({length:TREE_VARIANTS},(_,variant)=>buildTreeGeometry(variant,detail))]));
@@ -67,23 +71,97 @@ export class RiverWorld {
     this.leafMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:1});
     this.understoryMaterial=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:1,side:THREE.DoubleSide});
     this.mountains=new THREE.Group();this.mountains.name='Atmospheric mountain range';this.root.add(this.mountains);
-    const peaks=[[-275,430,205,160,511,true],[-95,510,218,198,523,true],[135,490,190,166,543,true],[325,450,220,180,572,true],[-225,325,150,125,91,false],[245,340,160,143,104,false],[35,480,135,157,183,false]];
-    peaks.forEach(p=>this.mountains.add(makeMountain(...p)));this.lastZ=0;this.update(0,0);
+    this.horizonRoot=new THREE.Group();this.horizonRoot.name='Continuous distant valley';this.root.add(this.horizonRoot);
+    this.mountainMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0});
+    // Opaque, multi-tier crowns avoid distant alpha-card shimmer and remain
+    // inexpensive to instance. Their roots, height and seed match forestLayout.
+    this.horizonTrees=[
+      new THREE.LatheGeometry([[0,0],[.035,0],[.035,.21],[.23,.21],[.13,.39],[.19,.39],[.085,.62],[.13,.62],[0,1]].map(([x,y])=>new THREE.Vector2(x,y)),7),
+      new THREE.LatheGeometry([[0,0],[.028,0],[.03,.34],[.19,.34],[.245,.52],[.21,.72],[.12,.9],[0,1]].map(([x,y])=>new THREE.Vector2(x,y)),7),
+    ];
+    this.horizonTreeMaterial=new THREE.MeshStandardMaterial({roughness:1});
+    for(const material of [this.treeMaterial,this.rockMaterial,this.groundMaterial,this.wetMaterial,this.leafMaterial,this.understoryMaterial,this.mountainMaterial,this.horizonTreeMaterial])
+      attachAerialPerspective(material,this.aerialUniforms);
+    this.lastZ=0;this.update(0,0);
   }
-  makeGround(side,start,palette){
-    const low=this.quality==='low',steps=low?24:48;
-    const offsets=low?[0,.7,1.5,2.5,4,6,8,11,15,20,26,34,44,57,73,94,120]:[0,.35,.7,1.1,1.6,2.2,3,4,5.2,6.6,8.2,10,12.2,15,18.5,23,28.5,35,43,52,63,76,92,111,132];
-    const p=[],c=[],uv=[],ids=[],tone=new THREE.Color(),rock=new THREE.Color(palette.stone),earth=new THREE.Color(palette.earth),moss=new THREE.Color(palette.moss);
+  makeGround(side,start,palette,coarse=false){
+    const steps=coarse?12:this.quality==='low'?24:48;
+    const offsets=BANK_OFFSETS;
+    const p=[],c=[],uv=[],ids=[],normals=[],tone=new THREE.Color(),rock=new THREE.Color(palette.stone),earth=new THREE.Color(palette.earth),moss=new THREE.Color(palette.moss);
     for(let j=0;j<=steps;j++){
       const zz=j/steps*CHUNK,z=start+zz;
       for(let i=0;i<offsets.length;i++){
         const d=offsets[i],x=shoreline(z,side)+side*d,height=landHeight(d,z,side);p.push(x,height,zz);uv.push(x*.38,z*.38);
+        // Common analytical normals remove lighting seams at the LOD joins.
+        const e=.25,dx=(landHeight(d+e,z,side)-landHeight(Math.max(0,d-e),z,side))/(d<e?d+e:2*e)*side;
+        const dz=(landHeight(d,z+e,side)-landHeight(d,z-e,side))/(2*e)-dx*(shoreline(z+e,side)-shoreline(z-e,side))/(2*e);
+        const inv=1/Math.hypot(dx,1,dz);normals.push(-dx*inv,inv,-dz*inv);
         const patch=fbm(x*.26+side*20,z*.26);tone.copy(rock).lerp(earth,clamp((d-1.4)/6,0,1));tone.lerp(moss,Math.max(0,patch-.38)*1.3*clamp(d/3,0,1));tone.multiplyScalar(.76+fbm(x*1.5,z*1.5)*.32);c.push(tone.r,tone.g,tone.b);
         if(j<steps&&i<offsets.length-1){const a=j*offsets.length+i,b=a+offsets.length;if(side===1)ids.push(a,b,a+1,a+1,b,b+1);else ids.push(a,a+1,b,a+1,b+1,b);}
       }
     }
-    const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('color',new THREE.Float32BufferAttribute(c,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(ids);geo.computeVertexNormals();
+    const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('color',new THREE.Float32BufferAttribute(c,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(ids);geo.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
     const mesh=new THREE.Mesh(geo,this.groundMaterial);mesh.name='Continuous glacial forest floor';mesh.receiveShadow=true;mesh.userData.ownedGeometry=true;return mesh;
+  }
+  addHorizonForest(group,index,palette,biome,outerOnly=false){
+    const start=index*CHUNK,trees=[[],[]];
+    for(const side of [-1,1]){
+      if(!outerOnly)for(const tree of forestLayout(index,side,biome)){
+        const {zz,offset,height,width,rotation,variation,lean,variant}=tree,z=start+zz;
+        const broad=variant>=6?1:0;
+        append(trees[broad],shoreline(z,side)+side*offset,landHeight(offset,z,side)-.08,zz,
+          height*width,height,height*width,palette.foliage,rotation,variation,lean);
+      }
+      // Same outer stands in both the full and coarse chunks: they do not
+      // disappear when the detail boundary advances.
+      const rng=random(Math.imul(index+93021,24917)^Math.imul(side,9137));
+      for(let i=0;i<12;i++){
+        const zz=rng()*CHUNK,z=start+zz,offset=78+rng()*74,height=6+rng()*10;
+        append(trees[0],shoreline(z,side)+side*offset,landHeight(offset,z,side),zz,height*.85,height,height*.85,palette.foliage,rng()*6.28,.72+rng()*.40);
+      }
+    }
+    for(let i=0;i<2;i++){
+      const mesh=makeInstances(this.horizonTrees[i],this.horizonTreeMaterial,trees[i],'Distant forest crowns',false);
+      if(mesh){mesh.receiveShadow=false;group.add(mesh);}
+    }
+  }
+  buildHorizonChunk(index){
+    const start=index*CHUNK,biome=((Math.floor(Math.max(0,start)/1500)%3)+3)%3,palette=palettes[biome];
+    const group=new THREE.Group();group.name='Distant valley '+index;group.position.z=start;
+    for(const side of [-1,1])group.add(this.makeGround(side,start,palette,true));
+    this.addHorizonForest(group,index,palette,biome);
+    this.horizonRoot.add(group);this.horizonChunks.set(index,group);
+  }
+  releaseHorizonChunk(group){
+    this.horizonRoot.remove(group);
+    group.traverse(object=>{if(object.isInstancedMesh)object.dispose();else if(object.userData.ownedGeometry)object.geometry.dispose();});
+  }
+  updateHorizon(current,ahead){
+    const first=current+ahead+1,last=current+Math.ceil(HORIZON_DISTANCE/CHUNK)+1;
+    for(const [index,group] of this.horizonChunks)if(index<first||index>last){
+      this.releaseHorizonChunk(group);this.horizonChunks.delete(index);
+    }
+    for(let index=first;index<=last;index++)if(!this.horizonChunks.has(index))this.buildHorizonChunk(index);
+  }
+  updateMountains(z){
+    const current=Math.floor(z/MOUNTAIN_REGION),first=current-2,last=current+7;
+    for(const [index,group] of this.mountainRegions)if(index<first||index>last){
+      this.mountains.remove(group);group.traverse(mesh=>mesh.geometry?.dispose());this.mountainRegions.delete(index);
+    }
+    for(let index=first;index<=last;index++){
+      if(this.mountainRegions.has(index))continue;
+      const group=new THREE.Group();group.name='Anchored massif '+index;
+      const rng=random(Math.imul(index+71021,97231));
+      for(const side of [-1,1]){
+        const cz=index*MOUNTAIN_REGION+MOUNTAIN_REGION*.5+(rng()-.5)*110;
+        const radius=140+rng()*70,cx=riverCenter(cz)+side*(radius+56+rng()*32);
+        group.add(makeMountain(cx,cz,radius,105+rng()*85,Math.floor(rng()*1e6),false,this.mountainMaterial));
+        const farZ=cz+90+(rng()-.5)*95,farRadius=235+rng()*95;
+        const farX=riverCenter(farZ)+side*(farRadius+170+rng()*110);
+        group.add(makeMountain(farX,farZ,farRadius,220+rng()*125,Math.floor(rng()*1e6),true,this.mountainMaterial));
+      }
+      this.mountains.add(group);this.mountainRegions.set(index,group);
+    }
   }
   buildChunk(index){
     const group=new THREE.Group();group.name=`Riverbank ${index}`;group.position.z=index*CHUNK;
@@ -139,6 +217,7 @@ export class RiverWorld {
       const mesh=makeInstances(geometry,this.treeMaterial,list,geometry.name,shadows);
       if(mesh){mesh.userData.treeBatch=true;mesh.userData.variant=variant;mesh.userData.baseDetail=detail;mesh.customDepthMaterial=this.treeDepth;group.add(mesh);}
     }
+    this.addHorizonForest(group,index,palette,biome,true);
     this.root.add(group);this.chunks.set(index,group);
   }
   releaseChunk(group){this.root.remove(group);group.traverse(object=>{if(object.isInstancedMesh)object.dispose();else if(object.userData.ownedGeometry)object.geometry.dispose();});}
@@ -159,12 +238,12 @@ export class RiverWorld {
       });
       this.shadowChunk=current;
     }
-    this.mountains.position.set(riverCenter(z)*.3,-2,z);
+    this.updateHorizon(current,ahead);this.updateMountains(z);
   }
   setQuality(quality){quality=quality==='medium'?'balanced':quality;if(quality===this.quality)return;this.quality=quality;for(const group of this.chunks.values())this.releaseChunk(group);this.chunks.clear();this.shadowChunk=undefined;this.update(this.lastZ);}
   dispose(){
-    this.scene.remove(this.root);for(const group of this.chunks.values())this.releaseChunk(group);this.chunks.clear();this.box.dispose();this.fern.dispose();this.sedge.dispose();this.treeAtlas.dispose();this.treeDepth.dispose();
+    this.scene.remove(this.root);for(const group of this.horizonChunks.values())this.releaseHorizonChunk(group);this.horizonChunks.clear();for(const g of this.horizonTrees)g.dispose();this.horizonTreeMaterial.dispose();for(const group of this.chunks.values())this.releaseChunk(group);this.chunks.clear();this.box.dispose();this.fern.dispose();this.sedge.dispose();this.treeAtlas.dispose();this.treeDepth.dispose();
     for(const geometries of Object.values(this.treeGeometries))for(const geometry of geometries)geometry.dispose();
-    for(const material of[this.rockMaterial,this.groundMaterial,this.wetMaterial,this.leafMaterial,this.understoryMaterial,this.treeMaterial])material.dispose();this.mountains.traverse(object=>{object.geometry?.dispose();object.material?.dispose();});
+    for(const material of[this.rockMaterial,this.groundMaterial,this.wetMaterial,this.leafMaterial,this.understoryMaterial,this.treeMaterial])material.dispose();this.mountains.traverse(object=>object.geometry?.dispose());this.mountainRegions.clear();this.mountainMaterial.dispose();
   }
 }

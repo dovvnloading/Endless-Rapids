@@ -1,0 +1,94 @@
+import * as THREE from 'three';
+import { WATER_LEVEL } from './water-field.js';
+
+// Metres and linear HDR; shared by visible sky, material shading, reflections.
+export const HORIZON_DISTANCE=1440;
+export const AERIAL_DEFAULTS=Object.freeze({air:.00065,valley:.0030,falloff:.067,clearRange:22});
+export const AERIAL_MODES=Object.freeze({beauty:0,depth:1,transmittance:2,clear:3});
+export function createAerialUniforms(sunDirection=new THREE.Vector3(-.4,.38,.835).normalize()){
+  return {uAerialSun:{value:sunDirection},
+    uAerialDensity:{value:new THREE.Vector3(AERIAL_DEFAULTS.air,AERIAL_DEFAULTS.valley,AERIAL_DEFAULTS.falloff)},
+    uAerialMode:{value:0}};
+}
+
+// CPU reference of the height-fog integral for regression tests.
+export function aerialTransmittance(origin,target,settings=AERIAL_DEFAULTS){
+  let [x,y,z]=origin;
+  const [tx,ty,tz]=target;
+  if(y<WATER_LEVEL&&ty>WATER_LEVEL){
+    const u=(WATER_LEVEL-y)/(ty-y);
+    x+=(tx-x)*u;z+=(tz-z)*u;y=WATER_LEVEL;
+  }
+  const d=Math.hypot(tx-x,ty-y,tz-z);
+  if(d<=settings.clearRange)return 1;
+  const y0=Math.max(-1,y+(ty-y)*settings.clearRange/d),y1=Math.max(-1,ty);
+  const q=(y1-y0)*settings.falloff;
+  const average=Math.abs(q)<.001?1-q*.5+q*q/6:(1-Math.exp(-q))/q;
+  const tau=(d-settings.clearRange)*(settings.air+settings.valley*Math.exp(-y0*settings.falloff)*average);
+  const t=Math.max(0,Math.min(1,(d-1000)/(HORIZON_DISTANCE-1000)));
+  return Math.exp(-Math.max(0,tau))*(1-t*t*(3-2*t)*Math.exp(-Math.max(0,ty)*.09));
+}
+
+export const aerialGLSL=/* glsl */`
+uniform vec3 uAerialSun;
+uniform vec3 uAerialDensity;
+uniform int uAerialMode;
+vec3 skyAirlight(vec3 dir){
+  float altitude=max(0.0,dir.y);
+  vec3 sky=mix(vec3(.28,.43,.50),vec3(.085,.24,.40),pow(altitude,.48));
+  float sun=max(dot(dir,uAerialSun),0.0);
+  return sky+vec3(.95,.69,.34)*pow(sun,16.0)*.24;
+}
+vec3 aerialRayOrigin(vec3 eye,vec3 target){
+  const float level=${WATER_LEVEL};
+  // Reflected rays start at the water intersection, not below the river.
+  if(eye.y<level&&target.y>level)return mix(eye,target,(level-eye.y)/(target.y-eye.y));
+  return eye;
+}
+float aerialTransmission(vec3 eye,vec3 target){
+  vec3 origin=aerialRayOrigin(eye,target);
+  float d=length(target-origin);
+  if(d<=${AERIAL_DEFAULTS.clearRange.toFixed(1)})return 1.0;
+  float start=${AERIAL_DEFAULTS.clearRange.toFixed(1)}/d;
+  float y0=max(-1.0,mix(origin.y,target.y,start));
+  float y1=max(-1.0,target.y);
+  float falloff=uAerialDensity.z;
+  float q=(y1-y0)*falloff;
+  float average=abs(q)<.001?1.0-q*.5+q*q/6.0:(1.0-exp(-q))/q;
+  float tau=(d-${AERIAL_DEFAULTS.clearRange.toFixed(1)})*(uAerialDensity.x+uAerialDensity.y*exp(-y0*falloff)*average);
+  // The last subpixel-height valley floor converges into the sky, while
+  // high ridgelines remain visible; no alpha fade or flat screen-space strip.
+  float terminal=smoothstep(1000.0,${HORIZON_DISTANCE.toFixed(1)},d)*exp(-max(0.0,target.y)*.09);
+  return exp(-max(0.0,tau))*(1.0-terminal);
+}
+vec3 applyAerial(vec3 radiance,vec3 eye,vec3 target){
+  if(uAerialMode==3)return radiance;
+  float transmission=aerialTransmission(eye,target);
+  if(uAerialMode==1)return vec3(clamp(-(viewMatrix*vec4(target,1.0)).z/${HORIZON_DISTANCE.toFixed(1)},0.0,1.0));
+  if(uAerialMode==2)return vec3(transmission);
+  vec3 ray=target-eye;
+  ray/=max(length(ray),.0001);
+  return mix(skyAirlight(ray),radiance,transmission);
+}
+`;
+
+// Compose with tree wind and other shader hooks; never modify depth materials.
+export function attachAerialPerspective(material,uniforms){
+  if(material.userData.aerialPerspective)return material;
+  const original=material.onBeforeCompile,key=material.customProgramCacheKey();
+  material.fog=false;
+  material.onBeforeCompile=function(shader,renderer){
+    original.call(this,shader,renderer);
+    Object.assign(shader.uniforms,uniforms);
+    shader.vertexShader='varying vec3 vAerialWorld;\n'+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
+      // Includes instancing, skinning and vertex deformation.
+      vAerialWorld=cameraPosition+vec3(dot(mvPosition.xyz,viewMatrix[0].xyz),
+        dot(mvPosition.xyz,viewMatrix[1].xyz),dot(mvPosition.xyz,viewMatrix[2].xyz));`);
+    shader.fragmentShader='varying vec3 vAerialWorld;\n'+aerialGLSL+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <tonemapping_fragment>',`gl_FragColor.rgb=applyAerial(gl_FragColor.rgb,cameraPosition,vAerialWorld);
+      #include <tonemapping_fragment>`);
+  };
+  material.customProgramCacheKey=()=>key+'|aerial-v1';
+  material.userData.aerialPerspective=true;material.needsUpdate=true;return material;
+}
