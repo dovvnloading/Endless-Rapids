@@ -120,6 +120,7 @@ export class WhitewaterCrests {
     this.mesh.castShadow=false;
     this.mesh.receiveShadow=false;
     this.quality=quality;
+    this.emissionSites=[];
     scene.add(this.mesh);
   }
   update(z,time,obstacles=[],quality=this.quality){
@@ -128,6 +129,7 @@ export class WhitewaterCrests {
     const max=this.quality==='high'?MAX_PATCHES:this.quality==='balanced'?70:25;
     const start=Math.floor((z-9)/CELL_LENGTH),end=Math.ceil((z+135)/CELL_LENGTH);
     const data=this.geometry.attributes.instanceData;
+    this.emissionSites.length=0;
     let count=0;
     for(let cell=start;cell<=end&&count<max;cell++){
       const zz=(cell+hash(cell,21)*.68)*CELL_LENGTH;
@@ -139,8 +141,8 @@ export class WhitewaterCrests {
         const energy=rapidEnergy(x,zz);
         // Lips occur only in localized rapid tongues, with genuinely broken gaps.
         const probability=clamp((energy-.34)*1.52,0,.82);
-        const slope=surfaceSlope(x,zz,time)[1];
         if(hash(seed,13)>probability)continue;
+        const slope=surfaceSlope(x,zz,time)[1];
         // Selection never changes with time: soften instead of popping when
         // the underlying moving wave becomes less steep.
         const slopeFade=clamp((Math.abs(slope)-.055)/.27,0,1);
@@ -154,6 +156,8 @@ export class WhitewaterCrests {
         data.setXYZW(count,
           .48+hash(seed,31)*.52,hash(seed,15)*TWO_PI,
           (.22+hash(seed,25)*.55)*(.16+.84*slopeFade),hash(seed,18));
+        if(zz>z+2&&zz<z+55&&energy>.6&&slopeFade>.26&&this.emissionSites.length<32)
+          this.emissionSites.push({x,z:zz,intensity:energy*slopeFade});
         count++;
       }
     }
@@ -171,6 +175,8 @@ export class WhitewaterCrests {
       matrix.compose(pos,quaternion,scale);
       this.mesh.setMatrixAt(count,matrix);
       data.setXYZW(count,.73,hash(seed,35)*TWO_PI,.60,hash(seed,12));
+      if(zz>z+2&&zz<z+55&&this.emissionSites.length<32)
+        this.emissionSites.push({x,z:zz,intensity:.83});
       count++;
     }
     this.mesh.count=count;
