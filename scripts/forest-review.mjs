@@ -55,7 +55,14 @@ try{
     },90000,view+' render');
     if(!result.ready||errors.length)throw Error(view+': '+JSON.stringify({result,errors}));
     if(!Number.isFinite(result.triangles)||result.triangles<=0)throw Error(view+' rendered no triangles');
-    if(waterReview&&result.reflection!==(view==='low'?0:1))throw Error('Unexpected reflection mode: '+JSON.stringify(result));
+    if(waterReview){
+      if(result.reflection!==(view==='low'?0:1))throw Error('Unexpected reflection mode: '+JSON.stringify(result));
+      if(!Number.isInteger(result.crestCount)||result.crestCount<=0)throw Error('Missing 3D whitewater in '+view);
+      if(!Number.isInteger(result.reflectionCaptures))throw Error('Missing reflection diagnostics');
+      if(view==='low'&&result.reflectionCaptures!==0)throw Error('Low quality must skip planar reflections');
+      if(view==='balanced'&&result.reflectionCaptures>2)throw Error('Balanced reflection caching regressed');
+      if(view!=='balanced'&&view!=='low'&&result.reflectionCaptures>3)throw Error('High reflection caching regressed');
+    }
     const screenshot=await send('Page.captureScreenshot',{format:'png',fromSurface:true});
     await writeFile(output+'/'+view+'.png',Buffer.from(screenshot.data,'base64'));
     console.log(review.toUpperCase()+'_RENDER '+JSON.stringify(result));
