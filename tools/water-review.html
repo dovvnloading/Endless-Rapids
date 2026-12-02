@@ -12,13 +12,13 @@ header strong{letter-spacing:.14em;text-transform:uppercase;font-size:16px}nav{p
 <body>
 <canvas id="review"></canvas>
 <header><strong>Endless Rapids / Whitewater review</strong><span id="mode"></span></header>
-<nav><a href="?view=calm">Deep channel</a><a href="?view=rapids">Whitewater</a><a href="?view=breaker">Crest close-up</a><a href="?view=shallows">Gravel shelf</a><a href="?view=turn">Curved wake</a><a href="?view=balanced">Balanced</a><a href="?view=low">Low</a></nav>
+<nav><a href="?view=calm">Deep channel</a><a href="?view=rapids">Whitewater</a><a href="?view=breaker">Crest close-up</a><a href="?view=shallows">Gravel shelf</a><a href="?view=shore">Shore swash</a><a href="?view=eddy">Rock eddies</a><a href="?view=turn">Curved wake</a><a href="?view=balanced">Balanced</a><a href="?view=low">Low</a></nav>
 <script type="module">
 import { GameRenderer } from '../src/render/renderer.js';
 import { riverCenter,riverWidth } from '../src/game/river.js';
 import { rapidStrength } from '../src/render/water-field.js';
 const view=new URLSearchParams(location.search).get('view')||'calm';
-const quiet=view==='calm'||view==='shallows',quality=view==='low'?'low':view==='balanced'?'balanced':'high';
+const quiet=view==='calm'||view==='shallows'||view==='shore',quality=view==='low'?'low':view==='balanced'?'balanced':'high';
 function site(quiet){
   let best=quiet?Infinity:-Infinity,z=0;
   for(let q=22;q<1400;q+=3){
@@ -29,11 +29,11 @@ function site(quiet){
   return z;
 }
 try{
-  const z=site(quiet),center=riverCenter(z),x=center+(view==='shallows'?riverWidth(z)*.74:0);
+  const z=site(quiet),center=riverCenter(z),x=center+(view==='shallows'?riverWidth(z)*.74:view==='shore'?riverWidth(z)*.86:view==='eddy'?3.0:0);
   const renderer=new GameRenderer(document.querySelector('canvas'),{quality,shake:false});
   renderer.transition=1;renderer.time=8.1;
-  renderer.camera.position.set(x+(view==='breaker'?-2.3:0),view==='shallows'?4.2:view==='breaker'?2.45:view==='turn'?11.8:5.2,z-(view==='breaker'?7.5:10.5));
-  renderer.lookTarget.set(riverCenter(z+20)*.65+x*.35,view==='breaker'?.5:.4,z+(view==='breaker'?14:20));
+  renderer.camera.position.set(x+(view==='breaker'?-2.3:view==='eddy'?-3:0),view==='shallows'||view==='shore'?4.2:view==='breaker'?2.45:view==='eddy'?3.0:view==='turn'?11.8:5.2,z-(view==='breaker'||view==='eddy'?7.5:10.5));
+  renderer.lookTarget.set(riverCenter(z+20)*.65+x*.35,view==='breaker'||view==='eddy'?.5:.4,z+(view==='breaker'||view==='eddy'?14:20));
   const state={x,z,steer:0,speed:12.5,boosting:false,biomeIndex:0};
   const make=(id,zz,offset,radius)=>({id,type:'rock',x:riverCenter(zz)+offset,z:zz,radius,variant:id%3,rotation:id*.72});
   const objects=quiet?[make(1,z+25,-5,1.3)]:[make(1,z+8,-3.8,1.4),make(2,z+17,4.7,1.8),make(3,z+34,-4.7,1.55),make(4,z+48,2.8,1.7),{id:5,type:'log',x:riverCenter(z+28)+6.5,z:z+28,radius:.36,length:4.8,rotation:.23}];
@@ -45,7 +45,7 @@ try{
     renderer.water.update(renderer.time-age,{...state,z:zz,x:riverCenter(zz)+(x-center)+.8*(Math.cos(age*1.7)-1)},objects,renderer.camera);
   }
   for(let i=0;i<4;i++)renderer.update(.08,state,objects,'playing',.08);
-  window.__waterReview={ready:true,view,quality,z,rapid:rapidStrength(z),reflection:renderer.water.mesh.material.uniforms.liveReflection.value,crestCount:renderer.water.crests.mesh.count,reflectionCaptures:renderer.water.reflectionBudget.captures,splashSites:renderer.water.crests.emissionSites.length,wakeSamples:renderer.water.mesh.material.uniforms.wakeCount.value,...renderer.getStats()};
+  window.__waterReview={ready:true,view,quality,z,rapid:rapidStrength(z),reflection:renderer.water.mesh.material.uniforms.liveReflection.value,crestCount:renderer.water.crests.mesh.count,foamRibbonCount:renderer.water.foamRibbons.mesh.count,bankRibbonCount:renderer.water.foamRibbons.bankCount,eddyRibbonCount:renderer.water.foamRibbons.eddyCount,reflectionCaptures:renderer.water.reflectionBudget.captures,splashSites:renderer.water.crests.emissionSites.length,wakeSamples:renderer.water.mesh.material.uniforms.wakeCount.value,...renderer.getStats()};
 }catch(e){window.__waterReview={ready:false,view,error:String(e.stack||e)};throw e;}
 </script>
 </body>
