@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createFlowTexture, createBedTexture } from './water-textures.js';
 import { createHydraulicTexture } from './hydraulics-texture.js';
 import { WhitewaterCrests } from './whitewater-crests.js';
+import { FoamRibbons } from './foam-ribbons.js';
 import { riverCenter } from '../game/river.js';
 import { WATER_LEVEL, SHORE_OVERLAP, waterFieldGLSL, surfaceHeight } from './water-field.js';
 
@@ -393,13 +394,14 @@ export class RiverWater {
     this.mesh.onBeforeRender=(renderer,world,camera)=>{
       if(this.quality==='low'){uniforms.liveReflection.value=0;return;}
       if(!this.reflectionBudget.shouldUpdate(this.quality,camera))return;
-      const ok=this.reflection.render(renderer,world,camera,this.mesh,this.quality,[this.crests.mesh]);
+      const ok=this.reflection.render(renderer,world,camera,this.mesh,this.quality,[this.crests.mesh,this.foamRibbons.mesh]);
       if(ok)this.reflectionBudget.captured(camera);
       uniforms.liveReflection.value=this.reflectionBudget.initialized?1:0;
       uniforms.mirrorTexel.value.set(1/this.reflection.target.width,1/this.reflection.target.height);
     };
     this.geometryQuality=quality;scene.add(this.mesh);
     this.crests=new WhitewaterCrests(scene,this.flow,this.hydraulic,quality);
+    this.foamRibbons=new FoamRibbons(scene,this.flow,this.hydraulic,quality);
     this.setQuality(quality);
   }
   setQuality(quality){
@@ -407,6 +409,7 @@ export class RiverWater {
     if(this.quality!==normalized)this.reflectionBudget.invalidate();
     this.quality=normalized;
     this.crests.setQuality(this.quality);
+    this.foamRibbons.setQuality(this.quality);
     const material=this.mesh.material,low=this.quality==='low';
     if(Boolean(material.defines.LOW_WATER)!==low){
       if(low)material.defines.LOW_WATER=1;else delete material.defines.LOW_WATER;
@@ -426,6 +429,7 @@ export class RiverWater {
     u.boatPosition.value.set(state.x,0,state.z);u.boatSpeed.value=state.speed||0;u.boatHeading.value=(state.steer||0)*.19;
     u.wakeCount.value=this.wake.update(time,state,u.wakeTrail.value);
     this.crests.update(state.z,time,objects,this.quality);
+    this.foamRibbons.update(state.z,time,objects,this.quality);
     let i=0;
     for(const o of objects){
       if((o.type==='rock'||o.type==='log')&&o.z>state.z-30&&o.z<state.z+180&&i<MAX_OBSTACLES)
@@ -441,6 +445,6 @@ export class RiverWater {
     u.wakeCount.value=0;for(const v of u.wakeTrail.value)v.set(0,0,0,0);
   }
   dispose(){
-    this.scene.remove(this.mesh);this.crests.dispose();this.reflection.dispose();this.mesh.geometry.dispose();this.mesh.material.dispose();this.flow.dispose();this.bed.dispose();this.hydraulic.dispose();
+    this.scene.remove(this.mesh);this.crests.dispose();this.foamRibbons.dispose();this.reflection.dispose();this.mesh.geometry.dispose();this.mesh.material.dispose();this.flow.dispose();this.bed.dispose();this.hydraulic.dispose();
   }
 }
