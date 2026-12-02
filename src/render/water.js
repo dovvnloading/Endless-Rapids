@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createFlowTexture, createBedTexture } from './water-textures.js';
+import { createHydraulicTexture } from './hydraulics-texture.js';
 import { WhitewaterCrests } from './whitewater-crests.js';
 import { riverCenter } from '../game/river.js';
 import { WATER_LEVEL, SHORE_OVERLAP, waterFieldGLSL, surfaceHeight } from './water-field.js';
@@ -221,10 +222,14 @@ void main(){
   float lace=smoothstep(.26,.79,mid.b*.56+fine.b*.44);
   float raft=smoothstep(.49,.73,coarse.a*.62+mid.a*.38);
   float breakup=smoothstep(.32,.62,mid.a*.68+fine.a*.32);
-  float whitewater=rapid*smoothstep(.06,.47,crest+raft*.33);
-  float foam=whitewater*(lace*.72+breakup*.16)*(.42+.58*raft);
-  foam+=rapid*crest*smoothstep(.41,.70,mid.a)*.46;
-  foam+=rapid*raft*lace*.17;
+  // Hydraulic breakup is anchored to individual, seeded 2D wave packets,
+  // not to a repeating full-width sinusoidal elevation band.
+  float fracture=breakerPotential(p);
+  float steep=rapid*smoothstep(.18,.58,length(vSlope));
+  float whitewater=fracture*.93+steep*.10;
+  float foam=whitewater*(lace*.73+breakup*.27)*(.38+.62*raft);
+  foam+=fracture*crest*smoothstep(.38,.70,mid.a)*.37;
+  foam+=rapid*raft*lace*.055;
   foam+=smoothstep(.77,.98,edge)*(1.0-smoothstep(.99,1.10,edge))*raft*(.12+.60*lace);
   // Wakes are asymmetric: upstream bow wave, downstream turbulent V and
   // recirculation. Logs use their transverse extent rather than a huge ring.
@@ -366,15 +371,15 @@ class PlanarReflection {
 
 export class RiverWater {
   constructor(scene,sunDirection,quality='high'){
-    this.scene=scene;this.flow=createFlowTexture();this.bed=createBedTexture();this.reflection=new PlanarReflection();this.wake=new WakeTrail();this.reflectionBudget=new ReflectionBudget();
+    this.scene=scene;this.flow=createFlowTexture();this.bed=createBedTexture();this.hydraulic=createHydraulicTexture();this.reflection=new PlanarReflection();this.wake=new WakeTrail();this.reflectionBudget=new ReflectionBudget();
     const uniforms=THREE.UniformsUtils.merge([THREE.UniformsLib.fog,THREE.UniformsLib.lights,{
-      time:{value:0},textureMatrix:{value:new THREE.Matrix4()},mirrorSampler:{value:null},flowSampler:{value:null},bedSampler:{value:null},
+      time:{value:0},textureMatrix:{value:new THREE.Matrix4()},mirrorSampler:{value:null},flowSampler:{value:null},bedSampler:{value:null},hydraulicSampler:{value:null},
       sunDirection:{value:sunDirection.clone()},sunColor:{value:new THREE.Color(0xffecd2)},eye:{value:new THREE.Vector3()},
       boatPosition:{value:new THREE.Vector3()},boatSpeed:{value:0},boatHeading:{value:0},liveReflection:{value:0},
       wakeCount:{value:0},wakeTrail:{value:Array.from({length:MAX_WAKE},()=>new THREE.Vector4())},
       mirrorTexel:{value:new THREE.Vector2(1,1)},obstacleCount:{value:0},obstacles:{value:Array.from({length:MAX_OBSTACLES},()=>new THREE.Vector4())}
     }]);
-    uniforms.flowSampler.value=this.flow;uniforms.bedSampler.value=this.bed;
+    uniforms.flowSampler.value=this.flow;uniforms.bedSampler.value=this.bed;uniforms.hydraulicSampler.value=this.hydraulic;
     uniforms.mirrorSampler.value=this.reflection.target.texture;uniforms.textureMatrix.value=this.reflection.matrix;
     const material=new THREE.ShaderMaterial({name:'Refractive whitewater',uniforms,vertexShader,fragmentShader,lights:true,fog:true});
     this.mesh=new THREE.Mesh(waterGeometry(quality),material);
@@ -388,7 +393,7 @@ export class RiverWater {
       uniforms.mirrorTexel.value.set(1/this.reflection.target.width,1/this.reflection.target.height);
     };
     this.geometryQuality=quality;scene.add(this.mesh);
-    this.crests=new WhitewaterCrests(scene,this.flow,quality);
+    this.crests=new WhitewaterCrests(scene,this.flow,this.hydraulic,quality);
     this.setQuality(quality);
   }
   setQuality(quality){
@@ -430,6 +435,6 @@ export class RiverWater {
     u.wakeCount.value=0;for(const v of u.wakeTrail.value)v.set(0,0,0,0);
   }
   dispose(){
-    this.scene.remove(this.mesh);this.crests.dispose();this.reflection.dispose();this.mesh.geometry.dispose();this.mesh.material.dispose();this.flow.dispose();this.bed.dispose();
+    this.scene.remove(this.mesh);this.crests.dispose();this.reflection.dispose();this.mesh.geometry.dispose();this.mesh.material.dispose();this.flow.dispose();this.bed.dispose();this.hydraulic.dispose();
   }
 }
