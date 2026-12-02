@@ -272,7 +272,7 @@ void main(){
         whirl+=band*smoothstep(.45,.83,filament)*breakup;
       }
     }
-    foam+=bow*(.34+.54*lace)+wake*breakup*.40+lee*raft*lace*.49+whirl*.38;
+    foam+=bow*(.34+.54*lace)+wake*breakup*.40+lee*raft*lace*.49+whirl*.61;
     color*=1.0-.055*whirl*(1.0-fresnel);
     // Darker optical depth immediately beside the submerged base.
     color*=1.0-.18*(1.0-smoothstep(.72,1.8,radial))*(1.0-fresnel);
