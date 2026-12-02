@@ -55,6 +55,17 @@ export function surfaceHeight(x,z,t){
 export function breakerPotential(x,z){
   return rapidEnergy(x,z)*hydraulicFoam(x-riverCenter(z),z);
 }
+// Four contact samples approximate hull buoyancy without simulating the boat
+// as a rigid fluid body. Renderer damps these targets to suppress jitter.
+export function kayakSurfacePose(x,z,time,steer=0){
+  const bow=surfaceHeight(x,z+1.2,time),stern=surfaceHeight(x,z-1.2,time);
+  const port=surfaceHeight(x-.52,z,time),starboard=surfaceHeight(x+.52,z,time);
+  return {
+    height:.06+(bow+stern+port+starboard)*.25,
+    roll:clamp(Math.atan2(starboard-port,1.04)*.68-steer*.040,-.17,.17),
+    pitch:clamp(-(bow-stern)/2.4,-.19,.19)
+  };
+}
 export function surfaceSlope(x,z,t){
   const e=.055;
   return [(surfaceHeight(x+e,z,t)-surfaceHeight(x-e,z,t))/(2*e),
