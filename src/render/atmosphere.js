@@ -12,7 +12,7 @@ float fbm(vec2 p) { return noise(p)*.52+noise(p*2.01)*.26+noise(p*4.02)*.13+nois
 void main() {
   vec3 dir = normalize(vDirection);
   float altitude = max(0.0,dir.y);
-  vec3 horizon = vec3(.68,.78,.81);
+  vec3 horizon = vec3(.36,.58,.71);
   vec3 zenith = vec3(.10,.30,.49);
   vec3 sky = mix(horizon,zenith,pow(altitude,.48));
   float sun = max(dot(dir,sunDirection),0.0);

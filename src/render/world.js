@@ -19,7 +19,8 @@ function fbm(x,z){return valueNoise(x,z)*.57+valueNoise(x*2.03,z*2.03)*.28+value
 function noise(x,z){return fbm(x*.38,z*.38)*2-1;}
 function landHeight(offset,z,side){
   const d=Math.max(0,offset-.7),ridge=.68+.32*Math.sin(z*.024+side*2.4);
-  return -.18+d*.23+Math.pow(Math.max(0,d-6),.82)*ridge*.32+noise(offset*side*.85+side*20,z*.7)*Math.min(2.1,d*.3)+Math.sin(z*.046+offset*.15+side)*Math.min(.8,d*.08);
+  const slope=Math.min(d,18)*.20+Math.max(0,d-18)*.095;
+  return -.18+slope+Math.pow(Math.max(0,d-8),.79)*ridge*.23+noise(offset*side*.85+side*20,z*.7)*Math.min(1.6,d*.22)+Math.sin(z*.046+offset*.15+side)*Math.min(.55,d*.06);
 }
 function shoreline(z,side){return riverCenter(z)+side*(riverWidth(z)+.2+Math.sin(z*.19+side)*.19);}
 function append(list,x,y,z,sx,sy,sz,hex,rotation=0,variation=1,lean=0){list.push({x,y,z,sx,sy,sz,hex,rotation,variation,lean});}
@@ -29,28 +30,26 @@ function makeInstances(geometry,material,list,name,shadows=true){
   mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;mesh.castShadow=shadows;mesh.receiveShadow=true;mesh.computeBoundingSphere();return mesh;
 }
 
-/** Locally rasterized individual needles replace the original solid planks. */
-function needleTexture(){
-  const size=128,data=new Uint8Array(size*size*4);
-  const stroke=(ax,ay,bx,by,width,shade)=>{
-    ax=(ax*.5+.5)*size;bx=(bx*.5+.5)*size;ay=(ay*.5+.5)*size;by=(by*.5+.5)*size;
-    const dx=bx-ax,dy=by-ay,length=dx*dx+dy*dy,w=width*size;
-    for(let y=Math.max(0,Math.floor(Math.min(ay,by)-w-1));y<=Math.min(size-1,Math.ceil(Math.max(ay,by)+w+1));y++)for(let x=Math.max(0,Math.floor(Math.min(ax,bx)-w-1));x<=Math.min(size-1,Math.ceil(Math.max(ax,bx)+w+1));x++){
-      const t=clamp(((x-ax)*dx+(y-ay)*dy)/Math.max(.001,length),0,1),distance=Math.hypot(x-ax-t*dx,y-ay-t*dy),alpha=clamp((w+.65-distance)/.9,0,1)*255,index=(y*size+x)*4;
-      if(alpha>data[index+3]){data[index]=shade;data[index+1]=Math.min(255,shade+9);data[index+2]=shade;data[index+3]=alpha;}
-    }
-  };
-  stroke(0,-.94,0,.98,.006,218);
-  for(let j=0;j<22;j++){
-    const y=-.84+j*.079,reach=(.9-y*.55)*(.45+hash(j,7)*.14);
-    for(const side of [-1,1]){const ex=side*reach,ey=y+.12+hash(j,side)*.06;stroke(0,y,ex,ey,.0042,222+Math.floor(hash(j,side+3)*30));for(let k=1;k<=4;k++){const t=k/5;stroke(ex*t,mix(y,ey,t),ex*t+side*.1,mix(y,ey,t)+.065,.0032,240);}}
+/** Opaque needle clumps have an early-depth path in both view and reflection. */
+function foliageGeometry(){
+  const geo=new THREE.OctahedronGeometry(.5,0),points=geo.attributes.position,normals=geo.attributes.normal;
+  for(let i=0;i<points.count;i++){
+    const x=points.getX(i),y=points.getY(i),z=points.getZ(i),n=new THREE.Vector3(x,y,z).normalize();
+    normals.setXYZ(i,n.x,n.y,n.z);
   }
-  const texture=new THREE.DataTexture(data,size,size,THREE.RGBAFormat);texture.colorSpace=THREE.SRGBColorSpace;texture.magFilter=THREE.LinearFilter;texture.minFilter=THREE.LinearMipmapLinearFilter;texture.generateMipmaps=true;texture.needsUpdate=true;return texture;
+  normals.needsUpdate=true;return geo;
 }
-function needleGeometry(){
-  const p=[],n=[],uv=[],ids=[];
-  for(let plane=0;plane<3;plane++){const a=plane*Math.PI/3,c=Math.cos(a),s=Math.sin(a),start=p.length/3;for(const [x,z,u,v]of[[-.5,-.5,0,0],[.5,-.5,1,0],[-.5,.5,0,1],[.5,.5,1,1]]){p.push(x*c,x*s,z);n.push(-s,c,0);uv.push(u,v);}ids.push(start,start+2,start+1,start+1,start+2,start+3);}
-  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('normal',new THREE.Float32BufferAttribute(n,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(ids);return geo;
+function distantFirGeometry(){
+  const p=[],ids=[],sides=9,layers=11;
+  for(let y=0;y<=layers;y++){
+    const h=y/layers,base=Math.pow(1-h,.87)*.5;
+    for(let j=0;j<sides;j++){
+      const angle=j/sides*Math.PI*2,branch=.78+.22*hash(j+3,y+8),radius=base*branch;
+      p.push(Math.sin(angle)*radius,h,Math.cos(angle)*radius);
+      if(y<layers){const a=y*sides+j,b=y*sides+(j+1)%sides;ids.push(a,a+sides,b,b,a+sides,b+sides);}
+    }
+  }
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setIndex(ids);geo.computeVertexNormals();return geo;
 }
 function mineralTexture(){
   const size=128,data=new Uint8Array(size*size*4);for(let y=0;y<size;y++)for(let x=0;x<size;x++){const v=200+hash(x,y)*36+valueNoise(x*.17,y*.17)*19,i=(y*size+x)*4;data[i]=data[i+1]=data[i+2]=v;data[i+3]=255;}
@@ -58,7 +57,7 @@ function mineralTexture(){
 }
 
 function makeMountain(cx,cz,radius,height,seed,distance,texture){
-  const rng=random(seed),n=distance?112:144,positions=[],uvs=[],indices=[],phase=rng()*10,peakOffset=(rng()-.5)*radius*.32;
+  const rng=random(seed),n=distance?88:112,positions=[],uvs=[],indices=[],phase=rng()*10,peakOffset=(rng()-.5)*radius*.32;
   for(let iz=0;iz<=n;iz++)for(let ix=0;ix<=n;ix++){
     const x=(ix/n*2-1)*radius,z=(iz/n*2-1)*radius,dx=(x-peakOffset)/radius,dz=z/radius,r=Math.hypot(dx,dz),angle=Math.atan2(dz,dx);
     const spine=1+Math.sin(angle*5+phase)*.14+Math.sin(angle*11-r*4+phase)*.065;
@@ -77,16 +76,16 @@ function makeMountain(cx,cz,radius,height,seed,distance,texture){
   geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));const material=new THREE.MeshStandardMaterial({vertexColors:true,map:texture,roughness:1,metalness:0,fog:false});const mesh=new THREE.Mesh(geo,material);mesh.name='Eroded alpine massif';return mesh;
 }
 
-/** Smooth glacial landform under fine mineral voxels and cutout conifer needles. */
+/** Smooth glacial landform, fine mineral voxels and fully opaque conifer foliage. */
 export class RiverWorld {
   constructor(scene,{quality='high'}={}){
     this.scene=scene;this.quality=quality==='medium'?'balanced':quality;this.chunks=new Map();this.root=new THREE.Group();this.root.name='Endless alpine river';scene.add(this.root);
-    this.box=new THREE.BoxGeometry(1,1,1);this.needles=needleGeometry();this.needleMap=needleTexture();this.minerals=mineralTexture();
+    this.box=new THREE.BoxGeometry(1,1,1);this.needles=foliageGeometry();this.distantFir=distantFirGeometry();this.minerals=mineralTexture();
     this.rockMaterial=new THREE.MeshStandardMaterial({color:0xffffff,map:this.minerals,roughness:.84,metalness:.015});
     this.groundMaterial=new THREE.MeshStandardMaterial({vertexColors:true,map:this.minerals,roughness:.97});
     this.wetMaterial=new THREE.MeshStandardMaterial({color:0xffffff,map:this.minerals,roughness:.3,metalness:.045});
     this.leafMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:1});
-    this.needleMaterial=new THREE.MeshStandardMaterial({color:0xffffff,map:this.needleMap,alphaTest:.14,side:THREE.DoubleSide,roughness:1,alphaToCoverage:true});
+    this.needleMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:1});
     this.barkMaterial=new THREE.MeshStandardMaterial({color:0xffffff,roughness:1});
     this.mountains=new THREE.Group();this.mountains.name='Atmospheric mountain range';this.root.add(this.mountains);
     const peaks=[[-275,430,205,160,511,true],[-95,510,218,198,523,true],[135,490,190,166,543,true],[325,450,220,180,572,true],[-225,325,150,125,91,false],[245,340,160,143,104,false],[35,480,135,157,183,false]];
@@ -110,7 +109,7 @@ export class RiverWorld {
   buildChunk(index){
     const group=new THREE.Group();group.name=`Riverbank ${index}`;group.position.z=index*CHUNK;
     const start=index*CHUNK,rng=random((index+50000)*62851),palette=palettes[((Math.floor(Math.max(0,start)/1500)%3)+3)%3],low=this.quality==='low';
-    const rocks=[],wet=[],foliage=[],bark=[],accents=[];
+    const rocks=[],wet=[],foliage=[],bark=[],accents=[],outerForest=[];
     for(const side of [-1,1]){
       group.add(this.makeGround(side,start,palette));
       // Irregular gravel and wet, fine fragments break the waterline naturally.
@@ -129,26 +128,32 @@ export class RiverWorld {
           if(dist<.72&&rng()<.32)append(accents,px,base+q+.022,pz,cell,.045+rng()*.06,cell,palette.moss,angle,.74+rng()*.36);
         }
       }
-      // Hundreds of cutout needle sprays form asymmetric, overlapping boughs.
-      const treeCount=low?5:7;
+      // Compact opaque clumps make irregular boughs without alpha overdraw.
+      const treeCount=low?5:8;
       for(let t=0;t<treeCount;t++){
-        const zz=(t+rng()*.85)/treeCount*CHUNK,z=start+zz,offset=7+rng()*31,x=shoreline(z,side)+side*offset,y=landHeight(offset,z,side),height=7+rng()*11,radius=height*(.15+rng()*.04);
+        const zz=(t+rng()*.85)/treeCount*CHUNK,z=start+zz,offset=6+rng()*25,x=shoreline(z,side)+side*offset,y=landHeight(offset,z,side),height=7+rng()*11,radius=height*(.15+rng()*.04);
         const trunk=height*.014;append(bark,x,y+height*.44,zz,trunk,height*.88,trunk,'#605343',.1,.75+rng()*.2);
-        const tiers=low?10:14,phase=rng()*Math.PI*2;
+        const tiers=low?8:12,phase=rng()*Math.PI*2;
         for(let tier=0;tier<tiers;tier++){
-          const f=tier/tiers,ty=y+height*(.12+f*.82)+(rng()-.5)*.3,spread=radius*Math.pow(1-f,.79),branches=tier>tiers-3?4:7;
+          const f=tier/(tiers-1),ty=y+height*(.12+f*.82)+(rng()-.5)*.3,spread=radius*Math.pow(1-f,.79),branches=tier===tiers-1?1:tier>tiers-3?4:6;
           for(let branch=0;branch<branches;branch++){
             const a=branch/branches*Math.PI*2+phase+tier*.78+(rng()-.5)*.33,reach=spread*(.72+rng()*.37),dx=Math.sin(a),dz=Math.cos(a);
             if(tier<tiers-3&&branch%2===0)append(bark,x+dx*reach*.42,ty-reach*.03,zz+dz*reach*.42,.035+height*.001,.035,reach*.86,'#544c3e',a,.8,-.06);
-            const sprays=low?2:3;
+            const sprays=low?1:2;
             for(let shoot=0;shoot<sprays;shoot++){
-              const u=.22+shoot/Math.max(1,sprays-1)*.72,r=reach*u,tuft=(.40+(1-u)*.52)*(height/12)+.15,leafY=ty-reach*.10+u*u*reach*.19+(rng()-.5)*height*.035;
-              append(foliage,x+dx*r,leafY,zz+dz*r,tuft,tuft*.8,Math.max(.5,reach/sprays*1.5),shoot===sprays-1&&rng()>.5?palette.tips:palette.foliage,a+(rng()-.5)*.5,.72+rng()*.42,(rng()-.5)*.52);
+              const u=.22+shoot/Math.max(1,sprays-1)*.72,r=reach*u,tuft=(.46+(1-u)*.58)*(height/12)+.16,leafY=ty-reach*.14+u*u*reach*.16+(rng()-.5)*height*.035;
+              append(foliage,x+dx*r,leafY,zz+dz*r,tuft,tuft*.8,Math.max(.48,reach/sprays*1.36),shoot===sprays-1&&rng()>.5?palette.tips:palette.foliage,a+(rng()-.5)*.5,.72+rng()*.42,(rng()-.5)*.52);
             }
           }
           append(foliage,x+(rng()-.5)*.14,ty,zz,Math.max(.35,spread*.65),Math.max(.4,spread*.6),Math.max(.45,spread*.65),palette.foliage,phase+tier*.6,.85,.6);
         }
-        append(foliage,x,y+height*.96,zz,.35,.36,height*.15,palette.tips,phase,.9,Math.PI/2);
+        append(foliage,x,y+height*.96,zz,.24,height*.12,.24,palette.tips,phase,.9,0);
+      }
+      // Dense, inexpensive outer woodland hides the exposed bank continuation.
+      for(let t=0;t<(low?9:15);t++){
+        const zz=rng()*CHUNK,z=start+zz,offset=25+rng()*57,x=shoreline(z,side)+side*offset,y=landHeight(offset,z,side);
+        const height=6+rng()*12,radius=height*(.15+rng()*.055);
+        append(outerForest,x,y+.5,zz,radius*2,height,radius*2,palette.foliage,rng()*Math.PI,.67+rng()*.28);
       }
       for(let p=0;p<(low?16:35);p++){
         const zz=rng()*CHUNK,z=start+zz,offset=3.2+rng()*13,x=shoreline(z,side)+side*offset,y=landHeight(offset,z,side)+.03,r=.28+rng()*.48;
@@ -156,7 +161,7 @@ export class RiverWorld {
         if(!low&&rng()<.18)append(accents,x,y+r*.7,zz,.055,.045,.055,'#d9d2b1',0,1.1);
       }
     }
-    const specs=[[rocks,this.box,this.rockMaterial,'Fine mineral voxels',true],[wet,this.box,this.wetMaterial,'Wet glacial gravel',false],[bark,this.box,this.barkMaterial,'Fir trunks and branches',true],[foliage,this.needles,this.needleMaterial,'Individual fir needles and ferns',!low],[accents,this.box,this.leafMaterial,'Moss crowns and wildflowers',false]];
+    const specs=[[rocks,this.box,this.rockMaterial,'Fine mineral voxels',true],[wet,this.box,this.wetMaterial,'Wet glacial gravel',false],[bark,this.box,this.barkMaterial,'Fir trunks and branches',true],[foliage,this.needles,this.needleMaterial,'Opaque fir needle clumps',!low],[outerForest,this.distantFir,this.needleMaterial,'Distant forest canopy',false],[accents,this.box,this.leafMaterial,'Moss crowns and wildflowers',false]];
     for(const [list,geometry,material,name,shadows]of specs){const mesh=makeInstances(geometry,material,list,name,shadows);if(mesh)group.add(mesh);}
     this.root.add(group);this.chunks.set(index,group);
   }
@@ -169,7 +174,7 @@ export class RiverWorld {
   }
   setQuality(quality){quality=quality==='medium'?'balanced':quality;if(quality===this.quality)return;this.quality=quality;for(const group of this.chunks.values())this.releaseChunk(group);this.chunks.clear();this.update(this.lastZ);}
   dispose(){
-    this.scene.remove(this.root);for(const group of this.chunks.values())this.releaseChunk(group);this.chunks.clear();this.box.dispose();this.needles.dispose();this.needleMap.dispose();this.minerals.dispose();
+    this.scene.remove(this.root);for(const group of this.chunks.values())this.releaseChunk(group);this.chunks.clear();this.box.dispose();this.needles.dispose();this.distantFir.dispose();this.minerals.dispose();
     for(const material of[this.rockMaterial,this.groundMaterial,this.wetMaterial,this.leafMaterial,this.needleMaterial,this.barkMaterial])material.dispose();this.mountains.traverse(object=>{object.geometry?.dispose();object.material?.dispose();});
   }
 }

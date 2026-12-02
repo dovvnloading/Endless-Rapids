@@ -13,7 +13,7 @@ import { riverCenter, damp } from '../game/river.js';
 
 export class GameRenderer {
   constructor(canvas,{quality='high',shake=true}={}) {
-    this.canvas=canvas;this.quality=quality;this.shakeEnabled=shake;this.hitShake=0;this.time=0;this.transition=0;this.pointer={x:0,y:0};this.lowFrames=0;
+    this.canvas=canvas;this.quality=quality;this.shakeEnabled=shake;this.hitShake=0;this.time=0;this.transition=0;this.pointer={x:0,y:0};this.lowFrames=0;this.needsRender=true;
     this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false});
     this.renderer.outputColorSpace=THREE.SRGBColorSpace;this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.03;
     this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;this.renderer.info.autoReset=false;
@@ -27,6 +27,7 @@ export class GameRenderer {
     this.sun.shadow.mapSize.set(2048,2048);Object.assign(this.sun.shadow.camera,{left:-55,right:55,top:65,bottom:-45,near:1,far:250});
     this.sun.shadow.bias=-.00035;this.sun.shadow.normalBias=.12;this.sun.shadow.radius=2;
     this.scene.add(this.sun);this.scene.add(this.sun.target);
+    this.fill=new THREE.DirectionalLight(0xc7e1ed,1.35);this.scene.add(this.fill);this.scene.add(this.fill.target);
     this.scene.add(new THREE.AmbientLight(0xbcd7d0,.2));
     this.atmosphere=new Atmosphere(this.scene,this.sunDirection);this.createEnvironment();
     this.world=new RiverWorld(this.scene,{quality});this.water=new RiverWater(this.scene,this.sunDirection,quality);
@@ -55,6 +56,7 @@ export class GameRenderer {
     this.world?.setQuality(quality);this.water?.setQuality(quality);this.atmosphere?.setQuality(quality);this.resize();
   }
   resize() {
+    this.needsRender=true;
     const w=window.innerWidth,h=window.innerHeight,cap=this.quality==='high'?1.55:this.quality==='balanced'?1.15:.8;
     this.pixelRatio=Math.min(window.devicePixelRatio||1,cap)*(this.dynamicScale||1);
     this.renderer.setPixelRatio(this.pixelRatio);this.renderer.setSize(w,h,false);
@@ -69,7 +71,9 @@ export class GameRenderer {
     if(event.type==='gate'||event.type==='pickup')this.particles.burst(event.x??this.kayak.group.position.x,event.z??this.kayak.group.position.z,'gate');
   }
   reset(){this.transition=0;this.hitShake=0;}
-  update(dt,state,objects,screen='playing') {
+  update(dt,state,objects,screen='playing',frameDt=dt) {
+    if(screen==='paused'&&this.lastScreen==='paused'&&!this.needsRender)return;
+    const frameStart=performance.now();
     const menu=screen==='menu',paused=screen==='paused',animate=paused?0:dt;
     this.time+=animate;this.transition=damp(this.transition,menu?0:1,2,dt);const t=this.time;
     this.world.update(state.z,t,state.biomeIndex||0);this.props.update(objects,t);this.water.update(t,state,objects);
@@ -90,11 +94,14 @@ export class GameRenderer {
     if(this.shakeEnabled&&!paused){const strength=this.hitShake+(state.boosting?.02:0);this.camera.position.x+=Math.sin(t*83)*strength*.24;this.camera.position.y+=Math.cos(t*69)*strength*.18;this.camera.rotateZ((state.steer||0)*-.009*a);}
     this.camera.fov=damp(this.camera.fov,menu?55:state.boosting&&this.shakeEnabled?67:59,2.5,dt);this.camera.updateProjectionMatrix();
     this.sun.position.set(center+this.sunDirection.x*110,110*this.sunDirection.y,state.z+40+this.sunDirection.z*110);this.sun.target.position.set(center,0,state.z+40);
-    this.atmosphere.update(state.z,t,this.camera);this.renderer.info.reset();this.composer.render();
-    if(dt>.035&&screen==='playing')this.lowFrames+=dt;else this.lowFrames=Math.max(0,this.lowFrames-dt*.5);
+    this.fill.position.set(center+30,75,state.z-95);this.fill.target.position.set(center,0,state.z+100);
+    this.atmosphere.update(state.z,t,this.camera);this.renderer.info.reset();this.updateMs=performance.now()-frameStart;
+    const drawStart=performance.now();this.composer.render();this.renderMs=performance.now()-drawStart;
+    this.lastScreen=screen;this.needsRender=false;
+    if(frameDt>.035&&screen==='playing')this.lowFrames+=Math.min(frameDt,.25);else this.lowFrames=Math.max(0,this.lowFrames-dt*.5);
     if(this.lowFrames>6&&this.dynamicScale>.72){this.dynamicScale=Math.max(.72,this.dynamicScale-.1);this.lowFrames=0;this.resize();}
   }
-  getStats(){return {drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.pixelRatio};}
+  getStats(){return {drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.pixelRatio,updateMs:this.updateMs||0,renderMs:this.renderMs||0};}
   dispose(){
     window.removeEventListener('resize',this._resize);this.world.dispose();this.kayak.dispose();this.water.dispose();this.props.dispose();this.atmosphere.dispose();this.particles.dispose();this.environment.dispose();this.bloom.dispose();this.output.dispose();this.composer.dispose();this.renderer.dispose();
   }

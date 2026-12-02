@@ -302,13 +302,13 @@ function stepFrame(now) {
     objects = simulation.objects;
   }
 
-  renderer.update(screen === 'paused' ? 0 : dt, visibleState, objects, screen);
+  renderer.update(screen === 'paused' ? 0 : dt, visibleState, objects, screen, realDt);
   audio.update({ ...visibleState, mode: screen === 'menu' ? 'menu' : visibleState.mode, paused: screen === 'paused' || screen === 'results' }, dt);
   if (statsPanel && !statsPanel.hidden) {
     statsClock += dt;
     if (statsClock >= .5) {
       const stats = renderer.getStats();
-      statsPanel.textContent = `${Math.round(averageFPS)} FPS · ${settings.quality}\n${stats.drawCalls} draws · ${Math.round(stats.triangles / 1000)}k triangles\n${stats.pixelRatio.toFixed(2)}× resolution`;
+      statsPanel.textContent = `${Math.round(averageFPS)} FPS · ${settings.quality}\n${stats.drawCalls} draws · ${Math.round(stats.triangles / 1000)}k triangles\n${stats.pixelRatio.toFixed(2)}× resolution · scene ${stats.updateMs.toFixed(1)} ms · render ${stats.renderMs.toFixed(1)} ms`;
       statsClock = 0;
     }
   }
