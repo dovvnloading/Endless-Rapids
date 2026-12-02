@@ -192,6 +192,7 @@ class TreeBuilder {
     const normal=g.attributes.normal;
     for(const [a,b] of this.seams){const n=unit([normal.getX(a)+normal.getX(b),normal.getY(a)+normal.getY(b),normal.getZ(a)+normal.getZ(b)]);normal.setXYZ(a,...n);normal.setXYZ(b,...n);}
     g.computeBoundingBox();g.computeBoundingSphere();
+    g.boundingSphere.radius+=.016; // Conservative bounds for GPU wind deformation.
     return g;
   }
 }
@@ -350,4 +351,32 @@ export function forestLayout(index,side,biome=0){
     }
   }
   return result;
+}
+
+// The exact same vertex deformation is used for visible meshes and depth
+// materials. This avoids detached shadows and motionless reflections.
+// The trunk bends from its anchored base; only leaf/needle tiles flutter.
+export function attachTreeWind(material,clock){
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.forestTime=clock;
+    shader.vertexShader='uniform float forestTime;\n'+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+      vec3 treeOrigin=(modelMatrix*vec4(0.0,0.0,0.0,1.0)).xyz;
+      #ifdef USE_INSTANCING
+        treeOrigin=(modelMatrix*instanceMatrix*vec4(0.0,0.0,0.0,1.0)).xyz;
+      #endif
+      float treePhase=treeOrigin.x*0.069+treeOrigin.z*0.043;
+      float heightWeight=max(0.0,position.y);
+      heightWeight*=heightWeight;
+      float gust=0.60+0.40*sin(forestTime*0.37+treePhase*0.32);
+      transformed.x+=heightWeight*gust*(0.0065*sin(forestTime*1.12+treePhase)+0.0020*sin(forestTime*2.13+treePhase*1.7));
+      transformed.z+=heightWeight*gust*0.0045*cos(forestTime*0.91+treePhase);
+      float tile=floor(uv.x*4.0)+4.0*floor(uv.y*2.0);
+      float leafMask=step(0.5,tile)*(1.0-step(3.5,tile))+step(4.5,tile)*(1.0-step(6.5,tile));
+      float flutter=leafMask*min(1.0,max(0.0,position.y)*2.0)*0.0014*sin(forestTime*4.3+treePhase+position.x*51.0+position.z*39.0);
+      transformed.y+=flutter;
+    `);
+  };
+  material.customProgramCacheKey=()=> 'endless-forest-wind-v2';
+  return material;
 }
