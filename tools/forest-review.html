@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Endless Rapids | Forest asset review</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#a2b9b6;color:#e5eee7;font:14px system-ui,sans-serif}
+canvas{display:block;width:100%;height:100%}header{position:absolute;top:16px;left:22px;right:22px;pointer-events:none;display:flex;align-items:center;justify-content:space-between}
+header strong{font-size:17px;letter-spacing:.15em;text-transform:uppercase}header span{font-size:12px;letter-spacing:.06em}
+.labels{position:absolute;left:4%;right:4%;display:grid;grid-template-columns:repeat(6,1fr);text-align:center;font-size:13px;letter-spacing:.04em;pointer-events:none}
+.labels.first{top:47%}.labels.second{bottom:2%}.labels div{background:#1b302dbb;padding:6px 3px}
+nav{position:absolute;bottom:12px;left:16px;display:flex;gap:8px}nav a{color:white;background:#17332ddd;text-decoration:none;padding:8px 12px;border-radius:3px}
+body.gallery nav{bottom:auto;top:44px}
+body.river header{color:#fff;text-shadow:0 1px 6px #000}body.river .labels{display:none}
+</style>
+</head>
+<body>
+<canvas id="review"></canvas>
+<header><strong>Endless Rapids / Forest art review</strong><span id="mode"></span></header>
+<div class="labels first"></div><div class="labels second"></div>
+<nav><a href="?view=gallery">Asset lineup</a><a href="?view=river">Alpine reach</a><a href="?view=amber">Amber wilds</a></nav>
+<script type="module">
+import * as THREE from 'three';
+import { TREE_SPECIES, buildTreeGeometry, createTreeAtlas, attachTreeWind } from '../src/render/trees.js';
+import { GameRenderer } from '../src/render/renderer.js';
+import { riverCenter } from '../src/game/river.js';
+const view=new URLSearchParams(location.search).get('view')||'gallery';
+const canvas=document.getElementById('review'),mode=document.getElementById('mode');
+function ready(stats){window.__forestReview={ready:true,view,...stats};}
+async function gallery(){
+  document.body.className='gallery';
+  mode.textContent='12 meshes / near LOD / actual game assets';
+  const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+  renderer.setSize(innerWidth,innerHeight,false);
+  renderer.setPixelRatio(1);
+  renderer.outputColorSpace=THREE.SRGBColorSpace;
+  renderer.toneMapping=THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure=1.03;
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.info.autoReset=false;
+  const texture=createTreeAtlas(),clock={value:1.7};
+  const material=attachTreeWind(new THREE.MeshStandardMaterial({map:texture,vertexColors:true,roughness:.94,alphaTest:.22,side:THREE.DoubleSide}),clock);
+  const depth=attachTreeWind(new THREE.MeshDepthMaterial({map:texture,alphaTest:.22,side:THREE.DoubleSide,depthPacking:THREE.RGBADepthPacking}),clock);
+  const scenes=[],cameras=[];
+  for(let row=0;row<2;row++){
+    const scene=new THREE.Scene();scene.background=new THREE.Color('#9ab6b4');
+    scene.add(new THREE.HemisphereLight(0xd5eeeb,0x606647,1.65));
+    const sun=new THREE.DirectionalLight(0xffdda9,3.2);sun.position.set(-3,4,2);sun.castShadow=true;
+    Object.assign(sun.shadow.camera,{left:-3,right:3,top:2,bottom:-2,near:.1,far:12});
+    sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.007;sun.shadow.bias=-.0005;scene.add(sun);
+    const fill=new THREE.DirectionalLight(0xc7e1ed,1.35);fill.position.set(4,2,-3);scene.add(fill);
+    const ground=new THREE.Mesh(new THREE.PlaneGeometry(20,20),new THREE.MeshStandardMaterial({color:'#546d55',roughness:1}));
+    ground.rotation.x=-Math.PI/2;ground.position.y=-.018;ground.receiveShadow=true;scene.add(ground);
+    const h=1.28,w=h*innerWidth/(innerHeight/2);
+    const camera=new THREE.OrthographicCamera(-w/2,w/2,h/2,-h/2,.1,20);
+    camera.position.set(0,.69,4.5);camera.lookAt(0,.54,0);
+    for(let species=0;species<TREE_SPECIES.length;species++){
+      const geometry=buildTreeGeometry(species*2+row,'near');
+      const mesh=new THREE.InstancedMesh(geometry,material,1);
+      mesh.setMatrixAt(0,new THREE.Matrix4().makeTranslation((species-2.5)*w*.151,0,0));
+      mesh.setColorAt(0,new THREE.Color(0xffffff));mesh.castShadow=true;mesh.receiveShadow=true;mesh.customDepthMaterial=depth;scene.add(mesh);
+      const label=document.createElement('div');label.textContent=TREE_SPECIES[species].name+' / '+(row+1);document.querySelector(row?'.second':'.first').append(label);
+    }
+    scenes.push(scene);cameras.push(camera);
+  }
+  renderer.setScissorTest(true);
+  renderer.info.reset();
+  for(let row=0;row<2;row++){
+    renderer.setViewport(0,(1-row)*innerHeight/2,innerWidth,innerHeight/2);
+    renderer.setScissor(0,(1-row)*innerHeight/2,innerWidth,innerHeight/2);
+    renderer.render(scenes[row],cameras[row]);
+  }
+  ready({triangles:renderer.info.render.triangles,drawCalls:renderer.info.render.calls});
+}
+async function river(){
+  document.body.className='river';
+  const z=view==='amber'?3070:38,x=riverCenter(z);
+  mode.textContent=view==='amber'?'Amber wilds / actual game renderer':'Alpine reach / actual game renderer';
+  const renderer=new GameRenderer(canvas,{quality:'high',shake:false});
+  renderer.transition=1;renderer.camera.position.set(x,5.2,z-10.5);renderer.lookTarget.set(riverCenter(z+20),.4,z+20);
+  const state={x,z,steer:0,speed:9,boosting:false,biomeIndex:view==='amber'?2:0};
+  for(let i=0;i<3;i++)renderer.update(1/60,state,[],'playing',1/60);
+  ready(renderer.getStats());
+}
+try { if(view==='gallery')await gallery();else await river(); }
+catch(e){window.__forestReview={ready:false,error:String(e.stack||e)};throw e;}
+</script>
+</body>
+</html>
