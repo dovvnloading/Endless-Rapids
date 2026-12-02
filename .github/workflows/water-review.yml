@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'src/render/water*.js'
+      - 'src/render/hydraulics-texture.js'
+      - 'src/render/whitewater-crests.js'
       - 'src/render/particles.js'
       - 'src/render/renderer.js'
       - 'tools/water-review.html'
