@@ -290,8 +290,8 @@ void main(){
  // Update cadence is adaptive to quality and camera motion; teleporting or
  // changing settings triggers a fresh capture immediately.
 export class ReflectionBudget{
-  constructor(){this.frame=0;this.initialized=false;this.lastPos=new THREE.Vector3();this.lastQuat=new THREE.Quaternion();}
-  invalidate(){this.initialized=false;this.frame=0;}
+  constructor(){this.frame=0;this.captures=0;this.initialized=false;this.lastPos=new THREE.Vector3();this.lastQuat=new THREE.Quaternion();}
+  invalidate(){this.initialized=false;this.frame=0;this.captures=0;}
   shouldUpdate(quality,camera){
     if(quality==='low')return false;
     this.frame++;
@@ -302,7 +302,7 @@ export class ReflectionBudget{
     if(1-Math.abs(this.lastQuat.dot(camera.quaternion))>.005)return true;
     return false;
   }
-  captured(camera){this.initialized=true;this.lastPos.copy(camera.position);this.lastQuat.copy(camera.quaternion);}
+  captured(camera){this.initialized=true;this.captures++;this.lastPos.copy(camera.position);this.lastQuat.copy(camera.quaternion);}
 }
 
 class PlanarReflection {
