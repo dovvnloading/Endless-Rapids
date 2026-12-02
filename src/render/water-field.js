@@ -18,6 +18,19 @@ export function rapidStrength(z){
   const n=.52+.29*Math.sin(z*.059+1.2)+.19*Math.sin(z*.137-1.4)+.10*Math.cos(z*.021+2.1);
   return smooth(.32,.84,n);
 }
+// Two independently meandering hydraulic tongues. Their masks change across
+// the river as well as downstream, so rapids do not form regular full-width steps.
+function hydraulicLanes(u,z){
+  return [
+    smooth(.17,.86,.5+.5*Math.sin(u*.56+z*.052+1.25*Math.sin(z*.073))),
+    smooth(.20,.89,.5+.5*Math.sin(-u*.43+z*.078+1.3+.72*Math.sin(z*.041+u*.21))),
+  ];
+}
+export function rapidEnergy(x,z){
+  const u=x-riverCenter(z),edge=Math.abs(u)/(riverWidth(z)+.30);
+  const [a,b]=hydraulicLanes(u,z);
+  return rapidStrength(z)*(.26+.74*Math.max(a,b))*(1-smooth(.72,1.06,edge));
+}
 export function channelDepth(x,z){
   const u=Math.min(1,Math.abs(x-riverCenter(z))/(riverWidth(z)+.20));
   // Broad gravel shelves; a deeper irregular thalweg rather than a flat blue slab.
@@ -27,16 +40,18 @@ export function channelDepth(x,z){
 }
 export function surfaceHeight(x,z,t){
   const u=x-riverCenter(z),edge=Math.abs(u)/(riverWidth(z)+.30);
-  const rapid=rapidStrength(z),bank=1-smooth(.78,1.10,edge);
+  const rapid=rapidStrength(z),energy=rapidEnergy(x,z),bank=1-smooth(.78,1.10,edge);
   let h=0;
   for(const [a,kx,kz,v,boost,phase] of waves){
-    h+=a*(.54+boost+rapid*.73)*Math.sin(u*kx+z*kz-t*kz*v+phase);
+    h+=a*(.40+boost+energy*.83)*Math.sin(u*kx+z*kz-t*kz*v+phase);
   }
   // Standing hydraulic features remain anchored in the river while individual
   // turbulent waves and foam travel downstream through them.
-  const phase=z*1.49+Math.sin(u*.77+z*.045)*1.24+.32*Math.sin(t*1.7+z*.13);
-  const core=(1-smooth(.49,.96,edge))*(.62+.38*Math.sin(u*.37+z*.061)**2);
-  h+=rapid*core*(.25*Math.cos(phase)+.055*Math.cos(2*phase));
+  const [a,b]=hydraulicLanes(u,z);
+  const phaseA=z*1.24+.53*u+1.14*Math.sin(z*.161+u*.31)+.65*Math.sin(u*.91+z*.043)+.37*Math.sin(t*1.7+z*.13);
+  const phaseB=z*1.82-.73*u+1.30*Math.sin(z*.097-u*.56)+.31*Math.sin(t*2.1-u*.43);
+  const core=1-smooth(.54,.98,edge);
+  h+=rapid*core*(.235*a*(Math.cos(phaseA)+.22*Math.cos(2*phaseA))+.175*b*(Math.cos(phaseB)+.20*Math.cos(2*phaseB)));
   return WATER_LEVEL+h*bank;
 }
 export function surfaceSlope(x,z,t){
@@ -48,13 +63,23 @@ export function surfaceSlope(x,z,t){
 // art direction cannot silently desynchronize the craft and rendered waves.
 const gl=n=>Number.isInteger(n)?n.toFixed(1):String(n);
 const terms=waves.map(([a,kx,kz,v,boost,phase])=>
-  `  h+=${gl(a)}*(.54+${gl(boost)}+rapid*.73)*sin(u*${gl(kx)}+z*${gl(kz)}-t*${gl(kz)}*${gl(v)}+${gl(phase)});`).join('\n');
+  `  h+=${gl(a)}*(.40+${gl(boost)}+energy*.83)*sin(u*${gl(kx)}+z*${gl(kz)}-t*${gl(kz)}*${gl(v)}+${gl(phase)});`).join('\n');
 export const waterFieldGLSL=`
 float riverCenterAt(float z){return sin(z*.012)*8.0+sin(z*.0035+1.2)*11.0;}
 float riverWidthAt(float z){return 13.5+sin(z*.007+.9)*1.8;}
 float rapidStrength(float z){
   float n=.52+.29*sin(z*.059+1.2)+.19*sin(z*.137-1.4)+.10*cos(z*.021+2.1);
   return smoothstep(.32,.84,n);
+}
+vec2 hydraulicLanes(float u,float z){
+  return vec2(
+    smoothstep(.17,.86,.5+.5*sin(u*.56+z*.052+1.25*sin(z*.073))),
+    smoothstep(.20,.89,.5+.5*sin(-u*.43+z*.078+1.3+.72*sin(z*.041+u*.21))));
+}
+float rapidEnergy(vec2 p){
+  float z=p.y,u=p.x-riverCenterAt(z),edge=abs(u)/(riverWidthAt(z)+.30);
+  vec2 lane=hydraulicLanes(u,z);
+  return rapidStrength(z)*(.26+.74*max(lane.x,lane.y))*(1.0-smoothstep(.72,1.06,edge));
 }
 float channelDepth(vec2 p){
   float u=min(1.0,abs(p.x-riverCenterAt(p.y))/(riverWidthAt(p.y)+.20));
@@ -64,12 +89,13 @@ float channelDepth(vec2 p){
 }
 float waveHeight(vec2 p,float t){
   float z=p.y,u=p.x-riverCenterAt(z),edge=abs(u)/(riverWidthAt(z)+.30);
-  float rapid=rapidStrength(z),bank=1.0-smoothstep(.78,1.10,edge),h=0.0;
+  float rapid=rapidStrength(z),energy=rapidEnergy(p),bank=1.0-smoothstep(.78,1.10,edge),h=0.0;
 ${terms}
-  float phase=z*1.49+sin(u*.77+z*.045)*1.24+.32*sin(t*1.7+z*.13);
-  float coreWave=sin(u*.37+z*.061);
-  float core=(1.0-smoothstep(.49,.96,edge))*(.62+.38*coreWave*coreWave);
-  h+=rapid*core*(.25*cos(phase)+.055*cos(2.0*phase));
+  vec2 lane=hydraulicLanes(u,z);
+  float phaseA=z*1.24+.53*u+1.14*sin(z*.161+u*.31)+.65*sin(u*.91+z*.043)+.37*sin(t*1.7+z*.13);
+  float phaseB=z*1.82-.73*u+1.30*sin(z*.097-u*.56)+.31*sin(t*2.1-u*.43);
+  float core=1.0-smoothstep(.54,.98,edge);
+  h+=rapid*core*(.235*lane.x*(cos(phaseA)+.22*cos(2.0*phaseA))+.175*lane.y*(cos(phaseB)+.20*cos(2.0*phaseB)));
   return ${gl(WATER_LEVEL)}+h*bank;
 }
 vec2 waveSlope(vec2 p,float t){
