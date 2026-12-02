@@ -1,9 +1,40 @@
 import * as THREE from 'three';
 import { createFlowTexture, createBedTexture } from './water-textures.js';
+import { riverCenter } from '../game/river.js';
 import { WATER_LEVEL, SHORE_OVERLAP, waterFieldGLSL, surfaceHeight } from './water-field.js';
 
 export { surfaceHeight };
-const MAX_OBSTACLES=24;
+const MAX_OBSTACLES=24,MAX_WAKE=19;
+
+// Bounded, current-advected history of the actual craft trajectory.
+export class WakeTrail{
+  constructor(){this.samples=[];this.last=null;}
+  update(time,state,out){
+    const x=state.x,z=state.z,speed=state.speed||0;
+    if(this.last&&(time<this.last.time||time-this.last.time>.75||
+      Math.hypot(x-this.last.x,z-this.last.z)>18||z<this.last.z-1.5))this.samples.length=0;
+    const sample=this.samples.at(-1);
+    if(!sample||(time-sample.time>=.105&&Math.hypot(x-sample.x,z-sample.z)>.25)){
+      this.samples.push({x,z,time,speed});
+      if(this.samples.length>MAX_WAKE)this.samples.shift();
+    }
+    while(this.samples.length&&time-this.samples[0].time>2.25)this.samples.shift();
+    this.last={x,z,time};
+    out[0].set(x,z,0,speed);
+    let count=1;
+    for(let i=this.samples.length-1;i>=0&&count<MAX_WAKE;i--){
+      const a=this.samples[i],age=time-a.time;
+      if(age<.04||age>2.25)continue;
+      const zz=a.z+age*4.5;
+      if(zz>z-.12)continue;
+      const xx=a.x+riverCenter(zz)-riverCenter(a.z),prev=out[count-1];
+      if(Math.hypot(xx-prev.x,zz-prev.y)<.14)continue;
+      out[count++].set(xx,zz,age,a.speed);
+    }
+    for(let i=count;i<MAX_WAKE;i++)out[i].set(0,0,0,0);
+    return count;
+  }
+}
 
 // The grid follows the river rather than covering an enormous rectangle.
 // Dense rows near the player, gradually coarser rows toward the horizon.
@@ -67,6 +98,8 @@ uniform vec3 eye;
 uniform vec3 boatPosition;
 uniform float boatSpeed;
 uniform float boatHeading;
+uniform int wakeCount;
+uniform vec4 wakeTrail[${MAX_WAKE}];
 uniform float liveReflection;
 uniform vec2 mirrorTexel;
 uniform int obstacleCount;
@@ -107,7 +140,7 @@ void main(){
   #include <logdepthbuf_fragment>
   vec2 p=worldPosition.xz;
   float center=riverCenterAt(p.y),width=riverWidthAt(p.y)+.20;
-  float local=p.x-center,edge=abs(local)/width,rapid=rapidStrength(p.y);
+  float local=p.x-center,edge=abs(local)/width,rapid=rapidEnergy(p);
   vec3 toEye=eye-worldPosition.xyz,view=normalize(toEye);
   float dist=length(toEye);
   // Independent scales advect downstream, with local speed and lateral shear.
@@ -118,9 +151,8 @@ void main(){
   vec4 mid=texture2D(flowSampler,flow*vec2(.275,.127)+drift-vec2(time*.014,time*.69));
   vec4 fine=texture2D(flowSampler,flow*vec2(.69,.49)+vec2(.28,.19)-vec2(time*.029,time*2.2));
   float detail=1.0-smoothstep(42.0,180.0,dist);
-  float shallow=1.0-smoothstep(.65,2.5,channelDepth(p));
   vec2 micro=(coarse.rg-.5)*.20+(mid.rg-.5)*.32+(fine.rg-.5)*.20*detail;
-  vec2 slope=vSlope+micro*(.65+rapid*.42);
+  vec2 slope=vSlope+micro*(.37+rapid*.63);
   // Preserve the broad geometry while filtering tiny waves into the distance.
   vec3 n=normalize(vec3(-slope.x,1.0,-slope.y));
   float shadow=getShadowMask();
@@ -159,7 +191,7 @@ void main(){
   travel=max(.045,channelDepth(hit)+vHeight)/vertical;
   hit=p+ray.xz*travel;
   float path=min(14.0,travel);
-  vec3 attenuation=exp(-vec3(.97,.36,.55)*path);
+  vec3 attenuation=exp(-vec3(1.15,.63,.78)*path);
   vec3 sediment=texture2D(bedSampler,hit*.19).rgb;
   #ifndef LOW_WATER
     vec3 grit=texture2D(bedSampler,hit*.57+vec2(.41,.23)).rgb;
@@ -172,25 +204,26 @@ void main(){
     caustic=smoothstep(.37,.80,a)*exp(-depth*1.75)*(.40+.60*shadow);
   }
   vec3 bed=sediment*(.64+.36*shadow)*(1.0+caustic*.70);
-  vec3 scatter=vec3(.018,.086,.072)*(.70+.30*shadow);
+  vec3 scatter=vec3(.014,.073,.066)*(.70+.30*shadow);
   scatter+=vec3(.008,.026,.022)*rapid;
   vec3 transmitted=bed*attenuation+scatter*(1.0-attenuation);
   // Turbulent water scatters a little more light at wave crests, without paint.
   float crest=smoothstep(.045,.24,vHeight-${WATER_LEVEL});
   transmitted+=vec3(.018,.036,.030)*crest*rapid*(.5+.5*shadow);
   vec3 color=mix(transmitted,reflected,fresnel);
-  float roughness=clamp(.12+rapid*.075+length(micro)*.10,.10,.27);
-  float glint=min(1.25,ggxSun(n,view,normalize(sunDirection),roughness)*2.6)*shadow;
+  float roughness=clamp(.14+rapid*.085+length(micro)*.10,.12,.30);
+  float glint=min(1.05,ggxSun(n,view,normalize(sunDirection),roughness)*2.3)*shadow;
   color+=sunColor*glint;
 
   // Aerated water: layered bubble networks, broken crest caps, foam rafts,
   // riverbank eddies and narrow trails downstream of real obstacles.
-  float lace=smoothstep(.26,.79,mid.b*.76+fine.b*.24);
+  float lace=smoothstep(.26,.79,mid.b*.56+fine.b*.44);
   float raft=smoothstep(.49,.73,coarse.a*.62+mid.a*.38);
   float breakup=smoothstep(.32,.62,mid.a*.68+fine.a*.32);
   float whitewater=rapid*smoothstep(.06,.47,crest+raft*.33);
   float foam=whitewater*(lace*.72+breakup*.16)*(.42+.58*raft);
-  foam+=rapid*crest*smoothstep(.45,.70,mid.a)*.44;
+  foam+=rapid*crest*smoothstep(.41,.70,mid.a)*.46;
+  foam+=rapid*raft*lace*.17;
   foam+=smoothstep(.77,.98,edge)*(1.0-smoothstep(.99,1.10,edge))*raft*(.12+.60*lace);
   // Wakes are asymmetric: upstream bow wave, downstream turbulent V and
   // recirculation. Logs use their transverse extent rather than a huge ring.
@@ -211,16 +244,30 @@ void main(){
     color*=1.0-.18*(1.0-smoothstep(.72,1.8,radial))*(1.0-fresnel);
   }
   vec2 boatDelta=p-boatPosition.xz;
-  if(abs(boatDelta.x)<9.0&&abs(boatDelta.y)<22.0){
+  if(abs(boatDelta.x)<12.0&&abs(boatDelta.y)<25.0){
     vec2 forward=vec2(sin(boatHeading),cos(boatHeading)),side=vec2(forward.y,-forward.x);
     float behind=-dot(boatDelta,forward),across=dot(boatDelta,side),speed=clamp(boatSpeed/11.0,0.0,1.0);
-    float wakeWidth=.32+max(behind,0.0)*.185;
-    float wr=abs(abs(across)-wakeWidth);
-    float wings=(1.0-smoothstep(.055,.30+max(0.0,behind)*.018,wr));
-    wings*=smoothstep(.2,1.8,behind)*(1.0-smoothstep(6.5,16.5,behind));
-    float tail=exp(-across*across/(.21+max(behind,0.0)*.075))*smoothstep(.95,2.0,behind)*(1.0-smoothstep(3.0,10.0,behind));
-    float prow=(1.0-smoothstep(.10,.38,abs(length(vec2(across*2.1,behind+1.4))-.66)))*(1.0-smoothstep(-.1,.2,behind));
-    foam+=speed*(wings*(.20+.58*lace)*breakup+tail*(.30+.55*lace)*raft+prow*.45*lace);
+    float wings=0.0,tail=0.0;
+    // Follow the curved path; older foam widens, fades and drifts downstream.
+    for(int i=0;i<${MAX_WAKE-1};i++){
+      if(i>=wakeCount-1)break;
+      vec4 a=wakeTrail[i],b=wakeTrail[i+1];
+      vec2 line=b.xy-a.xy;
+      float l2=dot(line,line);
+      if(l2<.012)continue;
+      float t=dot(p-a.xy,line)/l2;
+      if(t<-.07||t>1.07)continue;
+      float u=clamp(t,0.0,1.0),age=mix(a.z,b.z,u);
+      float d=length(p-mix(a.xy,b.xy,u)),flowSpeed=clamp(mix(a.w,b.w,u)/11.0,0.0,1.0);
+      float fade=smoothstep(.025,.14,age)*(1.0-smoothstep(1.2,2.25,age))*flowSpeed;
+      float width=.36+age*1.52;
+      float wing=1.0-smoothstep(.065,.23+age*.13,abs(d-width));
+      wings=max(wings,wing*fade);
+      tail=max(tail,exp(-d*d/(.20+age*.20))*fade*(1.0-smoothstep(.48,1.28,age)));
+    }
+    float prow=(1.0-smoothstep(.07,.32,abs(length(vec2(across*2.1,behind+1.4))-.66)))*(1.0-smoothstep(-.1,.2,behind));
+    float stern=exp(-across*across/.18)*smoothstep(.52,1.16,behind)*(1.0-smoothstep(1.6,3.1,behind));
+    foam+=wings*(.22+.58*lace)*breakup+tail*(.30+.55*lace)*raft+speed*(prow*.45*lace+stern*.38*lace);
   }
   foam=clamp(foam,0.0,.94);
   // Fine foam retains shadows and a blue-grey interior; sunlit bubble rims
@@ -296,11 +343,12 @@ class PlanarReflection {
 
 export class RiverWater {
   constructor(scene,sunDirection,quality='high'){
-    this.scene=scene;this.flow=createFlowTexture();this.bed=createBedTexture();this.reflection=new PlanarReflection();
+    this.scene=scene;this.flow=createFlowTexture();this.bed=createBedTexture();this.reflection=new PlanarReflection();this.wake=new WakeTrail();
     const uniforms=THREE.UniformsUtils.merge([THREE.UniformsLib.fog,THREE.UniformsLib.lights,{
       time:{value:0},textureMatrix:{value:new THREE.Matrix4()},mirrorSampler:{value:null},flowSampler:{value:null},bedSampler:{value:null},
       sunDirection:{value:sunDirection.clone()},sunColor:{value:new THREE.Color(0xffecd2)},eye:{value:new THREE.Vector3()},
       boatPosition:{value:new THREE.Vector3()},boatSpeed:{value:0},boatHeading:{value:0},liveReflection:{value:0},
+      wakeCount:{value:0},wakeTrail:{value:Array.from({length:MAX_WAKE},()=>new THREE.Vector4())},
       mirrorTexel:{value:new THREE.Vector2(1,1)},obstacleCount:{value:0},obstacles:{value:Array.from({length:MAX_OBSTACLES},()=>new THREE.Vector4())}
     }]);
     uniforms.flowSampler.value=this.flow;uniforms.bedSampler.value=this.bed;
@@ -335,6 +383,7 @@ export class RiverWater {
     const u=this.mesh.material.uniforms;
     u.time.value=time;if(camera)u.eye.value.copy(camera.position);
     u.boatPosition.value.set(state.x,0,state.z);u.boatSpeed.value=state.speed||0;u.boatHeading.value=(state.steer||0)*.19;
+    u.wakeCount.value=this.wake.update(time,state,u.wakeTrail.value);
     let i=0;
     for(const o of objects){
       if((o.type==='rock'||o.type==='log')&&o.z>state.z-30&&o.z<state.z+180&&i<MAX_OBSTACLES)
