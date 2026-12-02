@@ -45,7 +45,7 @@ try{
     renderer.water.update(renderer.time-age,{...state,z:zz,x:riverCenter(zz)+(x-center)+.8*(Math.cos(age*1.7)-1)},objects,renderer.camera);
   }
   for(let i=0;i<4;i++)renderer.update(.08,state,objects,'playing',.08);
-  window.__waterReview={ready:true,view,quality,z,rapid:rapidStrength(z),reflection:renderer.water.mesh.material.uniforms.liveReflection.value,crestCount:renderer.water.crests.mesh.count,wakeSamples:renderer.water.mesh.material.uniforms.wakeCount.value,...renderer.getStats()};
+  window.__waterReview={ready:true,view,quality,z,rapid:rapidStrength(z),reflection:renderer.water.mesh.material.uniforms.liveReflection.value,crestCount:renderer.water.crests.mesh.count,reflectionCaptures:renderer.water.reflectionBudget.captures,splashSites:renderer.water.crests.emissionSites.length,wakeSamples:renderer.water.mesh.material.uniforms.wakeCount.value,...renderer.getStats()};
 }catch(e){window.__waterReview={ready:false,view,error:String(e.stack||e)};throw e;}
 </script>
 </body>
