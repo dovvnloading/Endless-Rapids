@@ -249,7 +249,7 @@ export function buildTreeGeometry(variant,detail='near'){
     if(!high&&!mid&&l.j%3===1&&l.j!==l.count-1&&l.f<.85)continue;
     if(!high&&l.i%4===1&&l.j===l.count-1&&l.count>3)continue;
     const {origin,middle,tip,side,d,spread,f}=l;
-    if(high||(mid&&f<.78)){
+    if(high||(mid&&f<.59)){
       const radius=baseRadius*(.27-.17*f);
       b.tube([origin,middle,tip],[radius,radius*.57,.0011],4,.85+l.tone*.16);
     }
