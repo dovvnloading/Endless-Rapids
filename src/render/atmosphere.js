@@ -5,10 +5,8 @@ const skyFragment = /* glsl */`
 varying vec3 vDirection;
 uniform vec3 sunDirection;
 uniform float time;
+uniform sampler2D cloudSampler;
 #include <common>
-float hash(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-float noise(vec2 p) { vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.0),f.x),f.y); }
-float fbm(vec2 p) { return noise(p)*.52+noise(p*2.01)*.26+noise(p*4.02)*.13+noise(p*8.04)*.065; }
 void main() {
   vec3 dir = normalize(vDirection);
   float altitude = max(0.0,dir.y);
@@ -20,13 +18,37 @@ void main() {
   sky += vec3(1.0,.76,.42)*pow(sun,180.0)*.58;
   sky += vec3(3.5,2.8,1.7)*smoothstep(.99935,.99975,sun);
   vec2 p = dir.xz / max(dir.y+.09,.05)*1.3 + vec2(time*.001,0.0);
-  float cloud = fbm(p*.85+fbm(p*1.4)*.7);
+  float cloud = texture2D(cloudSampler, p * .10625).r;
   float clouds = smoothstep(.56,.77,cloud)*smoothstep(.02,.25,altitude);
   sky = mix(sky,vec3(.90,.90,.79),clouds*.63);
   gl_FragColor=vec4(sky,1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
+
+/** A periodic cloud field is baked once; the sky costs one filtered lookup. */
+function cloudTexture() {
+  const size=256, rng=random(76182), data=new Uint8Array(size*size);
+  const lattices=[4,8,16,32,64].map(period=>({period,values:Float32Array.from({length:period*period},()=>rng())}));
+  const sample=(field,u,v)=>{
+    const {period,values}=field,x=u*period,y=v*period,ix=Math.floor(x),iy=Math.floor(y);
+    let fx=x-ix,fy=y-iy;fx=fx*fx*(3-2*fx);fy=fy*fy*(3-2*fy);
+    const x0=((ix%period)+period)%period,y0=((iy%period)+period)%period,x1=(x0+1)%period,y1=(y0+1)%period;
+    const a=values[y0*period+x0]*(1-fx)+values[y0*period+x1]*fx;
+    const b=values[y1*period+x0]*(1-fx)+values[y1*period+x1]*fx;
+    return a*(1-fy)+b*fy;
+  };
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const u=x/size,v=y/size;
+    const warpX=(sample(lattices[0],u,v)-.5)*.09,warpY=(sample(lattices[0],u+.31,v+.67)-.5)*.09;
+    const field=sample(lattices[1],u+warpX,v+warpY)*.52+sample(lattices[2],u+warpX,v+warpY)*.26+sample(lattices[3],u+warpX,v+warpY)*.13+sample(lattices[4],u+warpX,v+warpY)*.065;
+    data[y*size+x]=Math.round(Math.max(0,Math.min(1,field))*255);
+  }
+  const texture=new THREE.DataTexture(data,size,size,THREE.RedFormat,THREE.UnsignedByteType);
+  texture.name='Precomputed seamless alpine cloud field';texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+  texture.magFilter=THREE.LinearFilter;texture.minFilter=THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps=true;texture.needsUpdate=true;return texture;
+}
 
 function mistTexture() {
   const size = 128, data = new Uint8Array(size*size*4);
@@ -42,8 +64,9 @@ function mistTexture() {
 export class Atmosphere {
   constructor(scene, sunDirection) {
     this.scene=scene;
+    this.cloudTexture=cloudTexture();
     this.sky=new THREE.Mesh(new THREE.SphereGeometry(1800,32,16),new THREE.ShaderMaterial({
-      uniforms:{sunDirection:{value:sunDirection},time:{value:0}},
+      uniforms:{sunDirection:{value:sunDirection},time:{value:0},cloudSampler:{value:this.cloudTexture}},
       vertexShader:'varying vec3 vDirection; void main(){ vDirection=position; vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position=p.xyww; }',
       fragmentShader:skyFragment,side:THREE.BackSide,depthWrite:false,fog:false,
     }));
@@ -81,5 +104,5 @@ export class Atmosphere {
     });
   }
   setQuality(quality) {this.mist.visible=quality!=='low';}
-  dispose(){ this.sky.geometry.dispose();this.sky.material.dispose();this.mistTexture.dispose(); for(const s of this.mist.children)s.material.dispose();for(const b of this.birds)b.material.dispose();this.birds[0]?.geometry.dispose(); }
+  dispose(){ this.sky.geometry.dispose();this.sky.material.dispose();this.cloudTexture.dispose();this.mistTexture.dispose(); for(const s of this.mist.children)s.material.dispose();for(const b of this.birds)b.material.dispose();this.birds[0]?.geometry.dispose(); }
 }

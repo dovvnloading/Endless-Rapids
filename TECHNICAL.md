@@ -12,12 +12,12 @@ Endless Rapids is a static browser game. Three.js renders the world; Vite bundle
 | `src/game/persistence.js` | Versioned settings and personal records, validation, and storage fallback |
 | `src/game/audio.js` | Gesture-started procedural ambience and event sounds |
 | `src/render/renderer.js` | Scene, light, camera, postprocessing, rendering quality, and subsystem coordination |
-| `src/render/world.js` | Streamed micro-voxel banks and forests, mountain backdrop, and distant birds |
+| `src/render/world.js` | Streamed micro-voxel banks and forests, smooth terrain, and mountain backdrop |
 | `src/render/water.js` | Reflective water, animated normal texture, surface displacement, foam, and wake |
 | `src/render/kayak.js` | Detailed kayak, paddler, rigging, paddle, and their animation |
 | `src/render/props.js` | Rendered obstacles, gates, and pickups |
 | `src/render/particles.js` | Spray, wake particles, and event bursts |
-| `src/render/atmosphere.js` | Procedural sky and mist |
+| `src/render/atmosphere.js` | Procedural sky, generated cloud field, mist, and distant birds |
 | `src/ui/interface.js`, `src/ui/style.css` | Menus, HUD, dialogs, results, event feedback, and touch controls |
 
 ## Coordinate system and time
@@ -50,7 +50,7 @@ Competitive records use expedition results. A free-paddle session increases the 
 
 The visual direction combines natural water and atmospheric light with fine, stepped voxel surfaces. Terrain and foliage use instanced geometry to share mesh data across many visible details. World chunks stream around the current river position. A slowly moving mountain backdrop provides long-range depth without extending the full terrain mesh to the horizon.
 
-The river uses a planar reflection pass and a custom shader. A locally generated wave-spectrum normal texture avoids a downloaded water texture. Surface displacement, Fresnel reflection, light highlights, bank/obstacle foam, and the kayak wake provide several independent visual motion cues. Warm directional light, hemisphere fill, soft shadows, distance fog, filmic tone mapping, and restrained bloom unify the scene.
+The river uses a planar reflection pass and a custom shader. A locally generated wave-spectrum normal texture avoids a downloaded water texture; its alpha channel stores seamless foam noise, replacing repeated procedural calculations in every water fragment. A separate small generated cloud texture supplies the slowly drifting sky. Surface displacement, Fresnel reflection, light highlights, bank/obstacle foam, and the kayak wake provide several independent visual motion cues. Warm directional light, hemisphere fill, soft shadows, distance fog, filmic tone mapping, and restrained bloom unify the scene.
 
 Graphics presets adjust resolution, water tessellation, reflection frequency, and scenery cost. The renderer also lowers internal resolution after sustained slow frames. This is a cost-control mechanism, not a guaranteed frame-rate target: GPU capability, browser driver, display resolution, and thermal throttling still matter. The low preset disables shadow, bloom, and live planar reflection passes while retaining the animated river surface, foam, spray, and game behavior. Only nearby terrain chunks cast shadows. The paused scene is redrawn only when its view or graphics settings change.
 
