@@ -1,4 +1,5 @@
 import { riverCenter, riverWidth } from '../game/river.js';
+import { hydraulicHeight, hydraulicFoam } from './hydraulics-texture.js';
 
 // The water surface, boat and spray use the same world-space wave field.
 // Radian frequencies, amplitudes in meters and advection in meters/second.
@@ -46,13 +47,13 @@ export function surfaceHeight(x,z,t){
   for(const [a,kx,kz,v,boost,phase] of waves){
     h+=a*(.40+boost+energy*.83)*Math.sin(u*kx+z*kz-t*kz*v+phase);
   }
-  // Standing hydraulic features remain anchored in the river while individual
-  // turbulent waves and foam travel downstream through them.
-  const phaseA=z*1.24+.53*u+1.14*Math.sin(z*.161+u*.31)+.65*Math.sin(u*.91+z*.043)+.37*Math.sin(t*1.7+z*.13);
-  const phaseB=z*1.82-.73*u+1.30*Math.sin(z*.097-u*.56)+.31*Math.sin(t*2.1-u*.43);
-  const core=1-smooth(.54,.98,edge);
-  h+=rapid*core*(.235*a*(Math.cos(phaseA)+.22*Math.cos(2*phaseA))+.175*b*(Math.cos(phaseB)+.20*Math.cos(2*phaseB)));
+  // Localized, warped hydraulic packets replace endless cosine crests.
+  // The static packets stay rooted while smaller traveling waves flow over them.
+  h+=energy*hydraulicHeight(u,z)*1.20;
   return WATER_LEVEL+h*bank;
+}
+export function breakerPotential(x,z){
+  return rapidEnergy(x,z)*hydraulicFoam(x-riverCenter(z),z);
 }
 export function surfaceSlope(x,z,t){
   const e=.055;
@@ -65,6 +66,7 @@ const gl=n=>Number.isInteger(n)?n.toFixed(1):String(n);
 const terms=waves.map(([a,kx,kz,v,boost,phase])=>
   `  h+=${gl(a)}*(.40+${gl(boost)}+energy*.83)*sin(u*${gl(kx)}+z*${gl(kz)}-t*${gl(kz)}*${gl(v)}+${gl(phase)});`).join('\n');
 export const waterFieldGLSL=`
+uniform sampler2D hydraulicSampler;
 float riverCenterAt(float z){return sin(z*.012)*8.0+sin(z*.0035+1.2)*11.0;}
 float riverWidthAt(float z){return 13.5+sin(z*.007+.9)*1.8;}
 float rapidStrength(float z){
@@ -81,6 +83,15 @@ float rapidEnergy(vec2 p){
   vec2 lane=hydraulicLanes(u,z);
   return rapidStrength(z)*(.26+.74*max(lane.x,lane.y))*(1.0-smoothstep(.72,1.06,edge));
 }
+vec2 hydraulicUV(vec2 p){
+  return vec2((p.x-riverCenterAt(p.y))/48.0+.5,p.y/512.0);
+}
+float hydraulicHeight(vec2 p){
+  return (texture2D(hydraulicSampler,hydraulicUV(p)).r-.5)/1.1;
+}
+float breakerPotential(vec2 p){
+  return rapidEnergy(p)*texture2D(hydraulicSampler,hydraulicUV(p)).a;
+}
 float channelDepth(vec2 p){
   float u=min(1.0,abs(p.x-riverCenterAt(p.y))/(riverWidthAt(p.y)+.20));
   float shelf=pow(max(0.0,1.0-u),1.48);
@@ -93,10 +104,7 @@ float waveHeight(vec2 p,float t){
   float rapid=rapidStrength(z),energy=rapid*(.26+.74*max(lane.x,lane.y))*(1.0-smoothstep(.72,1.06,edge));
   float bank=1.0-smoothstep(.78,1.10,edge),h=0.0;
 ${terms}
-  float phaseA=z*1.24+.53*u+1.14*sin(z*.161+u*.31)+.65*sin(u*.91+z*.043)+.37*sin(t*1.7+z*.13);
-  float phaseB=z*1.82-.73*u+1.30*sin(z*.097-u*.56)+.31*sin(t*2.1-u*.43);
-  float core=1.0-smoothstep(.54,.98,edge);
-  h+=rapid*core*(.235*lane.x*(cos(phaseA)+.22*cos(2.0*phaseA))+.175*lane.y*(cos(phaseB)+.20*cos(2.0*phaseB)));
+  h+=energy*hydraulicHeight(p)*1.20;
   return ${gl(WATER_LEVEL)}+h*bank;
 }
 vec2 waveSlope(vec2 p,float t){
