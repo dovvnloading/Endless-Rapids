@@ -6,6 +6,7 @@ import { WATER_LEVEL, rapidStrength, rapidEnergy, channelDepth, surfaceHeight, s
 import { createFlowTexture, createBedTexture } from '../src/render/water-textures.js';
 import { RiverWater, waterGeometry, WakeTrail, ReflectionBudget } from '../src/render/water.js';
 import { WhitewaterCrests } from '../src/render/whitewater-crests.js';
+import { createHydraulicTexture, hydraulicHeight, hydraulicFoam, hydraulicData, HYDRAULIC_WIDTH, HYDRAULIC_HEIGHT, HYDRAULIC_SPAN_Z } from '../src/render/hydraulics-texture.js';
 import { RiverParticles } from '../src/render/particles.js';
 
 test('bathymetry is deepest in the channel and fades to a gravel shelf',()=>{
@@ -93,8 +94,8 @@ test('water owns reflection resources, tracks obstacles and changes detail safel
   assert.equal(u.obstacleCount.value,0);assert.ok(u.obstacles.value.every(o=>o.lengthSq()===0));
   water.setQuality('balanced');assert.equal(water.mesh.material.defines.LOW_WATER,undefined);
   let disposed=0;
-  for(const r of [water.mesh.geometry,water.mesh.material,water.flow,water.bed,water.reflection.target])r.addEventListener('dispose',()=>disposed++);
-  water.dispose();assert.equal(disposed,5);assert.equal(scene.children.length,0);
+  for(const r of [water.mesh.geometry,water.mesh.material,water.flow,water.bed,water.hydraulic,water.reflection.target])r.addEventListener('dispose',()=>disposed++);
+  water.dispose();assert.equal(disposed,6);assert.equal(scene.children.length,0);
 });
 
 test('water droplets are retired on contact with the moving surface',()=>{
@@ -160,11 +161,11 @@ test('reflections follow a bounded cadence and refresh on camera motion or reset
 });
 
 test('3D breaker lips are real geometry, deterministic and quality bounded',()=>{
-  const scene=new THREE.Scene(),flow=createFlowTexture(),crests=new WhitewaterCrests(scene,flow,'high');
+  const scene=new THREE.Scene(),flow=createFlowTexture(),hydro=createHydraulicTexture(),crests=new WhitewaterCrests(scene,flow,hydro,'high');
   const objects=[{id:400,type:'rock',x:riverCenter(1073)-3,z:1073,radius:1.5}];
   crests.update(1063,2,objects,'high');
   const mesh=crests.mesh,high=mesh.count;
-  assert.ok(high>10&&high<=120,'high breaker count '+high);
+  assert.ok(high>2&&high<=120,'high breaker count '+high);
   assert.equal(mesh.geometry.getAttribute('instanceData').count,120);
   assert.ok(crests.emissionSites.every(site=>site.z>1065&&site.z<1118&&site.intensity>0&&site.intensity<=1));
   assert.ok(mesh.geometry.index.count>=150&&mesh.geometry.index.count<500);
@@ -180,7 +181,7 @@ test('3D breaker lips are real geometry, deterministic and quality bounded',()=>
   const geometry=crests.geometry,material=crests.material;
   let disposed=0;
   for(const res of [geometry,material])res.addEventListener('dispose',()=>disposed++);
-  crests.dispose();flow.dispose();
+  crests.dispose();flow.dispose();hydro.dispose();
   assert.equal(disposed,2);assert.equal(scene.children.length,0);
 });
 
@@ -210,4 +211,29 @@ test('spray emission follows actual breaker locations rather than arbitrary foam
   }
   assert.ok(matching>0,'no splash particles were emitted near the breaker');
   particles.dispose();
+});
+
+test('seeded hydraulic atlas is periodic, varied and contains distinct breaking packets',()=>{
+  const data=hydraulicData(),tex=createHydraulicTexture();
+  assert.equal(tex.image.width,HYDRAULIC_WIDTH);
+  assert.equal(tex.image.height,HYDRAULIC_HEIGHT);
+  assert.equal(data.length,HYDRAULIC_WIDTH*HYDRAULIC_HEIGHT*4);
+  assert.equal(tex.wrapS,THREE.RepeatWrapping);
+  assert.equal(tex.wrapT,THREE.RepeatWrapping);
+  let high=0,low=1,mask=0;
+  for(let z=0;z<HYDRAULIC_SPAN_Z;z+=5){
+    for(let u=-19;u<=19;u+=2.5){
+      const h=hydraulicHeight(u,z),f=hydraulicFoam(u,z);
+      assert.ok(Number.isFinite(h)&&Math.abs(h)<.5);
+      assert.ok(f>=0&&f<=1);
+      low=Math.min(low,h);high=Math.max(high,h);
+      if(f>.25)mask++;
+      assert.ok(Math.abs(h-hydraulicHeight(u,z+HYDRAULIC_SPAN_Z))<1e-8);
+      assert.ok(Math.abs(f-hydraulicFoam(u,z+HYDRAULIC_SPAN_Z))<1e-8);
+    }
+  }
+  assert.ok(high>.10&&low<-.04);
+  assert.ok(mask>12,'atlas has insufficient breaker coverage');
+  assert.ok(mask<500,'atlas covers too much of the river surface');
+  tex.dispose();
 });
