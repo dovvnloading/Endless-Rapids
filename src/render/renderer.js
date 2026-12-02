@@ -70,7 +70,7 @@ export class GameRenderer {
     if(event.type==='hit'){this.hitShake=.4;this.particles.burst(event.x??this.kayak.group.position.x,event.z??this.kayak.group.position.z,'hit');}
     if(event.type==='gate'||event.type==='pickup')this.particles.burst(event.x??this.kayak.group.position.x,event.z??this.kayak.group.position.z,'gate');
   }
-  reset(){this.transition=0;this.hitShake=0;}
+  reset(){this.transition=0;this.hitShake=0;this.water?.reset();}
   update(dt,state,objects,screen='playing',frameDt=dt) {
     if(screen==='paused'&&this.lastScreen==='paused'&&!this.needsRender)return;
     const frameStart=performance.now();
