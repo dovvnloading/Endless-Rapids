@@ -262,12 +262,13 @@ void main(){
     // obstruction's downstream shear layer rather than uniform halo rings.
     float whirl=0.0;
     if(d.y>r*.15&&d.y<r+8.0){
-      for(int side=-1;side<=1;side+=2){
-        vec2 centre=vec2(float(side)*wide*.69,r+2.8+float(side)*.45);
+      for(int sideIndex=0;sideIndex<2;sideIndex++){
+        float handed=sideIndex==0?-1.0:1.0;
+        vec2 centre=vec2(handed*wide*.69,r+2.8+handed*.45);
         vec2 e=(d-centre)/vec2(wide*.85+.7,r+2.0);
         float rr=length(e),theta=atan(e.y,e.x);
         float band=exp(-pow((rr-.48)*3.0,2.0))*(1.0-smoothstep(.67,1.1,rr));
-        float filament=.5+.5*sin(theta*3.0-float(side)*time*1.43-rr*8.0+coarse.a*3.1);
+        float filament=.5+.5*sin(theta*3.0-handed*time*1.43-rr*8.0+coarse.a*3.1);
         whirl+=band*smoothstep(.45,.83,filament)*breakup;
       }
     }
