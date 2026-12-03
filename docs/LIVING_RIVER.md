@@ -15,10 +15,11 @@ targets current `main`; the existing atmospheric-horizon PR remains independent.
 ## Creative pillars
 
 1. **Inhabited, with room to breathe.** Human scenes and wildlife alternate with
-   quiet stretches. Seeded placement, bank choice, poses, details, and biome
+   quiet stretches. Seeded placement, bank choice, animation phases, and biome
    weights give repeat outings a different rhythm.
-2. **Small stories in motion.** Fishing rods and lines move, a ranger acknowledges a passing
-   boat, smoke drifts from a contained campfire, deer turn, and birds take flight.
+2. **Small stories in motion.** Fishing rods and lines move, a ranger acknowledges
+   a passing boat, smoke drifts from a contained campfire, deer turn, and birds
+   take flight.
 3. **Folklore with a setup.** Oversized footprints foreshadow a rare Bigfoot
    encounter. A shaggy silhouette peers from the bank and retreats into the
    forest. Seeded opportunities make the mystery findable and replayable.
@@ -100,12 +101,41 @@ without changing competitive bests.
 - [x] Assets: all ten scenes build with finite geometry and transforms; quality
   changes and disposal preserve bounded resource ownership.
 - [x] Full existing test suite and production build.
-- [ ] Real WebGL inspection of human, wildlife and Bigfoot scenes across high,
-  balanced and performance settings.
-- [ ] Browser checks: launch, feedback, journal, keyboard/touch, pause/resume,
-  retry, results, narrow-screen layout and storage reload.
-- [ ] Push final source, verification notes, and remaining limitations to the PR.
+- [x] Real WebGL captures of all ten scenes, Bigfoot retreat, angler and Bigfoot
+  kayak views, plus representative balanced and performance frames.
+- [x] Automated Chrome checks: launch, natural discovery, journal, keyboard focus,
+  pause/resume, narrow-screen layout and storage reload.
+- [x] Push final source, verification notes, and remaining limitations to the PR.
   Keep the PR open for review; do not merge or publish automatically.
+
+### Verified result and remaining hands-on review
+
+Source checkpoint `3c2607e407124dc0c1240257fef93a9c87d8cdbd` passes
+[82 tests and the production build](https://github.com/dovvnloading/Endless-Rapids/actions/runs/47011975097).
+The [Living River Chrome review](https://github.com/dovvnloading/Endless-Rapids/actions/runs/47011975042)
+passes all 15 scene cases and saves 19 screenshots, with no recorded runtime,
+console, or shader errors. Its
+[screenshot and diagnostic artifact](https://github.com/dovvnloading/Endless-Rapids/actions/runs/47011975042/artifacts/15676030291)
+contains the complete review. Forest regression captures also
+[pass](https://github.com/dovvnloading/Endless-Rapids/actions/runs/47011975082),
+and whitewater regression captures
+[pass](https://github.com/dovvnloading/Endless-Rapids/actions/runs/47011975105).
+
+The UI check discovers the opening angler through normal Free paddle movement,
+opens the journal with **J**, wraps **Tab** and **Shift+Tab** inside the dialog,
+closes with **Escape**, checks that the paused river remains still, and resumes
+movement. Reopening notes does not duplicate discoveries. The 1440 × 900 desktop
+and 390 × 844 mobile layouts fit the viewport without horizontal overflow, and a
+reload retains the observed angler and all ten journal cards. The final captures
+were inspected: Bigfoot is visible beside his cedar from the kayak, scene props
+sit on cleared banks, and both journal layouts remain readable.
+
+The workspace's managed preview relay is unavailable, so the browser evidence
+comes from Chrome in CI. These software-renderer captures do not establish
+real-device frame rates, physical touch handling, or sound quality. Hands-on
+phone/tablet steering, sustained play through results/retry, and headphone
+balance remain useful reviewer checks. Deterministic retry, observation
+lifecycle, persistence fallbacks, and audio node cleanup have automated tests.
 
 ## Expansion hooks after this release
 
@@ -128,7 +158,7 @@ directions, not promises hidden in this PR's scope.
 - **Visual review infrastructure:** the workspace's managed preview relay is
   unavailable. Add repeatable WebGL captures and UI smoke checks to GitHub
   Actions; do not claim local interactive browser verification.
-- **Complete implementation:** all ten animated scenes, journal integration,
+- **Complete implementation:** all ten scenes, procedural animation, journal integration,
   grounded clearings, results counts, audio cues, and review tools are connected.
   All 82 tests pass. The production build succeeds with a separate cacheable
   Three.js engine chunk and no oversized-chunk warning. Visual and UI CI review
@@ -140,3 +170,8 @@ directions, not promises hidden in this PR's scope.
   Visual inspection also moves Bigfoot slightly riverward to clarify his initial
   silhouette. The next review adds a kayak-camera Bigfoot frame and gives natural
   gameplay more time on the software renderer.
+- **Verified release candidate:** the repeat review passes all 15 scene cases
+  and the complete journal flow, producing 19 screenshots. The focus leak is
+  resolved, the kayak view confirms Bigfoot's visibility, and both journal
+  layouts pass inspection. The source is saved on the open PR with the plan,
+  regression checks, reproduction tools, and explicit review limitations.
