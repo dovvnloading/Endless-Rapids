@@ -105,7 +105,7 @@ function deer(a,root,name,x,z,size){
 function makeDeer(a,root){deer(a,root,'deer-doe',-.6,0,1);deer(a,root,'deer-fawn',.85,-.7,.62);const grazing=a.group(root,'deer-grazing',-.3,.02,.5,true),p=a.builder(grazing,'Trampled grasses beside a drinking place');for(let i=0;i<9;i++)p.cone('moss',Math.sin(i*2)*.7,.12,Math.cos(i*2)*.4,.045,.3,.035,Math.sin(i)*.4,0,.2);p.finish(false);}
 function otter(a,root,name,x,z,size){
   const animal=a.group(root,name,x,.08,z,true);animal.scale.setScalar(size);const b=a.builder(animal,'River otter with tapered tail and whiskered face');
-  b.sphere('otter',0,.23,0,.19,.22,.52);b.sphere('deerLight',0,.22,.38,.15,.15,.2);b.sphere('otter',0,.37,.46,.19,.16,.19);b.sphere('deerLight',0,.31,.61,.13,.08,.07);b.sphere('black',0,.34,.665,.04,.026,.025);b.cone('otter',0,.16,-.73,.15,.73,.13,Math.PI/2+.14);
+  b.sphere('otter',0,.23,0,.19,.22,.52);b.sphere('deerLight',0,.22,.38,.15,.15,.2);b.sphere('otter',0,.37,.46,.19,.16,.19);b.sphere('deerLight',0,.31,.61,.13,.08,.07);b.sphere('black',0,.34,.665,.04,.026,.025);b.cone('otter',0,.16,-.73,.15,.73,.13,-Math.PI/2-.14);
   for(const side of [-1,1]){b.sphere('otter',side*.16,.46,.43,.055,.06,.042);b.sphere('black',side*.096,.4,.61,.025,.025,.015);for(const end of [-1,1])b.sphere('otter',side*.22,.08,end*.28,.11,.07,.17,0,side*.4);for(let i=0;i<3;i++)b.rod('cream',[side*.08,.32,.64],[side*.26,.31+i*.025,.63-i*.028],.004);}b.finish();return animal;
 }
 function makeOtters(a,root){
@@ -115,7 +115,7 @@ function makeOtters(a,root){
 function makeHeron(a,root){
   const actor=a.group(root,'heron-bird',0,.05,0,true),body=a.builder(actor,'Blue heron long legs and slate plumage');
   for(const side of [-1,1]){body.rod('dark',[side*.075,.75,0],[side*.09,.36,-.055],.019);body.rod('dark',[side*.09,.36,-.055],[side*.085,.025,.035],.015);for(let i=-1;i<=1;i++)body.rod('dark',[side*.085,.025,.035],[side*.085+i*.04,.02,.22],.009);}
-  body.sphere('blue',0,.91,-.04,.19,.28,.4,-.2);body.cone('dark',0,.91,-.43,.12,.36,.11,Math.PI/2);body.finish();
+  body.sphere('blue',0,.91,-.04,.19,.28,.4,-.2);body.cone('dark',0,.91,-.43,.12,.36,.11,-Math.PI/2);body.finish();
   const head=a.group(actor,'heron-head',0,1.04,.22),h=a.builder(head,'S-curved ivory neck, crest and pointed bill');h.rod('cream',[0,0,0],[0,.28,-.02],.065);h.rod('cream',[0,.28,-.02],[0,.48,.12],.053);h.sphere('cream',0,.5,.15,.085,.09,.13);h.cone('canvas',0,.49,.39,.043,.35,.043,Math.PI/2);h.rod('dark',[0,.55,.16],[0,.57,-.1],.022);for(const side of [-1,1])h.sphere('black',side*.068,.52,.21,.016,.017,.018);h.finish();
   for(const side of [-1,1]){const wing=a.group(actor,`heron-wing-${side}`,side*.12,1.02,-.1),w=a.builder(wing,'Layered flight feathers');w.sphere('blue',side*.18,-.04,-.08,.25,.1,.39,0,side*-.5);for(let i=0;i<7;i++)w.sphere(i%2?'dark':'blue',side*(.29+i*.07),-.07,-.2-i*.045,.08,.035,.27,0,side*-.45);w.finish();}
   const stones=a.group(root,'heron-stones',0,.02,.1,true),s=a.builder(stones,'Smooth stones at the wading shelf');s.stone('stone',0,.04,0,.45,.1,.4);s.stone('moss',.7,.06,-.25,.27,.15,.3);s.finish();
@@ -132,6 +132,7 @@ function makeCabin(a,root){
   const house=a.group(root,'cabin-house',0,.18,-.8,true),p=a.builder(house,'Fishing cabin with plank siding, stone piers and cedar roof');
   for(const x of [-1.5,1.5])for(const z of [-1.3,1.3])p.stone('stone',x,.07,z,.35,.32,.34);p.box('darkWood',0,.27,0,3.4,.22,3);
   for(let i=0;i<12;i++){const y=.45+i*.155,c=i%3?'wood':'end';p.box(c,-1.58,y,0,.14,.145,3);p.box(c,1.58,y,0,.14,.145,3);p.box(c,0,y,-1.43,3.2,.145,.14);p.box(c,-.88,y,1.43,1.4,.145,.14);p.box(c,1.2,y,1.43,.75,.145,.14);}
+  for(let i=0;i<7;i++)for(const z of [-1.43,1.43])p.box(i%2?'wood':'end',0,2.29+i*.13,z,3.2-i*.43,.135,.14);
   for(const side of [-1,1])p.box('darkWood',side*.88,2.65,0,2.12,.13,3.65,0,0,side*-.5);p.box('end',0,3.17,0,.14,.14,3.75);p.box('dark',.35,1.15,1.5,.85,1.72,.12);
   for(let i=0;i<5;i++)p.box('olive',.01+i*.17,1.13,1.58,.16,1.67,.04);p.sphere('metal',.64,1.12,1.63,.035);
   p.box('cream',-.85,1.5,1.54,.83,.78,.07);p.box('blue',-.85,1.5,1.585,.66,.61,.04);p.box('end',-.85,1.5,1.62,.05,.67,.03);p.box('end',-.85,1.5,1.62,.71,.05,.03);p.box('rust',-.85,1.05,1.69,.88,.16,.28);

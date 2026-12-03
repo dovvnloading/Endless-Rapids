@@ -91,15 +91,15 @@ without changing competitive bests.
 
 ## Verification gates
 
-- [ ] Catalog/generation: deterministic seed, distinct seeds, biome variety,
+- [x] Catalog/generation: deterministic seed, distinct seeds, biome variety,
   spacing, safe-bank placement, rare-event/clue relationship.
-- [ ] Lifecycle: one discovery per site, no title/pause discoveries, deterministic
+- [x] Lifecycle: one discovery per site, no title/pause discoveries, deterministic
   retry, bounded memory during long journeys.
-- [ ] Persistence: malformed/unknown data, bounds, storage failure, no changes to
+- [x] Persistence: malformed/unknown data, bounds, storage failure, no changes to
   competitive records.
-- [ ] Assets: all ten scenes build with finite geometry and transforms; quality
+- [x] Assets: all ten scenes build with finite geometry and transforms; quality
   changes and disposal preserve bounded resource ownership.
-- [ ] Full existing test suite and production build.
+- [x] Full existing test suite and production build.
 - [ ] Real WebGL inspection of human, wildlife and Bigfoot scenes across high,
   balanced and performance settings.
 - [ ] Browser checks: launch, feedback, journal, keyboard/touch, pause/resume,
@@ -118,3 +118,18 @@ directions, not promises hidden in this PR's scope.
 
 - **Plan:** scope, content catalog, integration boundaries, and release gates
   recorded before implementation.
+- **Encounter system:** seeded placement, all ten catalog entries, bounded
+  streaming and observations; twelve focused tests pass.
+- **Journal and sound:** journal persistence, accessible UI and bank-local sound
+  cues saved to the PR branch; the checkpoint passes GitHub's build workflow.
+- **Integration:** clearings preserve terrain and unaffected random placement;
+  only scene-adjacent chunks rebuild. Discovery lifecycle and audio cleanup are
+  covered. All 75 tests present at this stage pass locally.
+- **Visual review infrastructure:** the workspace's managed preview relay is
+  unavailable. Add repeatable WebGL captures and UI smoke checks to GitHub
+  Actions; do not claim local interactive browser verification.
+- **Complete implementation:** all ten animated scenes, journal integration,
+  grounded clearings, results counts, audio cues, and review tools are connected.
+  All 82 tests pass. The production build succeeds with a separate cacheable
+  Three.js engine chunk and no oversized-chunk warning. Visual and UI CI review
+  is the remaining gate.

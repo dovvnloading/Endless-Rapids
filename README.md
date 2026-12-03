@@ -18,6 +18,7 @@ Choose **Expedition** for an endless score chase, or **Free paddle** to explore 
 | Surge | Hold **Space** or **Shift**; release to recover stamina |
 | Brace / slow down | Hold **S** or **Down** |
 | Pause / resume | **Esc** or **P** |
+| Open field journal / pause | **J**, or the book icon |
 | Toggle sound | **M** |
 | Fullscreen | **F** |
 
@@ -32,6 +33,25 @@ Touch controls provide steering, surge, and bracing. The in-game field guide exp
 - **Changing reaches:** Alpine Reach, Granite Gorge, and Amber Wilds cycle as your expedition continues. The current becomes faster with distance.
 
 Personal bests and preferences stay on the current browser. Free paddle counts as an outing and leaves competitive records unchanged. If browser storage is unavailable, the game retains these values for the current session.
+
+### A living river
+
+Look beyond the next gate. Fishermen work the quiet seams, camps tuck into the
+trees, a ranger watches the trail, and a weathered cabin overlooks the water.
+Deer, river otters, and herons react as you pass. Cairns mark earlier journeys;
+oversized tracks may lead to a fleeting encounter with the forest's most elusive
+resident.
+
+Ten encounter types fill a **field journal** across both expedition and free
+paddle. Sightings are recorded automatically as you approach—keep your safe line
+on the river. Press **J** or select the book icon to pause and read your notes.
+The journal keeps first/latest observation distances and sighting counts on this
+browser, with an in-memory fallback when saving is unavailable. Discoveries do
+not change competitive scores or hull condition.
+
+Each run seed reproduces its scenery as well as its course. Encounters use small
+bank clearings, biome-weighted variety, and approach reactions. Every graphics
+preset retains the same characters and discoveries.
 
 ## Graphics and sound
 
@@ -73,6 +93,7 @@ Vite uses relative asset URLs (`base: './'`), so the build works under `/Endless
 ## Inside the project
 
 - [Design and production plan](docs/DESIGN.md)
+- [Living River expansion plan and verification](docs/LIVING_RIVER.md)
 - [Technical architecture and extension guide](TECHNICAL.md)
 - `src/game/`: deterministic simulation, course generation, soundscape, and persistence.
 - `src/render/`: Three.js terrain, reflective water, kayak, atmosphere, props, and particles.

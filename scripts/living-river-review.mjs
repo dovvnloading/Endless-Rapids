@@ -1,0 +1,304 @@
+// Real WebGL screenshots and journal smoke checks using runner-provided Chrome.
+// No browser automation package or external runtime asset service is required.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, writeFile, mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const output = 'living-river-review-output';
+const port = 4177;
+const origin = `http://127.0.0.1:${port}`;
+const deadline = Date.now() + 9 * 60 * 1000;
+const profile = await mkdtemp(join(tmpdir(), 'rapids-living-river-'));
+const views = ['angler', 'camp', 'deer', 'otters', 'heron', 'ranger', 'cabin', 'cairn', 'tracks', 'bigfoot'];
+const scenes = [
+  ...views.map(view => ({ name: view, view, quality: 'high', camera: 'study', reaction: .3 })),
+  { name: 'bigfoot-retreat', view: 'bigfoot', quality: 'high', camera: 'study', reaction: .9 },
+  { name: 'angler-kayak', view: 'angler', quality: 'high', camera: 'kayak', reaction: .3 },
+  { name: 'angler-balanced', view: 'angler', quality: 'balanced', camera: 'study', reaction: .3 },
+  { name: 'angler-low', view: 'angler', quality: 'low', camera: 'study', reaction: .3 },
+];
+const errors = [], results = [], pending = new Map();
+let chrome, ws, nextId = 0, stage = 'startup', chromeOutput = '', serverOutput = '';
+let serverExit = null, chromeExit = null, processError = null;
+let viewport = { width: 1440, height: 900 };
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'] });
+for (const stream of [server.stdout, server.stderr]) stream.on('data', data => { serverOutput = (serverOutput + data).slice(-6000); });
+server.on('error', error => { processError = error; });
+server.on('exit', (code, signal) => { serverExit = { code, signal }; });
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function checkHealth() {
+  if (errors.length) throw Error(`${stage}: browser errors: ${JSON.stringify(errors)}`);
+  if (processError) throw processError;
+  if (serverExit) throw Error(`Vite stopped: ${JSON.stringify(serverExit)}`);
+  if (chromeExit) throw Error(`Chrome stopped: ${JSON.stringify(chromeExit)}`);
+  if (Date.now() >= deadline) throw Error(`Overall review deadline exceeded at ${stage}`);
+}
+
+async function until(predicate, timeout, label) {
+  const end = Math.min(deadline, Date.now() + timeout);
+  let lastError;
+  while (Date.now() < end) {
+    checkHealth();
+    try {
+      const result = await predicate();
+      if (result) return result;
+    } catch (error) {
+      // Navigation may briefly invalidate a JavaScript execution context.
+      // Page exceptions and shader failures are rejected by checkHealth.
+      lastError = error;
+    }
+    await delay(200);
+  }
+  throw Error(`Timed out waiting for ${label}${lastError ? ': ' + lastError.message : ''}`);
+}
+
+function send(method, params = {}) {
+  return new Promise((resolve, reject) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return reject(Error(`Browser unavailable: ${method}`));
+    const id = ++nextId;
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(Error(`CDP timeout at ${stage}: ${method}`));
+    }, Math.max(1, Math.min(60000, deadline - Date.now())));
+    pending.set(id, { resolve, reject, timer });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+}
+
+async function evaluate(expression, options = {}) {
+  const response = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, ...options });
+  if (response.exceptionDetails) throw Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text);
+  return response.result?.value;
+}
+
+async function key(code, keyValue, virtualKeyCode, modifiers = 0) {
+  await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', code, key: keyValue, windowsVirtualKeyCode: virtualKeyCode, modifiers });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', code, key: keyValue, windowsVirtualKeyCode: virtualKeyCode, modifiers });
+}
+
+async function click(selector) {
+  await evaluate(`(() => {
+    const button = document.querySelector(${JSON.stringify(selector)});
+    if (!button || button.disabled || !button.getClientRects().length) throw Error('Unavailable control: ' + ${JSON.stringify(selector)});
+    button.click();
+  })()`, { userGesture: true });
+}
+
+async function settle() {
+  await evaluate('document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))');
+  checkHealth();
+}
+
+async function setViewport(width, height, mobile = false) {
+  viewport = { width, height };
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+  await send('Emulation.setTouchEmulationEnabled', { enabled: mobile, maxTouchPoints: 1 });
+}
+
+async function saveSummary(complete = false, failure = null) {
+  await writeFile(join(output, 'summary.json'), JSON.stringify({ complete, stage, failure, errors, results }, null, 2));
+}
+
+async function capture(name, metadata = {}) {
+  checkHealth();
+  await settle();
+  const screenshot = await send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+  await writeFile(join(output, `${name}.png`), Buffer.from(screenshot.data, 'base64'));
+  const entry = { name, viewport: { ...viewport }, ...metadata };
+  results.push(entry);
+  await saveSummary();
+  console.log('LIVING_RIVER_RENDER ' + JSON.stringify(entry));
+  // Compact previews remain inspectable when only CI logs are available.
+  const jpeg = await send('Page.captureScreenshot', { format: 'jpeg', quality: 58, fromSurface: true, clip: { x: 0, y: 0, ...viewport, scale: .6 } });
+  console.log(`::group::Living River ${name} preview`);
+  for (let offset = 0; offset < jpeg.data.length; offset += 3500) console.log(`LIVING_RIVER_JPEG ${name} ${jpeg.data.slice(offset, offset + 3500)}`);
+  console.log('::endgroup::');
+  checkHealth();
+}
+
+async function journalState(expectedScreen = 'paused') {
+  const details = await evaluate(`(() => {
+    const dialog = document.getElementById('journal-dialog');
+    const bounds = dialog.getBoundingClientRect();
+    const state = window.__ENDLESS_RAPIDS__.getState();
+    const journal = window.__ENDLESS_RAPIDS__.getJournal();
+    return {
+      screen: state.screen, z: state.z, sightings: state.sightings || 0,
+      open: dialog.open, focusedInside: dialog.contains(document.activeElement),
+      cards: dialog.querySelectorAll('.journal-entry').length,
+      discoveredCards: dialog.querySelectorAll('.journal-entry.discovered').length,
+      progress: Number(dialog.querySelector('[role="progressbar"]').getAttribute('aria-valuenow')),
+      outingCount: Number(dialog.querySelector('[data-value="journal-outing-count"]').textContent.replaceAll(',', '')),
+      horizontalOverflow: document.documentElement.scrollWidth > innerWidth + 1 || dialog.scrollWidth > dialog.clientWidth + 1,
+      insideViewport: bounds.left >= -1 && bounds.right <= innerWidth + 1 && bounds.top >= -1 && bounds.bottom <= innerHeight + 1,
+      journal
+    };
+  })()`);
+  assert.equal(details.screen, expectedScreen, 'Journal must preserve the expected game screen');
+  assert.equal(details.open, true, 'Journal must be a visible native dialog');
+  assert.equal(details.focusedInside, true, 'Keyboard focus must remain inside the journal');
+  assert.equal(details.cards, views.length, 'Journal must contain every encounter kind');
+  assert.ok(details.discoveredCards >= 1, 'The encountered angler must be discovered');
+  assert.equal(details.discoveredCards, details.journal.discovered, 'Cards and persisted discoveries must agree');
+  assert.equal(details.progress, details.journal.discovered, 'Accessible progress must match discoveries');
+  if (expectedScreen === 'paused') assert.equal(details.outingCount, details.sightings, 'Outing count must match the game');
+  assert.equal(details.horizontalOverflow, false, 'Journal must not overflow horizontally');
+  assert.equal(details.insideViewport, true, 'Journal must fit inside the viewport');
+  assert.ok(details.journal.entries.angler?.count >= 1, 'The opening angler must persist in the journal');
+  return details;
+}
+
+try {
+  await mkdir(output, { recursive: true });
+  await until(async () => (await fetch(origin + '/tools/living-river-review.html', { signal: AbortSignal.timeout(5000) })).ok, 20000, 'Vite');
+  chrome = spawn(process.env.CHROME_BIN || 'google-chrome', ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--no-first-run', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  for (const stream of [chrome.stdout, chrome.stderr]) stream.on('data', data => { chromeOutput = (chromeOutput + data).slice(-8000); });
+  chrome.on('error', error => { processError = error; });
+  chrome.on('exit', (code, signal) => { chromeExit = { code, signal }; });
+  const debugPort = await until(async () => Number((await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]), 20000, 'Chrome');
+  const tabs = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
+  const tab = tabs.find(candidate => candidate.type === 'page');
+  assert.ok(tab, 'Chrome did not open a page');
+  ws = new WebSocket(tab.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error('Chrome connection timed out')), 15000);
+    ws.addEventListener('open', () => { clearTimeout(timer); resolve(); }, { once: true });
+    ws.addEventListener('error', error => { clearTimeout(timer); reject(error); }, { once: true });
+  });
+  const recordError = message => {
+    if (errors.length < 30 && !errors.some(error => error.stage === stage && error.message === message)) errors.push({ stage, message });
+  };
+  ws.addEventListener('message', event => {
+    const message = JSON.parse(event.data);
+    if (message.id && pending.has(message.id)) {
+      const { resolve, reject, timer } = pending.get(message.id);
+      clearTimeout(timer); pending.delete(message.id);
+      if (message.error) reject(Error(JSON.stringify(message.error)));
+      else resolve(message.result);
+    }
+    if (message.method === 'Runtime.exceptionThrown') recordError(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text);
+    if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') recordError(message.params.args.map(arg => arg.value ?? arg.description ?? '').join(' '));
+    if (message.method === 'Log.entryAdded' && /shader.*(?:error|fail)|error.*shader|webgl.*invalid/i.test(message.params.entry.text)) recordError(message.params.entry.text);
+  });
+  ws.addEventListener('close', () => {
+    for (const { reject, timer } of pending.values()) { clearTimeout(timer); reject(Error('Chrome connection closed')); }
+    pending.clear();
+  });
+  await send('Runtime.enable');
+  await send('Page.enable');
+  await send('Log.enable');
+  await setViewport(1440, 900);
+
+  for (const scene of scenes) {
+    stage = scene.name;
+    console.log('LIVING_RIVER_STEP ' + stage);
+    const query = new URLSearchParams({ view: scene.view, quality: scene.quality, camera: scene.camera, reaction: String(scene.reaction) });
+    await send('Page.navigate', { url: `${origin}/tools/living-river-review.html?${query}` });
+    const result = await until(async () => {
+      const value = await evaluate('window.__livingRiverReview || null');
+      return value?.error || value?.ready && value.view === scene.view && value.quality === scene.quality && value.camera === scene.camera && value.reaction === scene.reaction ? value : null;
+    }, 60000, `${stage} render`);
+    checkHealth();
+    assert.equal(result.ready, true, result.error || `${stage} did not finish`);
+    assert.equal(result.site?.kind, scene.view, 'Review scene must contain the requested subject');
+    assert.ok(Number.isFinite(result.triangles) && result.triangles > 0, 'Scene rendered no triangles');
+    assert.ok(Number.isFinite(result.drawCalls) && result.drawCalls > 0, 'Scene made no rendering submissions');
+    assert.equal(result.riverLife?.sites, 1, 'Exactly one Living River scene must be present');
+    assert.equal(result.riverLife?.visibleSites, 1, 'The core subject must be visible in every preset');
+    assert.equal(result.riverLife?.quality, scene.quality, 'River life must use the requested preset');
+    assert.ok(Number.isFinite(result.riverLife?.triangles) && result.riverLife.triangles > 0, 'Living River scene has no geometry');
+    assert.ok(Number.isFinite(result.riverLife?.meshes) && result.riverLife.meshes > 0, 'Living River scene has no meshes');
+    if (scene.view === 'angler') assert.ok(result.riverLife.animatedActors >= 1, 'The angler must remain animated in every preset');
+    if (scene.quality === 'low') assert.equal(result.riverLife.animatedActors, results.find(item => item.name === 'angler').riverLife.animatedActors, 'Performance must preserve the core actors');
+    await capture(scene.name, result);
+  }
+
+  stage = 'app-first-sighting';
+  console.log('LIVING_RIVER_STEP ' + stage);
+  // This isolated browser profile is a test fixture. Use the real preference
+  // format, then drive the app exclusively through controls and keyboard input.
+  await evaluate(`(() => {
+    localStorage.setItem('endless-rapids.settings.v1', JSON.stringify({ version: 1, value: { quality: 'low', volume: 0, muted: true, shake: false } }));
+    localStorage.removeItem('endless-rapids.journal.v1');
+    localStorage.removeItem('endless-rapids.records.v1');
+  })()`);
+  await send('Page.navigate', { url: origin + '/' });
+  await until(() => evaluate("window.__ENDLESS_RAPIDS__?.getState().ready && !document.querySelector('[data-action=zen]').disabled"), 60000, 'game startup');
+  assert.equal(await evaluate('window.__ENDLESS_RAPIDS__.getStats().quality'), 'low', 'UI smoke must use the saved Performance preference');
+  await click('.menu-screen [data-action="zen"]');
+  const firstState = await until(async () => {
+    const state = await evaluate('window.__ENDLESS_RAPIDS__?.getState()');
+    return state?.screen === 'playing' && state.mode === 'zen' && state.sightings >= 1 ? state : null;
+  }, 45000, 'first natural sighting');
+  await capture('first-sighting', { state: firstState });
+
+  stage = 'desktop-journal';
+  await key('KeyJ', 'j', 74);
+  await until(() => evaluate("window.__ENDLESS_RAPIDS__.getState().screen === 'paused' && document.getElementById('journal-dialog').open"), 5000, 'J opens and pauses');
+  await settle();
+  const desktopJournal = await journalState();
+  for (let step = 0; step < 4; step++) {
+    await key('Tab', 'Tab', 9);
+    assert.equal(await evaluate("document.getElementById('journal-dialog').contains(document.activeElement)"), true, 'Tab must remain inside the modal journal');
+  }
+  await key('Tab', 'Tab', 9, 8);
+  assert.equal(await evaluate("document.getElementById('journal-dialog').contains(document.activeElement)"), true, 'Shift+Tab must remain inside the modal journal');
+  await evaluate("document.querySelector('#journal-dialog .dialog-close').focus({ preventScroll: true }); document.getElementById('journal-dialog').scrollTop = 0");
+  await capture('journal-desktop', desktopJournal);
+
+  stage = 'journal-pause-resume';
+  await key('Escape', 'Escape', 27);
+  await until(() => evaluate("!document.getElementById('journal-dialog').open"), 5000, 'Escape closes journal');
+  const paused = await evaluate('window.__ENDLESS_RAPIDS__.getState()');
+  assert.equal(paused.screen, 'paused', 'Closing notes must not resume the river');
+  assert.equal(await evaluate("document.activeElement === document.querySelector('.paused-screen [data-action=resume]')"), true, 'Closing a journal opened from play must focus Resume');
+  await delay(300);
+  assert.equal((await evaluate('window.__ENDLESS_RAPIDS__.getState()')).z, paused.z, 'Paused river must not advance');
+  await click('.paused-screen [data-action="resume"]');
+  await until(async () => {
+    const state = await evaluate('window.__ENDLESS_RAPIDS__.getState()');
+    return state.screen === 'playing' && state.z > paused.z;
+  }, 20000, 'resumed river movement');
+  await key('KeyP', 'p', 80);
+  await until(() => evaluate("window.__ENDLESS_RAPIDS__.getState().screen === 'paused'"), 5000, 'pause after resuming');
+  await key('KeyJ', 'j', 74);
+
+  stage = 'mobile-journal';
+  await setViewport(390, 844, true);
+  await settle();
+  const mobileJournal = await journalState();
+  assert.deepEqual(mobileJournal.journal, desktopJournal.journal, 'Reopening notes cannot duplicate a sighting');
+  await capture('journal-mobile', mobileJournal);
+
+  stage = 'journal-reload';
+  await key('Escape', 'Escape', 27);
+  await send('Page.reload', { ignoreCache: false });
+  await until(() => evaluate("window.__ENDLESS_RAPIDS__?.getState().ready && window.__ENDLESS_RAPIDS__.getState().screen === 'menu'"), 60000, 'reloaded game');
+  assert.deepEqual(await evaluate('window.__ENDLESS_RAPIDS__.getJournal()'), desktopJournal.journal, 'Field notes must survive reload');
+  await click('.menu-screen [data-action="journal"]');
+  await settle();
+  await capture('journal-mobile-persisted', await journalState('menu'));
+  checkHealth();
+  stage = 'complete';
+  await saveSummary(true);
+  console.log('LIVING_RIVER_REVIEW_PASSED ' + JSON.stringify({ scenes: scenes.length, screenshots: results.length, journalDiscovered: desktopJournal.journal.discovered }));
+} catch (error) {
+  console.error(error);
+  console.error('VITE OUTPUT\n' + serverOutput);
+  console.error('CHROME OUTPUT\n' + chromeOutput);
+  process.exitCode = 1;
+  try {
+    const screenshot = await send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+    await writeFile(join(output, 'failure.png'), Buffer.from(screenshot.data, 'base64'));
+  } catch { /* A crashed renderer may be unable to capture its failure. */ }
+  await saveSummary(false, String(error.stack || error)).catch(() => {});
+} finally {
+  ws?.close();
+  chrome?.kill();
+  server.kill();
+  await delay(300);
+  await rm(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 250 });
+}
