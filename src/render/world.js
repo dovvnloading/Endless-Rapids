@@ -19,12 +19,23 @@ function valueNoise(x,z) {
 }
 function fbm(x,z){return valueNoise(x,z)*.57+valueNoise(x*2.03,z*2.03)*.28+valueNoise(x*4.07,z*4.07)*.15;}
 function noise(x,z){return fbm(x*.38,z*.38)*2-1;}
-function landHeight(offset,z,side){
+export function landHeight(offset,z,side){
   const d=Math.max(0,offset-.7),ridge=.68+.32*Math.sin(z*.024+side*2.4);
   const slope=Math.min(d,18)*.20+Math.max(0,d-18)*.095;
   return -.18+slope+Math.pow(Math.max(0,d-8),.79)*ridge*.23+noise(offset*side*.85+side*20,z*.7)*Math.min(1.6,d*.22)+Math.sin(z*.046+offset*.15+side)*Math.min(.55,d*.06);
 }
-function shoreline(z,side){return riverCenter(z)+side*(riverWidth(z)+.2+Math.sin(z*.19+side)*.19);}
+export function shoreline(z,side){return riverCenter(z)+side*(riverWidth(z)+.2+Math.sin(z*.19+side)*.19);}
+
+const CLEARING_RADIUS = Object.freeze({ cabin: 9, camp: 6, deer: 5, angler: 4, ranger: 4, otters: 3, heron: 3, cairn: 3, tracks: 4, bigfoot: 5 });
+
+/** Clear a small sightline around authored bank scenes without changing terrain. */
+export function insideEncounterClearing(sites,x,z,side,padding=0){
+  return sites.some(site=>{
+    if(site.side!==side)return false;
+    const radius=(CLEARING_RADIUS[site.kind]||4)+padding;
+    return Math.hypot((x-site.x)/radius,(z-site.z)/(radius*1.2))<1;
+  });
+}
 function append(list,x,y,z,sx,sy,sz,hex,rotation=0,variation=1,lean=0){list.push({x,y,z,sx,sy,sz,hex,rotation,variation,lean});}
 function makeInstances(geometry,material,list,name,shadows=true){
   if(!list.length)return null;const mesh=new THREE.InstancedMesh(geometry,material,list.length);mesh.name=name;
@@ -55,7 +66,7 @@ function makeMountain(cx,cz,radius,height,seed,distance){
 /** Smooth glacial landform, fine mineral voxels and instanced alpine forest assets. */
 export class RiverWorld {
   constructor(scene,{quality='high'}={}){
-    this.scene=scene;this.quality=quality==='medium'?'balanced':quality;this.chunks=new Map();this.root=new THREE.Group();this.root.name='Endless alpine river';scene.add(this.root);
+    this.scene=scene;this.quality=quality==='medium'?'balanced':quality;this.chunks=new Map();this.encounterSites=[];this.encounterKey='';this.root=new THREE.Group();this.root.name='Endless alpine river';scene.add(this.root);
     this.box=new THREE.BoxGeometry(1,1,1);this.fern=buildFernGeometry(8175);this.sedge=buildSedgeGeometry(45832);this.forestClock={value:0};
     this.treeAtlas=createTreeAtlas();
     this.treeGeometries=Object.fromEntries(['near','mid','far'].map(detail=>[detail,Array.from({length:TREE_VARIANTS},(_,variant)=>buildTreeGeometry(variant,detail))]));
@@ -87,6 +98,7 @@ export class RiverWorld {
   }
   buildChunk(index){
     const group=new THREE.Group();group.name=`Riverbank ${index}`;group.position.z=index*CHUNK;
+    group.userData.encounterKey=this.chunkEncounterKey(index);
     const start=index*CHUNK,rng=random((index+50000)*62851),palette=palettes[((Math.floor(Math.max(0,start)/1500)%3)+3)%3],low=this.quality==='low';
     const rocks=[],wet=[],ferns=[],sedges=[],accents=[],trees=new Map();
     const biome=((Math.floor(Math.max(0,start)/1500)%3)+3)%3;
@@ -101,11 +113,14 @@ export class RiverWorld {
       for(let b=0;b<(low?3:4);b++){
         const zz=rng()*CHUNK,worldZ=start+zz,radius=.9+rng()*1.5,offset=.9+rng()*7,x=shoreline(worldZ,side)+side*offset,base=landHeight(offset,worldZ,side)-.1;
         const cell=low?.40:.23,stretch=.8+rng()*.5,angle=rng()*Math.PI,cs=Math.cos(angle),sn=Math.sin(angle);
+        const hidden=insideEncounterClearing(this.encounterSites,x,worldZ,side,radius);
         for(let rx=-radius;rx<=radius;rx+=cell)for(let rz=-radius;rz<=radius;rz+=cell){
           const dist=(rx*rx+rz*rz*stretch)/(radius*radius);if(dist>.94+noise(rx*3+b,rz*3)*.12)continue;
           const h=Math.max(cell,Math.sqrt(Math.max(0,1-dist))*radius*.78+noise(rx*3,rz*3+b)*.19),q=Math.ceil(h/cell)*cell,px=x+rx*cs+rz*sn,pz=zz-rx*sn+rz*cs;
-          append(rocks,px,base+q*.5,pz,cell*.995,q,cell*.995,palette.stone,angle,.74+rng()*.25);
-          if(dist<.72&&rng()<.32)append(accents,px,base+q+.022,pz,cell,.045+rng()*.06,cell,palette.moss,angle,.74+rng()*.36);
+          // Consume random values even in clearings to preserve the landscape.
+          const variation=.74+rng()*.25;
+          if(!hidden)append(rocks,px,base+q*.5,pz,cell*.995,q,cell*.995,palette.stone,angle,variation);
+          if(dist<.72&&rng()<.32){const height=.045+rng()*.06,tone=.74+rng()*.36;if(!hidden)append(accents,px,base+q+.022,pz,cell,height,cell,palette.moss,angle,tone);}
         }
       }
       // Whole-tree instances with different crown architectures and rooted,
@@ -115,6 +130,7 @@ export class RiverWorld {
         if(low&&!tree.keepLow)continue;
         const {zz,offset,variant,height,width,rotation,variation,lean,hex,outer}=tree;
         const z=start+zz,x=shoreline(z,side)+side*offset,y=landHeight(offset,z,side)-.08;
+        if(insideEncounterClearing(this.encounterSites,x,z,side,2.5))continue;
         const detail=outer||low?'far':this.quality==='balanced'||offset>19?'mid':'near';
         // Keep outer/low instances non-shadowing even if a batch uses the same LOD.
         const shadows=!low&&!outer,key=detail+':'+variant+':'+shadows;
@@ -129,7 +145,8 @@ export class RiverWorld {
         const y=landHeight(offset,z,side)-.03,patch=fbm(x*.23,z*.23),fern=offset>4.1&&patch>.43&&plants()<.70;
         if(patch<.27)continue;
         const r=fern?.53+plants()*.83:.35+plants()*.74;
-        append(fern?ferns:sedges,x,y,zz,r,r*(.76+plants()*.38),r,fern?palette.moss:palette.tips,plants()*Math.PI*2,.73+plants()*.36,(plants()-.5)*.17);
+        const height=r*(.76+plants()*.38),rotation=plants()*Math.PI*2,variation=.73+plants()*.36,lean=(plants()-.5)*.17;
+        if(!insideEncounterClearing(this.encounterSites,x,z,side))append(fern?ferns:sedges,x,y,zz,r,height,r,fern?palette.moss:palette.tips,rotation,variation,lean);
       }
     }
     const specs=[[rocks,this.box,this.rockMaterial,'Fine mineral voxels',true],[wet,this.box,this.wetMaterial,'Wet glacial gravel',false],[ferns,this.fern,this.understoryMaterial,'Fern understory',false],[sedges,this.sedge,this.understoryMaterial,'Riverbank sedges',false],[accents,this.box,this.leafMaterial,'Moss crowns and wildflowers',false]];
@@ -142,6 +159,20 @@ export class RiverWorld {
     this.root.add(group);this.chunks.set(index,group);
   }
   releaseChunk(group){this.root.remove(group);group.traverse(object=>{if(object.isInstancedMesh)object.dispose();else if(object.userData.ownedGeometry)object.geometry.dispose();});}
+  chunkEncounterKey(index){
+    const start=index*CHUNK;
+    return this.encounterSites.filter(site=>site.z>=start-17&&site.z<=start+CHUNK+17).map(site=>`${site.id}:${site.x}:${site.z}:${site.side}:${site.kind}`).join('|');
+  }
+  setEncounters(sites=[]){
+    const key=sites.map(site=>`${site.id}:${site.x}:${site.z}:${site.side}:${site.kind}`).join('|');
+    if(key===this.encounterKey)return;
+    this.encounterSites=sites;this.encounterKey=key;
+    for(const[index,group]of this.chunks){
+      if(group.userData.encounterKey===this.chunkEncounterKey(index))continue;
+      this.releaseChunk(group);this.chunks.delete(index);
+    }
+    this.shadowChunk=undefined;
+  }
   update(z,time=this.forestClock.value){
     this.lastZ=z;this.forestClock.value=time;const current=Math.floor(z/CHUNK),before=1,ahead=this.quality==='low'?6:this.quality==='balanced'?7:8;
     for(const[index,group]of this.chunks)if(index<current-before||index>current+ahead){this.releaseChunk(group);this.chunks.delete(index);}

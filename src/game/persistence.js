@@ -1,7 +1,10 @@
+import { ENCOUNTER_CATALOG } from './encounters.js';
+
 export const PERSISTENCE_VERSION = 1;
 export const STORAGE_KEYS = Object.freeze({
   settings: 'endless-rapids.settings.v1',
   records: 'endless-rapids.records.v1',
+  journal: 'endless-rapids.journal.v1',
 });
 
 export const DEFAULT_SETTINGS = Object.freeze({
@@ -12,6 +15,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 
 const DEFAULT_RECORDS = Object.freeze({ bestDistance: 0, bestScore: 0, runs: 0, bestGates: 0 });
+const DEFAULT_JOURNAL = Object.freeze({ entries: Object.freeze({}) });
+const encounterKinds = new Set(ENCOUNTER_CATALOG.map(entry => entry.id));
 const unavailable = Symbol('storage unavailable');
 const unwrittenKeys = Symbol('unwritten keys');
 const storageMemory = new WeakMap();
@@ -53,6 +58,27 @@ function normalizeRecords(value) {
     runs: finiteNumber(records.runs, 0, 0, 1e9, true),
     bestGates: finiteNumber(records.bestGates, 0, 0, 1e7, true),
   };
+}
+
+function normalizeJournal(value) {
+  const source = isObject(value?.entries) ? value.entries : {};
+  const entries = {};
+  let totalSightings = 0;
+  // Catalog iteration bounds storage size and excludes arbitrary saved text.
+  for (const kind of encounterKinds) {
+    if (!Object.hasOwn(source, kind) || !isObject(source[kind])) continue;
+    const entry = source[kind];
+    const count = finiteNumber(entry.count, 0, 0, 1e6, true);
+    if (count < 1) continue;
+    const firstDistance = finiteNumber(entry.firstDistance, 0, 0, 1e9);
+    entries[kind] = {
+      count,
+      firstDistance,
+      lastDistance: finiteNumber(entry.lastDistance, firstDistance, 0, 1e9),
+    };
+    totalSightings += count;
+  }
+  return { entries, discovered: Object.keys(entries).length, totalSightings };
 }
 
 function read(storage, key) {
@@ -119,4 +145,27 @@ export function recordRun(state, storage = browserStorage()) {
   }
   write(storage, STORAGE_KEYS.records, records);
   return { ...records };
+}
+
+/** Observations persist in either game mode without changing river records. */
+export function loadJournal(storage = browserStorage()) {
+  return normalizeJournal(load(storage, STORAGE_KEYS.journal, normalizeJournal, DEFAULT_JOURNAL));
+}
+
+/** The encounter director emits each site's sighting once per outing. */
+export function recordSighting(event, storage = browserStorage()) {
+  const journal = loadJournal(storage);
+  if (!isObject(event) || event.type !== 'sighting' || !encounterKinds.has(event.kind)
+      || typeof event.distance !== 'number' || !Number.isFinite(event.distance) || event.distance < 0) return journal;
+  const distance = Math.min(event.distance, 1e9);
+  const previous = journal.entries[event.kind];
+  journal.entries[event.kind] = {
+    count: Math.min(1e6, (previous?.count || 0) + 1),
+    firstDistance: previous?.firstDistance ?? distance,
+    lastDistance: distance,
+  };
+  const normalized = normalizeJournal(journal);
+  write(storage, STORAGE_KEYS.journal, { entries: normalized.entries });
+  // Returned entries never share nested objects with the fallback cache.
+  return normalizeJournal(normalized);
 }

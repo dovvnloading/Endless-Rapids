@@ -10,6 +10,7 @@ import { kayakSurfacePose } from './water-field.js';
 import { Atmosphere } from './atmosphere.js';
 import { RiverProps } from './props.js';
 import { RiverParticles } from './particles.js';
+import { RiverLife } from './river-life.js';
 import { riverCenter, damp } from '../game/river.js';
 
 export class GameRenderer {
@@ -34,6 +35,7 @@ export class GameRenderer {
     this.world=new RiverWorld(this.scene,{quality});this.water=new RiverWater(this.scene,this.sunDirection,quality);
     this.props=new RiverProps(this.scene);this.kayak=createKayak();this.scene.add(this.kayak.group);
     this.particles=new RiverParticles(this.scene);
+    this.riverLife=new RiverLife(this.scene,{quality});
     this.composer=new EffectComposer(this.renderer);this.renderPass=new RenderPass(this.scene,this.camera);this.composer.addPass(this.renderPass);
     this.bloom=new UnrealBloomPass(new THREE.Vector2(1,1),.16,.45,1.15);this.composer.addPass(this.bloom);
     this.output=new OutputPass();this.composer.addPass(this.output);
@@ -54,7 +56,7 @@ export class GameRenderer {
   setQuality(quality) {
     this.quality=quality;this.dynamicScale=1;this.renderer.shadowMap.enabled=quality!=='low';this.sun.castShadow=quality!=='low';
     if(this.bloom)this.bloom.enabled=quality!=='low';
-    this.world?.setQuality(quality);this.water?.setQuality(quality);this.atmosphere?.setQuality(quality);this.resize();
+    this.world?.setQuality(quality);this.water?.setQuality(quality);this.atmosphere?.setQuality(quality);this.riverLife?.setQuality(quality);this.resize();
   }
   resize() {
     this.needsRender=true;
@@ -71,13 +73,13 @@ export class GameRenderer {
     if(event.type==='hit'){this.hitShake=.4;this.particles.burst(event.x??this.kayak.group.position.x,event.z??this.kayak.group.position.z,'hit');}
     if(event.type==='gate'||event.type==='pickup')this.particles.burst(event.x??this.kayak.group.position.x,event.z??this.kayak.group.position.z,'gate');
   }
-  reset(){this.transition=0;this.hitShake=0;this.water?.reset();}
-  update(dt,state,objects,screen='playing',frameDt=dt) {
+  reset(){this.transition=0;this.hitShake=0;this.water?.reset();this.riverLife?.reset();this.needsRender=true;}
+  update(dt,state,objects,screen='playing',frameDt=dt,encounters=[]) {
     if(screen==='paused'&&this.lastScreen==='paused'&&!this.needsRender)return;
     const frameStart=performance.now();
     const menu=screen==='menu',paused=screen==='paused',animate=paused?0:dt;
     this.time+=animate;this.transition=damp(this.transition,menu?0:1,2,dt);const t=this.time;
-    this.world.update(state.z,t,state.biomeIndex||0);this.props.update(objects,t);
+    this.world.setEncounters(encounters);this.world.update(state.z,t,state.biomeIndex||0);this.props.update(objects,t);this.riverLife.update(encounters,t,state);
     const hull=kayakSurfacePose(state.x,state.z,t,state.steer||0);
     this.kayak.group.position.set(state.x,damp(this.kayak.group.position.y,hull.height,9,dt),state.z);
     this.kayak.group.rotation.y=damp(this.kayak.group.rotation.y,(state.steer||0)*.19,5,dt);
@@ -103,8 +105,8 @@ export class GameRenderer {
     if(frameDt>.035&&screen==='playing')this.lowFrames+=Math.min(frameDt,.25);else this.lowFrames=Math.max(0,this.lowFrames-dt*.5);
     if(this.lowFrames>6&&this.dynamicScale>.72){this.dynamicScale=Math.max(.72,this.dynamicScale-.1);this.lowFrames=0;this.resize();}
   }
-  getStats(){return {drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.pixelRatio,updateMs:this.updateMs||0,renderMs:this.renderMs||0};}
+  getStats(){return {drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.pixelRatio,updateMs:this.updateMs||0,renderMs:this.renderMs||0,riverLife:this.riverLife.getStats()};}
   dispose(){
-    window.removeEventListener('resize',this._resize);this.world.dispose();this.kayak.dispose();this.water.dispose();this.props.dispose();this.atmosphere.dispose();this.particles.dispose();this.environment.dispose();this.bloom.dispose();this.output.dispose();this.composer.dispose();this.renderer.dispose();
+    window.removeEventListener('resize',this._resize);this.world.dispose();this.riverLife.dispose();this.kayak.dispose();this.water.dispose();this.props.dispose();this.atmosphere.dispose();this.particles.dispose();this.environment.dispose();this.bloom.dispose();this.output.dispose();this.composer.dispose();this.renderer.dispose();
   }
 }

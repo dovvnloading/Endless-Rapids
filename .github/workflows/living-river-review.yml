@@ -1,0 +1,40 @@
+name: Living River visual and journal review
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/game/**'
+      - 'src/render/**'
+      - 'src/ui/**'
+      - 'src/main.js'
+      - 'tools/living-river-review.html'
+      - 'scripts/living-river-review.mjs'
+      - '.github/workflows/living-river-review.yml'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: living-river-review-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  render-and-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Capture river life and verify journal play flow
+        run: node scripts/living-river-review.mjs
+      - name: Upload Living River screenshots and diagnostics
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: living-river-review
+          path: living-river-review-output/
+          if-no-files-found: warn

@@ -6,16 +6,19 @@ import '@fontsource/inter/latin-600.css';
 import { Interface } from './ui/interface.js';
 import { Simulation } from './game/simulation.js';
 import { RiverAudio } from './game/audio.js';
-import { loadSettings, saveSettings, loadRecords, recordRun } from './game/persistence.js';
+import { RiverEncounters } from './game/encounters.js';
+import { loadSettings, saveSettings, loadRecords, recordRun, loadJournal, recordSighting } from './game/persistence.js';
 import { clamp, riverCenter } from './game/river.js';
 
 const canvas = document.getElementById('world');
 const audio = new RiverAudio();
 const keys = new Set();
 const menuSimulation = new Simulation({ seed: 21765, mode: 'zen' });
+const menuEncounters = new RiverEncounters({ seed: 21765 });
 let settings = loadSettings();
 let records = loadRecords();
 let simulation = null;
+let encounters = null;
 let renderer = null;
 let screen = 'menu';
 let ready = false;
@@ -52,6 +55,7 @@ const ui = new Interface({
 });
 ui.setSettings(settings);
 ui.setRecords(records);
+ui.setJournal(loadJournal());
 audio.setVolume(settings.volume);
 audio.setMuted(settings.muted);
 
@@ -94,6 +98,9 @@ function startRun(mode = 'expedition', seed = freshSeed()) {
   if (!ready) return;
   saveCurrentRun();
   simulation = new Simulation({ mode, seed });
+  encounters = new RiverEncounters({ seed });
+  simulation.state.sightings = 0;
+  ui.setRunSightings(0);
   runSaved = false;
   renderer.reset();
   previousTime = performance.now();
@@ -179,6 +186,17 @@ function handleEvents() {
   }
 }
 
+function handleSightings() {
+  const previousCount = simulation.state.sightings;
+  simulation.state.sightings = encounters.count;
+  for (const event of encounters.consumeEvents()) {
+    ui.setJournal(recordSighting(event));
+    ui.showSighting(event);
+    audio.play('sighting', event);
+  }
+  if (previousCount !== encounters.count) ui.setRunSightings(encounters.count);
+}
+
 function isTextInput(target) {
   return target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName));
 }
@@ -201,6 +219,9 @@ window.addEventListener('keydown', event => {
   } else if (event.code === 'KeyF') {
     event.preventDefault();
     void toggleFullscreen();
+  } else if (event.code === 'KeyJ') {
+    event.preventDefault();
+    ui.openJournal();
   } else if (event.code === 'Enter' && !event.target.closest?.('button, a')) {
     if (screen === 'menu') { event.preventDefault(); startRun(); }
     else if (screen === 'results') { event.preventDefault(); restart(); }
@@ -279,12 +300,15 @@ function stepFrame(now) {
 
   let visibleState;
   let objects;
+  let visibleEncounters;
   if (screen === 'menu') {
     const desired = riverCenter(menuSimulation.state.z + 5);
     menuSimulation.step(dt * 0.24, { steer: clamp((desired - menuSimulation.state.x) * 0.14, -.2, .2) });
     menuSimulation.consumeEvents();
     visibleState = { ...menuSimulation.state, speed: 3.3, steer: 0, boosting: false };
     objects = menuSimulation.objects;
+    menuEncounters.update(menuSimulation.state, dt * .24, { discover: false });
+    visibleEncounters = menuEncounters.sites;
   } else {
     if (screen === 'playing') {
       // Looking along +Z reverses world X on screen. A and a leftward drag
@@ -296,15 +320,18 @@ function stepFrame(now) {
         boost: keys.has('Space') || keys.has('ShiftLeft') || keys.has('ShiftRight') || ui.touchInputs.boost,
         brake: keys.has('KeyS') || keys.has('ArrowDown') || ui.touchInputs.brake,
       });
+      encounters.update(simulation.state, dt);
+      handleSightings();
       handleEvents();
       hudClock += dt;
       if (hudClock >= 1 / 16) { ui.update(simulation.state); hudClock = 0; }
     }
     visibleState = simulation.state;
     objects = simulation.objects;
+    visibleEncounters = encounters.sites;
   }
 
-  renderer.update(screen === 'paused' ? 0 : dt, visibleState, objects, screen, realDt);
+  renderer.update(screen === 'paused' || screen === 'results' ? 0 : dt, visibleState, objects, screen, realDt, visibleEncounters);
   audio.update({ ...visibleState, mode: screen === 'menu' ? 'menu' : visibleState.mode, paused: screen === 'paused' || screen === 'results' }, dt);
   if (statsPanel && !statsPanel.hidden) {
     statsClock += dt;
@@ -325,7 +352,8 @@ async function boot() {
     await new Promise(resolve => requestAnimationFrame(resolve));
     renderer = new GameRenderer(canvas, settings);
     ui.setLoading(.78, 'Following the current…');
-    renderer.update(1 / 60, { ...menuSimulation.state, speed: 3.3 }, menuSimulation.objects, 'menu');
+    menuEncounters.update(menuSimulation.state, 1 / 60, { discover: false });
+    renderer.update(1 / 60, { ...menuSimulation.state, speed: 3.3 }, menuSimulation.objects, 'menu', 1 / 60, menuEncounters.sites);
     await new Promise(resolve => requestAnimationFrame(resolve));
     ready = true;
     previousTime = performance.now();
@@ -344,9 +372,11 @@ async function boot() {
 Object.defineProperty(window, '__ENDLESS_RAPIDS__', {
   configurable: true,
   value: Object.freeze({
-    version: '1.0.0',
+    version: '1.1.0',
     getState: () => ({ screen, ready, ...(simulation ? { ...simulation.state } : { ...menuSimulation.state }) }),
     getStats: () => renderer ? { ...renderer.getStats(), fps: Math.round(averageFPS), quality: settings.quality } : null,
+    getEncounters: () => (screen === 'menu' ? menuEncounters : encounters)?.sites.map(site => ({ ...site })) ?? [],
+    getJournal: () => loadJournal(),
   }),
 });
 

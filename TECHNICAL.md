@@ -8,6 +8,7 @@ Endless Rapids is a static browser game. Three.js renders the world; Vite bundle
 | --- | --- |
 | `src/main.js` | Application state, input, frame loop, pause/resume, settings, and integration |
 | `src/game/simulation.js` | Movement, resource use, streamed course, collisions, scoring, and run events |
+| `src/game/encounters.js` | Deterministic river-life catalog, scene placement, reactions, streaming and sighting events |
 | `src/game/river.js` | Shared river centerline and half-width, deterministic random source, interpolation, and biomes |
 | `src/game/persistence.js` | Versioned settings and personal records, validation, and storage fallback |
 | `src/game/audio.js` | Gesture-started procedural ambience and event sounds |
@@ -21,6 +22,7 @@ Endless Rapids is a static browser game. Three.js renders the world; Vite bundle
 | `src/render/foam-ribbons.js` | Flow-following shoreline foam ribbons and paired obstacle recirculation trails |
 | `src/render/kayak.js` | Detailed kayak, paddler, rigging, paddle, and their animation |
 | `src/render/props.js` | Rendered obstacles, gates, and pickups |
+| `src/render/river-life.js` | Bank inhabitants, wildlife, landmarks, folklore scenes and procedural animation |
 | `src/render/particles.js` | Spray, wake particles, and event bursts |
 | `src/render/atmosphere.js` | Procedural sky, generated cloud field, mist, and distant birds |
 | `src/ui/interface.js`, `src/ui/style.css` | Menus, HUD, dialogs, results, event feedback, and touch controls |
@@ -51,6 +53,43 @@ Distance produces a small continuous score. A gate crossing adds 150 points, or 
 
 Competitive records use expedition results. A free-paddle session increases the outing count but does not replace expedition distance, score, or gate records.
 
+## Living River encounters
+
+`RiverEncounters` runs alongside the simulation and never modifies it. Its
+independent seeded stream places one scene in each 180-metre sector. A weighted
+shuffle favors the local biome while retaining all eight ordinary scene types
+in a 1.8 km chapter. The opening scene is an angler at 70–94 metres. Each chapter
+includes a Bigfoot opportunity and oversized tracks one sector earlier on the
+same bank; the first opportunity is approximately 1.34–1.54 km downstream.
+
+`update(state, dt, { discover })` streams at most three visible sites and four
+cached sector candidates. It exposes `sites`, `count`, `counts`, and
+`consumeEvents()`. A `sighting` event includes a catalog kind, stable site ID,
+position, bank, and observation distance. Observation starts 60 metres ahead and
+ends eight metres behind. Reactions advance monotonically with approach, from
+90 metres ahead through 20 metres behind. A bounded event queue and a retirement
+frontier prevent endless growth and duplicate observations after a debug rewind.
+Resetting to the same seed reproduces the outing.
+
+The title scene uses a separate director with discovery disabled. The application
+updates the active director only while playing; pause and results freeze scenery.
+Sightings save immediately to the journal and update the outing count before any
+end-of-run summary. There are no score rewards, collision bodies, or bank-approach
+requirements. Audio cues use the screen-relative bank for optional stereo panning.
+
+`RiverWorld.setEncounters()` makes small clearings around active scenes. Shared
+`shoreline()` and `landHeight()` functions ground models in the rendered terrain.
+Only affected terrain chunks are rebuilt when a scene enters or leaves; animation
+does not rebuild terrain. Cleared rocks still consume their original random
+values, preserving the rest of the seeded landscape. Every graphics preset keeps
+the same scene locations and core characters.
+
+Open `/tools/living-river-review.html` from the development server to inspect each
+encounter, its reaction stages, both scene and kayak cameras, and each graphics
+preset. `node scripts/living-river-review.mjs` captures real WebGL views and runs
+journal interaction checks with Chrome. The Living River CI workflow uploads
+screenshots for review; software-renderer screenshots are not device FPS benchmarks.
+
 ## Rendering approach
 
 The visual direction combines natural water and atmospheric light with fine, stepped voxel surfaces. Terrain and foliage use instanced geometry to share mesh data across many visible details. World chunks stream around the current river position. A slowly moving mountain backdrop provides long-range depth without extending the full terrain mesh to the horizon.
@@ -67,7 +106,13 @@ The game safely continues when Web Audio is missing or context creation/resumpti
 
 ## Persistence
 
-Storage keys are `endless-rapids.settings.v1` and `endless-rapids.records.v1`. Each stores a JSON envelope with `version: 1` and `value`.
+Storage keys are `endless-rapids.settings.v1`, `endless-rapids.records.v1`, and
+`endless-rapids.journal.v1`. Each stores a JSON envelope with `version: 1` and `value`.
+The journal stores catalog kinds with bounded counts and first/latest observation
+distances; it derives the total and discovered-entry count. Arbitrary saved text
+and unknown kinds are discarded. Journal persistence is separate from scores and
+is available in both game modes. Returned nested journal entries do not share
+mutable data with the fallback cache.
 
 Only recognized fields survive validation. Numbers must be finite and are bounded; counters are integerized. Unsupported schema versions fall back safely. A storage access denial or quota failure cannot stop play. Unsaved data stays in memory for the current session, including the case where reads succeed but writes fail. Browser records are local conveniences, not authenticated leaderboard entries.
 
