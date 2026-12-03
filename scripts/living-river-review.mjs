@@ -15,6 +15,7 @@ const views = ['angler', 'camp', 'deer', 'otters', 'heron', 'ranger', 'cabin', '
 const scenes = [
   ...views.map(view => ({ name: view, view, quality: 'high', camera: 'study', reaction: .3 })),
   { name: 'bigfoot-retreat', view: 'bigfoot', quality: 'high', camera: 'study', reaction: .9 },
+  { name: 'bigfoot-kayak', view: 'bigfoot', quality: 'high', camera: 'kayak', reaction: .3 },
   { name: 'angler-kayak', view: 'angler', quality: 'high', camera: 'kayak', reaction: .3 },
   { name: 'angler-balanced', view: 'angler', quality: 'balanced', camera: 'study', reaction: .3 },
   { name: 'angler-low', view: 'angler', quality: 'low', camera: 'study', reaction: .3 },
@@ -218,6 +219,9 @@ try {
 
   stage = 'app-first-sighting';
   console.log('LIVING_RIVER_STEP ' + stage);
+  // Keep continuous gameplay affordable on the runner's software GPU; static
+  // scene reviews and the desktop journal still use the full desktop viewport.
+  await setViewport(960, 600);
   // This isolated browser profile is a test fixture. Use the real preference
   // format, then drive the app exclusively through controls and keyboard input.
   await evaluate(`(() => {
@@ -232,12 +236,13 @@ try {
   const firstState = await until(async () => {
     const state = await evaluate('window.__ENDLESS_RAPIDS__?.getState()');
     return state?.screen === 'playing' && state.mode === 'zen' && state.sightings >= 1 ? state : null;
-  }, 45000, 'first natural sighting');
+  }, 75000, 'first natural sighting');
   await capture('first-sighting', { state: firstState });
 
   stage = 'desktop-journal';
   await key('KeyJ', 'j', 74);
   await until(() => evaluate("window.__ENDLESS_RAPIDS__.getState().screen === 'paused' && document.getElementById('journal-dialog').open"), 5000, 'J opens and pauses');
+  await setViewport(1440, 900);
   await settle();
   const desktopJournal = await journalState();
   for (let step = 0; step < 4; step++) {

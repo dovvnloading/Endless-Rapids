@@ -19,6 +19,11 @@ const icons = {
 const formatDistance = (m = 0) => m >= 1000 ? `${(m / 1000).toFixed(2)}<span>km</span>` : `${Math.floor(m)}<span>m</span>`;
 const formatScore = (value = 0) => Math.floor(value).toLocaleString('en-US');
 const el = (root, selector) => root.querySelector(selector);
+const dialogTabStops = dialog => [...dialog.querySelectorAll('a[href], button, input, select, textarea, [tabindex], [contenteditable="true"]')]
+  .filter(node => node.tabIndex >= 0 && !node.matches(':disabled') && node.getAttribute('aria-disabled') !== 'true'
+    && !node.closest('[hidden], [inert]') && node.getClientRects().length > 0 && getComputedStyle(node).visibility === 'visible')
+  // Positive tabindex values precede the normal DOM order, as in native Tab navigation.
+  .sort((a, b) => (a.tabIndex > 0 ? a.tabIndex : Infinity) - (b.tabIndex > 0 ? b.tabIndex : Infinity));
 const distanceLabel = (distance = 0) => distance >= 1000 ? `${(distance / 1000).toFixed(2)} km` : `${Math.floor(distance)} m`;
 const encounterByKind = new Map(ENCOUNTER_CATALOG.map(entry => [entry.id, entry]));
 const sightingPriority = rarity => rarity === 'legendary' ? 3 : rarity === 'rare' ? 2 : 1;
@@ -149,6 +154,27 @@ export class Interface {
         const r = dialog.getBoundingClientRect();
         if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) this.closeDialog();
       });
+    });
+    // Some browsers allow Tab to leave a native modal for browser chrome.
+    // Wrap at its visible, enabled boundaries while leaving ordinary form
+    // navigation and Escape to their existing native handlers.
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+      const dialog = el(this.element, 'dialog[open]');
+      if (!dialog) return;
+      const stops = dialogTabStops(dialog);
+      const index = stops.indexOf(document.activeElement);
+      if (index < 0 || event.shiftKey && index === 0 || !event.shiftKey && index === stops.length - 1) {
+        event.preventDefault();
+        (event.shiftKey ? stops.at(-1) : stops[0])?.focus();
+        if (!stops.length) dialog.focus();
+      }
+    }, true);
+    document.addEventListener('focusin', event => {
+      const dialog = el(this.element, 'dialog[open]');
+      if (dialog && !dialog.contains(event.target)) {
+        (dialogTabStops(dialog)[0] || dialog).focus({ preventScroll: true });
+      }
     });
     const patch = value => { this.setSettings({ ...this.settings, ...value }); this.callbacks.onSettings?.(value); };
     el(this.element, '#quality-setting').addEventListener('change', e => patch({ quality: e.target.value }));

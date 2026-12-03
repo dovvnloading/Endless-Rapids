@@ -17,7 +17,7 @@ targets current `main`; the existing atmospheric-horizon PR remains independent.
 1. **Inhabited, with room to breathe.** Human scenes and wildlife alternate with
    quiet stretches. Seeded placement, bank choice, poses, details, and biome
    weights give repeat outings a different rhythm.
-2. **Small stories in motion.** Fishing rods cast, a ranger acknowledges a passing
+2. **Small stories in motion.** Fishing rods and lines move, a ranger acknowledges a passing
    boat, smoke drifts from a contained campfire, deer turn, and birds take flight.
 3. **Folklore with a setup.** Oversized footprints foreshadow a rare Bigfoot
    encounter. A shaggy silhouette peers from the bank and retreats into the
@@ -133,3 +133,10 @@ directions, not promises hidden in this PR's scope.
   All 82 tests pass. The production build succeeds with a separate cacheable
   Three.js engine chunk and no oversized-chunk warning. Visual and UI CI review
   is the remaining gate.
+- **First WebGL review:** all ten encounter scenes and the three graphics presets
+  render without runtime or shader errors. Forest and whitewater regression
+  workflows pass. A natural Free paddle sighting reaches the journal; the browser
+  check exposes a modal Tab focus leak, now fixed with explicit boundary wrapping.
+  Visual inspection also moves Bigfoot slightly riverward to clarify his initial
+  silhouette. The next review adds a kayak-camera Bigfoot frame and gives natural
+  gameplay more time on the software renderer.
