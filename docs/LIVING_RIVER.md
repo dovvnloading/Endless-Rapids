@@ -1,0 +1,120 @@
+# Living River — expansion plan and implementation log
+
+## The addition
+
+Give Endless Rapids a world worth noticing. Keep the whitewater expedition at
+the center, then give its banks inhabitants, habits, signs of past journeys, and
+a little folklore. A fisherman should already be fishing when the kayak arrives;
+a deer should notice the paddler; a mysterious figure should feel briefly
+witnessed, rather than like another obstacle placed in the racing line.
+
+This branch is the durable working home for the addition. Commit the plan first,
+open a draft PR, then push implementation and verification checkpoints. The PR
+targets current `main`; the existing atmospheric-horizon PR remains independent.
+
+## Creative pillars
+
+1. **Inhabited, with room to breathe.** Human scenes and wildlife alternate with
+   quiet stretches. Seeded placement, bank choice, poses, details, and biome
+   weights give repeat outings a different rhythm.
+2. **Small stories in motion.** Fishing rods cast, a ranger acknowledges a passing
+   boat, smoke drifts from a contained campfire, deer turn, and birds take flight.
+3. **Folklore with a setup.** Oversized footprints foreshadow a rare Bigfoot
+   encounter. A shaggy silhouette peers from the bank and retreats into the
+   forest. Seeded opportunities make the mystery findable and replayable.
+4. **A reason to observe.** A persistent field journal collects encounters across
+   expedition and free paddle. Discovery needs no aiming mechanic and does not
+   change competitive scores, hull damage, or the safe course corridor.
+5. **Refinement throughout.** Restrained feedback, accessible journal controls,
+   reliable pause/retry behavior, grounded props, efficient streaming, and
+   consistent content across graphics presets are part of the feature.
+
+## Content for this PR
+
+| Encounter | Scene and behavior | Role |
+| --- | --- | --- |
+| River angler | Fisherman, animated rod and line, float, tackle, passing greeting | Early proof that the river is inhabited |
+| Riverside camp | Tent, gear, stool, contained embers, drifting smoke | A small story left on the shore |
+| Deer family | Doe and fawn, attentive heads and retreat movement | Quiet wildlife encounter |
+| Otter pair | Two low silhouettes, curved tails, playful shore motion | Character at the waterline |
+| Heron | Long legs, curved neck, sharp beak, startle/takeoff | A distinct wildlife silhouette |
+| Trail ranger | Outdoor figure, trail sign, wave | Human connection and route context |
+| Fishing cabin | Weathered hut, porch/dock, canoe and belongings | A memorable river landmark |
+| Trail cairn | Balanced stones and trail marker | Evidence of earlier journeys |
+| Unusual tracks | Oversized footprints and disturbed branches | Bigfoot foreshadowing |
+| Bigfoot | Tall, broad, long-armed figure; watch, turn, withdraw | Signature rare discovery |
+
+The release uses procedural geometry and animation matching the existing art
+direction. It adds no remote assets or runtime service dependency.
+
+## Encounter direction
+
+- Generate scenery from a random stream independent of course/hazard generation.
+- Use spaced sectors and biome weighting; guarantee an early angler scene.
+- Place scenes on a sampled bank surface, outside the playable channel.
+- Schedule a rare Bigfoot opportunity in each roughly 1.8 km chapter, with tracks
+  one sector earlier on the same bank. Opportunities must be visible from a
+  normal downstream camera, without waiting for an extremely unlikely roll.
+- Discover encounters during an observable approach window, once per site.
+- Animate approach reactions consistently across frame rates and detail settings.
+- Do not collect discoveries on the title screen or while paused.
+- Keep generated sites, active meshes, and deduplication state bounded on long runs.
+- Retry the same seed to reproduce the same route and scenery.
+
+## Player experience
+
+The river stays the main screen. A compact sighting card identifies the scene and
+bank; it does not compete with damage or gate feedback. The field journal is
+available from basecamp, pause, results, and a small HUD control / **J** shortcut.
+Opening it during play pauses the outing. Unseen entries offer hints; discovered
+entries reveal field notes and a sighting count. Rare entries retain mystery
+until discovered. Results show encounters noticed this outing.
+
+Journal saves are separate from score records. Data is validated, bounded, and
+kept in session memory if browser storage fails. Free paddle can fill the journal
+without changing competitive bests.
+
+## Implementation map
+
+| Area | Responsibility |
+| --- | --- |
+| `src/game/encounters.js` | Catalog, deterministic placement, lifecycle and observations |
+| `src/render/river-life.js` | Procedural scenes, actor animation, quality and resource lifecycle |
+| `src/render/world.js` | Shared bank-height/shoreline sampling and scenery clearings |
+| `src/render/renderer.js` | Integrate river life into the scene and graphics presets |
+| `src/game/persistence.js` | Independent, versioned journal persistence and validation |
+| `src/ui/interface.js`, `src/ui/style.css` | Journal, discovery feedback, controls and results |
+| `src/main.js` | Run/menu separation, events, pause/retry, journal integration |
+| `src/game/audio.js` | Restrained procedural discovery and encounter cues |
+| `tools/living-river-review.html` | Repeatable real-renderer scene review |
+| `tests/` | Determinism, bounded streaming, discovery, persistence and geometry |
+
+## Verification gates
+
+- [ ] Catalog/generation: deterministic seed, distinct seeds, biome variety,
+  spacing, safe-bank placement, rare-event/clue relationship.
+- [ ] Lifecycle: one discovery per site, no title/pause discoveries, deterministic
+  retry, bounded memory during long journeys.
+- [ ] Persistence: malformed/unknown data, bounds, storage failure, no changes to
+  competitive records.
+- [ ] Assets: all ten scenes build with finite geometry and transforms; quality
+  changes and disposal preserve bounded resource ownership.
+- [ ] Full existing test suite and production build.
+- [ ] Real WebGL inspection of human, wildlife and Bigfoot scenes across high,
+  balanced and performance settings.
+- [ ] Browser checks: launch, feedback, journal, keyboard/touch, pause/resume,
+  retry, results, narrow-screen layout and storage reload.
+- [ ] Push final source, verification notes, and remaining limitations to the PR.
+  Keep the PR open for review; do not merge or publish automatically.
+
+## Expansion hooks after this release
+
+Future additions can use the same encounter system: seasonal anglers, abandoned
+survey stations, canoe portages, beaver engineering, salmon runs, weather-specific
+animal behavior, regional field notes, and optional photography. These are future
+directions, not promises hidden in this PR's scope.
+
+## Checkpoints
+
+- **Plan:** scope, content catalog, integration boundaries, and release gates
+  recorded before implementation.
