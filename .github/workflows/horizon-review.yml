@@ -1,0 +1,37 @@
+name: Atmospheric horizon review
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/render/**'
+      - 'src/game/**'
+      - 'package*.json'
+      - 'vite.config.js'
+      - 'tests/aerial-perspective.test.js'
+      - 'tools/horizon-review.html'
+      - 'scripts/forest-review.mjs'
+      - '.github/workflows/horizon-review.yml'
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+      - name: Capture beauty, diagnostics and deterministic downstream motion
+        run: node scripts/forest-review.mjs --horizon
+      - name: Upload visual review
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: horizon-visual-review
+          path: horizon-review-output/*.png
+          if-no-files-found: warn

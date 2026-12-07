@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const waterReview=process.argv.includes('--water');
-const review=waterReview?'water':'forest',views=waterReview?['calm','rapids','breaker','shallows','shore','eddy','turn','balanced','low']:['gallery','river','amber'];
-const output=review+'-review-output',page='/tools/'+review+'-review.html',readyKey=waterReview?'__waterReview':'__forestReview';
+const horizonReview=process.argv.includes('--horizon');
+const review=horizonReview?'horizon':waterReview?'water':'forest',views=horizonReview?['alpine','gorge','amber','balanced','low','depth','transmittance','clear','motion']:waterReview?['calm','rapids','breaker','shallows','shore','eddy','turn','balanced','low']:['gallery','river','amber'];
+const output=review+'-review-output',page='/tools/'+review+'-review.html',readyKey=horizonReview?'__horizonReview':waterReview?'__waterReview':'__forestReview';
 const port=4176,profile=await mkdtemp(join(tmpdir(),'rapids-'+review+'-'));
 const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:['ignore','pipe','pipe']});
 let chrome,ws,chromeOutput='',serverOutput='';
@@ -67,7 +68,14 @@ try{
       if(view==='balanced'&&result.reflectionCaptures>2)throw Error('Balanced reflection caching regressed');
       if(view!=='balanced'&&view!=='low'&&result.reflectionCaptures>3)throw Error('High reflection caching regressed');
     }
+    if(horizonReview){
+      if(!Number.isInteger(result.horizonChunks)||result.horizonChunks<30||result.horizonChunks>42)throw Error('Invalid horizon coverage: '+JSON.stringify(result));
+      if(result.mountainRegions!==10||!result.contiguous||!result.anchored)throw Error('Horizon streaming invariant failed: '+JSON.stringify(result));
+      if(result.mode!==(['depth','transmittance','clear'].includes(view)?view:'beauty'))throw Error('Unexpected diagnostic mode');
+      if(view==='motion'&&result.crossings<3)throw Error('Motion did not exercise multiple chunk boundaries');
+    }
     const screenshot=await send('Page.captureScreenshot',{format:'png',fromSurface:true});
+    if(errors.length)throw Error(view+': '+JSON.stringify(errors));
     await writeFile(output+'/'+view+'.png',Buffer.from(screenshot.data,'base64'));
     console.log(review.toUpperCase()+'_RENDER '+JSON.stringify(result));
     {

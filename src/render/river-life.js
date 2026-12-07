@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { attachAerialToObject } from './aerial-perspective.js';
 import { landHeight, shoreline } from './world.js';
 import { RiverLifeAssets, RIVER_LIFE_KINDS } from './river-life-models.js';
 
@@ -11,8 +12,8 @@ const MAX_SITES = 12;
 
 /** Bounded visual layer. Encounter timing and discovery remain in the pure director. */
 export class RiverLife {
-  constructor(scene,{quality='high'}={}) {
-    this.scene=scene;this.quality=qualityName(quality);this.items=new Map();this.assets=new RiverLifeAssets();this.revision=0;this.time=0;this.disposed=false;
+  constructor(scene,{quality='high',aerialUniforms}={}) {
+    this.scene=scene;this.aerialUniforms=aerialUniforms;this.quality=qualityName(quality);this.items=new Map();this.assets=new RiverLifeAssets();this.revision=0;this.time=0;this.disposed=false;
     this.root=new THREE.Group();this.root.name='Living riverbanks';scene.add(this.root);
     this.bobber=new THREE.Group();const p=this.assets.builder(this.bobber,'Fishing float');p.sphere('cream',0,0,0,.065,.08,.065);p.sphere('red',0,.065,0,.043,.065,.043);p.rod('dark',[0,.08,0],[0,.2,0],.009);p.finish(false);
   }
@@ -44,6 +45,7 @@ export class RiverLife {
       const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(12*3),3).setUsage(THREE.DynamicDrawUsage));
       const line=new THREE.Line(geometry,this.assets.line);line.name='Fly line';line.frustumCulled=false;group.add(line);owned.push(geometry);item.line=geometry.attributes.position;
     }
+    attachAerialToObject(group,this.aerialUniforms);
     this.applyQuality(item);this.root.add(group);this.items.set(site.id,item);return item;
   }
   remove(id,item){this.root.remove(item.group);for(const resource of item.owned)resource.dispose();this.items.delete(id);}

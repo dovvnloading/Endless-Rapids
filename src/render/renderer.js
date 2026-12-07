@@ -10,6 +10,7 @@ import { TrialFinish } from './trial-finish.js';
 import { RiverWater } from './water.js';
 import { kayakSurfacePose } from './water-field.js';
 import { Atmosphere } from './atmosphere.js';
+import { createAerialUniforms, AERIAL_MODES, attachAerialToObject } from './aerial-perspective.js';
 import { RiverProps } from './props.js';
 import { RiverParticles } from './particles.js';
 import { RiverLife } from './river-life.js';
@@ -21,8 +22,8 @@ export class GameRenderer {
     this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false});
     this.renderer.outputColorSpace=THREE.SRGBColorSpace;this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.03;
     this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;this.renderer.info.autoReset=false;
-    this.scene=new THREE.Scene();this.scene.background=new THREE.Color(0xa4c3bc);this.scene.fog=new THREE.FogExp2(0xa4c3bc,.0042);
-    this.camera=new THREE.PerspectiveCamera(55,1,.1,2200);
+    this.scene=new THREE.Scene();this.scene.background=new THREE.Color().setRGB(.28,.43,.50);
+    this.camera=new THREE.PerspectiveCamera(55,1,.35,2400);
     this.camera.position.set(riverCenter(0)+9,6.4,-12);this.camera.lookAt(riverCenter(30),1.4,30);
     this.cameraTarget=new THREE.Vector3();this.targetPosition=new THREE.Vector3();this.lookTarget=new THREE.Vector3(riverCenter(30),1.4,30);
     this.sunDirection=new THREE.Vector3(-.4,.38,.835).normalize();
@@ -33,11 +34,12 @@ export class GameRenderer {
     this.scene.add(this.sun);this.scene.add(this.sun.target);
     this.fill=new THREE.DirectionalLight(0xc7e1ed,1.35);this.scene.add(this.fill);this.scene.add(this.fill.target);
     this.scene.add(new THREE.AmbientLight(0xbcd7d0,.2));
-    this.atmosphere=new Atmosphere(this.scene,this.sunDirection);this.createEnvironment();
-    this.world=new RiverWorld(this.scene,{quality});this.water=new RiverWater(this.scene,this.sunDirection,quality);
-    this.props=new RiverProps(this.scene);this.kayak=createKayak();this.scene.add(this.kayak.group);
-    this.particles=new RiverParticles(this.scene);
-    this.riverLife=new RiverLife(this.scene,{quality});
+    this.aerialUniforms=createAerialUniforms(this.sunDirection);
+    this.atmosphere=new Atmosphere(this.scene,this.sunDirection,this.aerialUniforms);this.createEnvironment();
+    this.world=new RiverWorld(this.scene,{quality,aerialUniforms:this.aerialUniforms});this.water=new RiverWater(this.scene,this.sunDirection,quality,this.aerialUniforms);
+    this.props=new RiverProps(this.scene,this.aerialUniforms);this.kayak=createKayak();attachAerialToObject(this.kayak.group,this.aerialUniforms);this.scene.add(this.kayak.group);
+    this.particles=new RiverParticles(this.scene,this.aerialUniforms);
+    this.riverLife=new RiverLife(this.scene,{quality,aerialUniforms:this.aerialUniforms});
     this.composer=new EffectComposer(this.renderer);this.renderPass=new RenderPass(this.scene,this.camera);this.composer.addPass(this.renderPass);
     this.bloom=new UnrealBloomPass(new THREE.Vector2(1,1),.16,.45,1.15);this.composer.addPass(this.bloom);
     this.output=new OutputPass();this.composer.addPass(this.output);
@@ -45,7 +47,7 @@ export class GameRenderer {
   }
   createEnvironment() {
     const width=256,height=128,data=new Uint8Array(width*height*4);
-    const horizon=new THREE.Color(0xd7e2c9),zenith=new THREE.Color(0x77a8be),ground=new THREE.Color(0x28372b),forest=new THREE.Color(0x7e9e7c),c=new THREE.Color();
+    const horizon=new THREE.Color().setRGB(.28,.43,.50),zenith=new THREE.Color().setRGB(.085,.24,.40),ground=new THREE.Color(0x28372b),forest=new THREE.Color(0x7e9e7c),c=new THREE.Color();
     for(let y=0;y<height;y++)for(let x=0;x<width;x++){
       const h=1-y/height,sky=h>.5,t=sky?(h-.5)*2:h*2;
       c.lerpColors(sky?horizon:ground,sky?zenith:forest,t);
@@ -57,7 +59,7 @@ export class GameRenderer {
   }
   setQuality(quality) {
     this.quality=quality;this.dynamicScale=1;this.renderer.shadowMap.enabled=quality!=='low';this.sun.castShadow=quality!=='low';
-    if(this.bloom)this.bloom.enabled=quality!=='low';
+    if(this.bloom)this.bloom.enabled=quality!=='low'&&this.aerialUniforms.uAerialMode.value===0;
     this.world?.setQuality(quality);this.water?.setQuality(quality);this.atmosphere?.setQuality(quality);this.riverLife?.setQuality(quality);this.resize();
   }
   resize() {
@@ -69,6 +71,16 @@ export class GameRenderer {
     this.camera.aspect=w/h;this.camera.updateProjectionMatrix();
     if(this.particles)this.particles.material.uniforms.pixelRatio.value=this.pixelRatio;
   }
+  setAtmosphereMode(mode='beauty'){
+    const next=Object.hasOwn(AERIAL_MODES,mode)?AERIAL_MODES[mode]:AERIAL_MODES.beauty;
+    if(next!==this.aerialUniforms.uAerialMode.value)this.water.reflectionBudget.invalidate();
+    this.aerialUniforms.uAerialMode.value=next;
+    const diagnostic=next===AERIAL_MODES.depth||next===AERIAL_MODES.transmittance;
+    this.renderer.toneMapping=diagnostic?THREE.NoToneMapping:THREE.ACESFilmicToneMapping;
+    this.particles.points.visible=!diagnostic;
+    this.bloom.enabled=this.quality!=='low'&&next===AERIAL_MODES.beauty;
+    this.needsRender=true;
+  }
   setShake(enabled){this.shakeEnabled=enabled;}
   setPointer(x,y){this.pointer.x=x;this.pointer.y=y;}
   event(event) {
@@ -78,7 +90,8 @@ export class GameRenderer {
   invalidate(){this.needsRender=true;}
   reset(){this.transition=0;this.hitShake=0;this.water?.reset();this.riverLife?.reset();if(this.ghost)this.ghost.group.visible=false;if(this.trialFinish)this.trialFinish.group.visible=false;this.needsRender=true;}
   update(dt,state,objects,screen='playing',frameDt=dt,encounters=[],ghostPose=null,finishDistance=null) {
-    if(screen==='paused'&&this.lastScreen==='paused'&&!this.needsRender)return;
+    // Results, like pause, freeze the scene. Render once on entry or invalidation.
+    if((screen==='paused'||screen==='results')&&this.lastScreen===screen&&!this.needsRender)return;
     const frameStart=performance.now();
     const menu=screen==='menu',paused=screen==='paused',animate=paused?0:dt;
     this.time+=animate;this.transition=damp(this.transition,menu?0:1,2,dt);const t=this.time;
@@ -89,9 +102,9 @@ export class GameRenderer {
     this.kayak.group.rotation.z=damp(this.kayak.group.rotation.z,hull.roll,6,dt);
     this.kayak.group.rotation.x=damp(this.kayak.group.rotation.x,hull.pitch,7,dt);
     this.kayak.update(t,state.steer||0,paused?0:state.speed,state.boosting);
-    if(ghostPose&&!this.ghost)this.ghost=new GhostKayak(this.scene);
+    if(ghostPose&&!this.ghost){this.ghost=new GhostKayak(this.scene);attachAerialToObject(this.ghost.group,this.aerialUniforms);}
     this.ghost?.update(t,ghostPose,state);
-    if(Number.isFinite(finishDistance)&&!this.trialFinish)this.trialFinish=new TrialFinish(this.scene);
+    if(Number.isFinite(finishDistance)&&!this.trialFinish){this.trialFinish=new TrialFinish(this.scene);attachAerialToObject(this.trialFinish.group,this.aerialUniforms);}
     this.trialFinish?.update(finishDistance,state.z);
     const center=riverCenter(state.z),aspect=this.camera.aspect,menuX=state.x+(aspect<.8?2.5:9.8)+(this.shakeEnabled?this.pointer.x*.45:0),gameX=state.x*.72+center*.28,a=this.transition;
     this.targetPosition.set(THREE.MathUtils.lerp(menuX,gameX,a),THREE.MathUtils.lerp(aspect<.8?7.3:6.1,5.2,a),state.z-THREE.MathUtils.lerp(12.0,10.5,a));

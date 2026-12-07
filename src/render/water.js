@@ -4,6 +4,7 @@ import { createHydraulicTexture } from './hydraulics-texture.js';
 import { WhitewaterCrests } from './whitewater-crests.js';
 import { FoamRibbons } from './foam-ribbons.js';
 import { riverCenter } from '../game/river.js';
+import { aerialGLSL, createAerialUniforms, HORIZON_DISTANCE } from './aerial-perspective.js';
 import { WATER_LEVEL, SHORE_OVERLAP, waterFieldGLSL, surfaceHeight } from './water-field.js';
 
 export { surfaceHeight };
@@ -49,10 +50,13 @@ export function waterGeometry(quality='high'){
     const z=rows.at(-1),spacing=z<110&&z>-36?step:z<190?step*2:step*5;
     rows.push(Math.min(460,z+spacing));
   }
+  while(rows.at(-1)<HORIZON_DISTANCE){
+    const z=rows.at(-1);rows.push(Math.min(HORIZON_DISTANCE,z+24));
+  }
   const p=[],n=[],uv=[],indices=[],stride=columns+1;
   for(let j=0;j<rows.length;j++)for(let i=0;i<=columns;i++){
     const x=i/columns*2-1;
-    p.push(x,0,rows[j]);n.push(0,1,0);uv.push(i/columns,(rows[j]+76)/536);
+    p.push(x,0,rows[j]);n.push(0,1,0);uv.push(i/columns,(rows[j]+76)/(HORIZON_DISTANCE+76));
     if(j<rows.length-1&&i<columns){const k=j*stride+i;indices.push(k,k+stride,k+1,k+1,k+stride,k+stride+1);}
   }
   const g=new THREE.BufferGeometry();
@@ -69,15 +73,16 @@ varying vec4 worldPosition;
 varying vec2 vSlope;
 varying float vHeight;
 #include <common>
-#include <fog_pars_vertex>
+
 #include <shadowmap_pars_vertex>
 #include <logdepthbuf_pars_vertex>
 ${waterFieldGLSL}
 void main(){
   float z=(modelMatrix*vec4(position,1.0)).z;
   vec2 p=vec2(riverCenterAt(z)+position.x*(riverWidthAt(z)+${SHORE_OVERLAP.toFixed(1)}),z);
-  vHeight=waveHeight(p,time);
-  vSlope=waveSlope(p,time);
+  float detail=1.0-smoothstep(175.0,345.0,length(p-cameraPosition.xz));
+  vHeight=${WATER_LEVEL};vSlope=vec2(0.0);
+  if(detail>0.0){vHeight=mix(${WATER_LEVEL},waveHeight(p,time),detail);vSlope=waveSlope(p,time)*detail;}
   worldPosition=vec4(p.x,vHeight,p.y,1.0);
   mirrorCoord=textureMatrix*vec4(p.x,${WATER_LEVEL},p.y,1.0);
   vec4 mvPosition=viewMatrix*worldPosition;
@@ -86,7 +91,7 @@ void main(){
   objectNormal=normalize(vec3(-vSlope.x,1.0,-vSlope.y));
   #include <defaultnormal_vertex>
   #include <logdepthbuf_vertex>
-  #include <fog_vertex>
+  
   #include <shadowmap_vertex>
 }`;
 
@@ -114,12 +119,13 @@ varying float vHeight;
 #include <common>
 #include <packing>
 #include <bsdfs>
-#include <fog_pars_fragment>
+
 #include <logdepthbuf_pars_fragment>
 #include <lights_pars_begin>
 #include <shadowmap_pars_fragment>
 #include <shadowmask_pars_fragment>
 ${waterFieldGLSL}
+${aerialGLSL}
 
 // Schlick Fresnel at an air/water interface (IOR 1.333), not a fixed mirror tint.
 float fresnelWater(float nv){
@@ -136,16 +142,24 @@ float ggxSun(vec3 n,vec3 v,vec3 l,float rough){
   return D*Gv*Gl*fresnelWater(vh)/(4.0*nv+.0001);
 }
 vec3 skyReflection(vec3 r){
-  vec3 horizon=vec3(.39,.50,.48),zenith=vec3(.12,.25,.39);
-  return mix(horizon,zenith,smoothstep(0.0,.8,max(0.0,r.y)));
+  return skyAirlight(r);
 }
 void main(){
   #include <logdepthbuf_fragment>
   vec2 p=worldPosition.xz;
   float center=riverCenterAt(p.y),width=riverWidthAt(p.y)+.20;
-  float local=p.x-center,edge=abs(local)/width,rapid=rapidEnergy(p);
+  float local=p.x-center,edge=abs(local)/width;
   vec3 toEye=eye-worldPosition.xyz,view=normalize(toEye);
   float dist=length(toEye);
+  // Resolve far water as a subdued reflection, skipping subpixel foam and wakes.
+  vec3 distant=mix(vec3(.038,.091,.102),skyAirlight(reflect(-view,vec3(0.0,1.0,0.0))),.55);
+  if(dist>=350.0||uAerialMode==1||uAerialMode==2){
+    gl_FragColor=vec4(applyAerial(distant,cameraPosition,worldPosition.xyz),1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    return;
+  }
+  float rapid=rapidEnergy(p);
   // Independent scales advect downstream, with local speed and lateral shear.
   // Their non-harmonic scales break the original repeating wave grid.
   vec2 flow=vec2(local+.24*sin(p.y*.15-time*.8),p.y);
@@ -310,10 +324,10 @@ void main(){
   vec3 foamColor=mix(vec3(.34,.43,.46),vec3(.87,.91,.91),.52+.48*lace);
   foamColor*=.63+.37*shadow;
   color=mix(color,foamColor,foam);
-  gl_FragColor=vec4(max(vec3(0.0),color),1.0);
+  color=mix(color,distant,smoothstep(200.0,350.0,dist));
+  gl_FragColor=vec4(applyAerial(max(vec3(0.0),color),cameraPosition,worldPosition.xyz),1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  #include <fog_fragment>
 }`;
 
 // Dedicated, owned planar reflection target. A floating-point linear target
@@ -323,7 +337,7 @@ void main(){
  // Update cadence is adaptive to quality and camera motion; teleporting or
  // changing settings triggers a fresh capture immediately.
 export class ReflectionBudget{
-  constructor(){this.frame=0;this.captures=0;this.initialized=false;this.lastPos=new THREE.Vector3();this.lastQuat=new THREE.Quaternion();}
+  constructor(){this.frame=0;this.captures=0;this.initialized=false;this.lastPos=new THREE.Vector3();this.lastQuat=new THREE.Quaternion();this.lastFov=0;this.lastAspect=0;this.lastNear=0;this.lastFar=0;}
   invalidate(){this.initialized=false;this.frame=0;this.captures=0;}
   shouldUpdate(quality,camera){
     if(quality==='low')return false;
@@ -333,9 +347,10 @@ export class ReflectionBudget{
     if(this.frame%interval===0)return true;
     if(this.lastPos.distanceToSquared(camera.position)>1.75*1.75)return true;
     if(1-Math.abs(this.lastQuat.dot(camera.quaternion))>.005)return true;
+    if(Math.abs(this.lastFov-camera.fov)>1||Math.abs(this.lastAspect-camera.aspect)>.005||this.lastNear!==camera.near||this.lastFar!==camera.far)return true;
     return false;
   }
-  captured(camera){this.initialized=true;this.captures++;this.lastPos.copy(camera.position);this.lastQuat.copy(camera.quaternion);}
+  captured(camera){this.initialized=true;this.captures++;this.lastPos.copy(camera.position);this.lastQuat.copy(camera.quaternion);this.lastFov=camera.fov;this.lastAspect=camera.aspect;this.lastNear=camera.near;this.lastFar=camera.far;}
 }
 
 class PlanarReflection {
@@ -398,31 +413,33 @@ class PlanarReflection {
 }
 
 export class RiverWater {
-  constructor(scene,sunDirection,quality='high'){
+  constructor(scene,sunDirection,quality='high',aerialUniforms=createAerialUniforms(sunDirection)){
     this.scene=scene;this.flow=createFlowTexture();this.bed=createBedTexture();this.hydraulic=createHydraulicTexture();this.reflection=new PlanarReflection();this.wake=new WakeTrail();this.reflectionBudget=new ReflectionBudget();
-    const uniforms=THREE.UniformsUtils.merge([THREE.UniformsLib.fog,THREE.UniformsLib.lights,{
+    const uniforms=THREE.UniformsUtils.merge([THREE.UniformsLib.lights,{
       time:{value:0},textureMatrix:{value:new THREE.Matrix4()},mirrorSampler:{value:null},flowSampler:{value:null},bedSampler:{value:null},hydraulicSampler:{value:null},
       sunDirection:{value:sunDirection.clone()},sunColor:{value:new THREE.Color(0xffecd2)},eye:{value:new THREE.Vector3()},
       boatPosition:{value:new THREE.Vector3()},boatSpeed:{value:0},boatHeading:{value:0},liveReflection:{value:0},
       wakeCount:{value:0},wakeTrail:{value:Array.from({length:MAX_WAKE},()=>new THREE.Vector4())},
       mirrorTexel:{value:new THREE.Vector2(1,1)},obstacleCount:{value:0},obstacles:{value:Array.from({length:MAX_OBSTACLES},()=>new THREE.Vector4())}
     }]);
+    Object.assign(uniforms,aerialUniforms);
     uniforms.flowSampler.value=this.flow;uniforms.bedSampler.value=this.bed;uniforms.hydraulicSampler.value=this.hydraulic;
     uniforms.mirrorSampler.value=this.reflection.target.texture;uniforms.textureMatrix.value=this.reflection.matrix;
-    const material=new THREE.ShaderMaterial({name:'Refractive whitewater',uniforms,vertexShader,fragmentShader,lights:true,fog:true});
+    const material=new THREE.ShaderMaterial({name:'Refractive whitewater',uniforms,vertexShader,fragmentShader,lights:true,fog:false});
     this.mesh=new THREE.Mesh(waterGeometry(quality),material);
     this.mesh.name='Depth-aware alpine whitewater';this.mesh.receiveShadow=true;this.mesh.frustumCulled=false;
     this.mesh.onBeforeRender=(renderer,world,camera)=>{
-      if(this.quality==='low'){uniforms.liveReflection.value=0;return;}
+      if(this.quality==='low'||uniforms.uAerialMode.value===1||uniforms.uAerialMode.value===2){uniforms.liveReflection.value=0;return;}
       if(!this.reflectionBudget.shouldUpdate(this.quality,camera))return;
       const ok=this.reflection.render(renderer,world,camera,this.mesh,this.quality,[this.crests.mesh,this.foamRibbons.mesh]);
       if(ok)this.reflectionBudget.captured(camera);
-      uniforms.liveReflection.value=this.reflectionBudget.initialized?1:0;
+      else this.reflectionBudget.invalidate();
+      uniforms.liveReflection.value=ok?1:0;
       uniforms.mirrorTexel.value.set(1/this.reflection.target.width,1/this.reflection.target.height);
     };
     this.geometryQuality=quality;scene.add(this.mesh);
-    this.crests=new WhitewaterCrests(scene,this.flow,this.hydraulic,quality);
-    this.foamRibbons=new FoamRibbons(scene,this.flow,this.hydraulic,quality);
+    this.crests=new WhitewaterCrests(scene,this.flow,this.hydraulic,quality,aerialUniforms);
+    this.foamRibbons=new FoamRibbons(scene,this.flow,this.hydraulic,quality,aerialUniforms);
     this.setQuality(quality);
   }
   setQuality(quality){

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { aerialGLSL, createAerialUniforms } from './aerial-perspective.js';
 import { riverCenter, riverWidth, random } from '../game/river.js';
 import { surfaceHeight, rapidStrength } from './water-field.js';
 
@@ -10,7 +11,7 @@ const MOTES = 3;
 
 /** A single bounded point-sprite draw for spray, a soft wake, mist and sun motes. */
 export class RiverParticles {
-  constructor(scene) {
+  constructor(scene,aerialUniforms=createAerialUniforms()) {
     this.scene = scene;
     this.random = random(127541);
     this.cursor = 0;
@@ -35,7 +36,7 @@ export class RiverParticles {
     this.geometry.setAttribute('alpha', new THREE.BufferAttribute(this.alphas, 1).setUsage(THREE.DynamicDrawUsage));
     this.geometry.setAttribute('particleKind', new THREE.BufferAttribute(this.kind, 1).setUsage(THREE.DynamicDrawUsage));
     this.material = new THREE.ShaderMaterial({
-      uniforms: { pixelRatio: { value: 1 } },
+      uniforms: { ...aerialUniforms, pixelRatio: { value: 1 } },
       transparent: true,
       depthWrite: false,
       depthTest: true,
@@ -49,7 +50,9 @@ export class RiverParticles {
         varying vec3 vTint;
         varying float vAlpha;
         varying float vKind;
+        varying vec3 vAerialWorld;
         void main() {
+          vAerialWorld=(modelMatrix*vec4(position,1.0)).xyz;
           vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * viewPosition;
           gl_PointSize = clamp(size * pixelRatio * 580.0 / max(1.0, -viewPosition.z), 1.0, 100.0);
@@ -62,6 +65,8 @@ export class RiverParticles {
         varying vec3 vTint;
         varying float vAlpha;
         varying float vKind;
+        varying vec3 vAerialWorld;
+        ${aerialGLSL}
         void main() {
           vec2 uv = gl_PointCoord - 0.5;
           bool drop=vKind<0.5;
@@ -73,7 +78,8 @@ export class RiverParticles {
           float soft=drop?1.0-smoothstep(.64,1.0,r):pow(max(0.0,1.0-r*r),2.5);
           float highlight=exp(-dot(uv-vec2(-.10,-.16),uv-vec2(-.10,-.16))*80.0);
           vec3 tint=drop?vTint*(.66+.43*highlight):vTint*(.88+.17*highlight);
-          gl_FragColor=vec4(tint,soft*vAlpha);
+          if(uAerialMode==1||uAerialMode==2)discard;
+          gl_FragColor=vec4(applyAerial(tint,cameraPosition,vAerialWorld),soft*vAlpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }

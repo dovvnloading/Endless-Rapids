@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { attachAerialToObject } from './aerial-perspective.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { random } from '../game/river.js';
 
@@ -29,8 +30,8 @@ function labelTexture(text) {
 }
 
 export class RiverProps {
-  constructor(scene) {
-    this.scene=scene;this.items=new Map();
+  constructor(scene,aerialUniforms) {
+    this.scene=scene;this.aerialUniforms=aerialUniforms;this.items=new Map();
     this.rockGeometries=[rockGeometry(31),rockGeometry(932),rockGeometry(175)];
     this.rockMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.68,metalness:.08});
     this.wood=new THREE.MeshStandardMaterial({color:0x65533a,roughness:.97});
@@ -80,6 +81,7 @@ export class RiverProps {
       const pickup=new THREE.Mesh(this.energyGeometry,this.green);pickup.position.y=.9;group.add(pickup);
       const ringGeo=new THREE.TorusGeometry(.65,.035,6,36);extras.push(ringGeo);const ring=new THREE.Mesh(ringGeo,this.green);ring.position.y=.9;group.add(ring);
     }
+    attachAerialToObject(group,this.aerialUniforms);
     group.position.x=object.x;group.position.z=object.z;this.scene.add(group);this.items.set(object.id,{group,extras,object});return group;
   }
   update(objects,time) {

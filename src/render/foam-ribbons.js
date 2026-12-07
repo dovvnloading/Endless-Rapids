@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { aerialGLSL, createAerialUniforms } from './aerial-perspective.js';
 import { riverCenter, riverWidth } from '../game/river.js';
 import { waterFieldGLSL } from './water-field.js';
 
@@ -39,7 +40,7 @@ varying float vOpacity;
 varying float vBank;
 varying float vSeed;
 #include <common>
-#include <fog_pars_vertex>
+varying vec3 vAerialWorld;
 ${waterFieldGLSL}
 void main(){
   float bank=step(abs(ribbonData.x),1.5);
@@ -71,7 +72,7 @@ void main(){
   vOpacity=ribbonData.z*ends*edges;
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.0);
   vec4 mvPosition=viewMatrix*vec4(p,1.0);
-  #include <fog_vertex>
+  vAerialWorld=p;
 }`;
 
 const fragmentShader=/* glsl */`
@@ -83,7 +84,8 @@ varying float vOpacity;
 varying float vBank;
 varying float vSeed;
 #include <common>
-#include <fog_pars_fragment>
+varying vec3 vAerialWorld;
+${aerialGLSL}
 void main(){
   vec2 warped=vWorld*vec2(.29,.36)+vec2(vSeed*.23,-time*.72);
   vec4 a=texture2D(flowSampler,warped);
@@ -101,23 +103,25 @@ void main(){
   if(alpha<.035)discard;
   vec3 cold=vec3(.42,.56,.61),white=vec3(.81,.89,.89);
   vec3 tint=mix(cold,white,clamp(.31+.42*breakup+.25*fringe,0.0,1.0));
-  gl_FragColor=vec4(tint,alpha);
+  if(uAerialMode==1||uAerialMode==2)discard;
+  gl_FragColor=vec4(applyAerial(tint,cameraPosition,vAerialWorld),alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  #include <fog_fragment>
+
 }`;
 
 export class FoamRibbons {
-  constructor(scene,flow,hydraulic,quality='high'){
+  constructor(scene,flow,hydraulic,quality='high',aerialUniforms=createAerialUniforms()){
     this.scene=scene;
     this.material=new THREE.ShaderMaterial({
       name:'Turbulent shoreline swash and rock recirculation',
       uniforms:{
+        ...aerialUniforms,
         time:{value:0},flowSampler:{value:flow},hydraulicSampler:{value:hydraulic},
-        fogColor:{value:new THREE.Color()},fogNear:{value:0},fogFar:{value:1},fogDensity:{value:.0042}
+
       },
       vertexShader,fragmentShader,
-      fog:true,transparent:true,side:THREE.DoubleSide,depthWrite:false,depthTest:true
+      fog:false,transparent:true,side:THREE.DoubleSide,depthWrite:false,depthTest:true
     });
     this.geometry=ribbonGeometry();
     this.mesh=new THREE.InstancedMesh(this.geometry,this.material,MAX_RIBBONS);

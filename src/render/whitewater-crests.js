@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { aerialGLSL, createAerialUniforms } from './aerial-perspective.js';
 import { riverCenter, riverWidth } from '../game/river.js';
 import { rapidEnergy, breakerPotential, surfaceSlope, waterFieldGLSL } from './water-field.js';
 
@@ -44,7 +45,7 @@ varying vec2 vFlow;
 varying float vFade;
 varying float vLift;
 #include <common>
-#include <fog_pars_vertex>
+varying vec3 vAerialWorld;
 ${waterFieldGLSL}
 void main(){
   vec3 wp=(modelMatrix*instanceMatrix*vec4(position,1.0)).xyz;
@@ -66,7 +67,7 @@ void main(){
   vFade=instanceData.z*ends*nose*(.82+.18*sin(uv.x*16.3+instanceData.w*6.283));
   vec4 mvPosition=viewMatrix*vec4(wp,1.0);
   gl_Position=projectionMatrix*mvPosition;
-  #include <fog_vertex>
+  vAerialWorld=wp;
 }`;
 
 const fragmentShader=/* glsl */`
@@ -77,7 +78,8 @@ varying vec2 vFlow;
 varying float vFade;
 varying float vLift;
 #include <common>
-#include <fog_pars_fragment>
+varying vec3 vAerialWorld;
+${aerialGLSL}
 void main(){
   vec2 uv=vFlow*vec2(.39,.58)+vec2(time*.031,-time*.71);
   vec4 lace=texture2D(flowSampler,uv);
@@ -92,25 +94,26 @@ void main(){
   if(alpha<.012)discard;
   vec3 shadowed=vec3(.36,.55,.58),sunlit=vec3(.75,.86,.88);
   vec3 tint=mix(shadowed,sunlit,clamp(.22+.60*lace.a+.18*lip,0.0,1.0));
-  gl_FragColor=vec4(tint,alpha);
+  if(uAerialMode==1||uAerialMode==2)discard;
+  gl_FragColor=vec4(applyAerial(tint,cameraPosition,vAerialWorld),alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  #include <fog_fragment>
+
 }`;
 
 export class WhitewaterCrests {
-  constructor(scene,flowTexture,hydraulicTexture,quality='high'){
+  constructor(scene,flowTexture,hydraulicTexture,quality='high',aerialUniforms=createAerialUniforms()){
     this.scene=scene;
     this.material=new THREE.ShaderMaterial({
       name:'Animated breaking-wave foam lips',
       uniforms:{
+        ...aerialUniforms,
         time:{value:0},
         flowSampler:{value:flowTexture},
         hydraulicSampler:{value:hydraulicTexture},
-        fogColor:{value:new THREE.Color()},
-        fogNear:{value:0},fogFar:{value:1},fogDensity:{value:.0042},
+
       },
-      vertexShader,fragmentShader,fog:true,
+      vertexShader,fragmentShader,fog:false,
       transparent:true,depthWrite:false,depthTest:true,side:THREE.DoubleSide,
       polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
     });
