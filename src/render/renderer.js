@@ -90,7 +90,8 @@ export class GameRenderer {
   invalidate(){this.needsRender=true;}
   reset(){this.transition=0;this.hitShake=0;this.water?.reset();this.riverLife?.reset();if(this.ghost)this.ghost.group.visible=false;if(this.trialFinish)this.trialFinish.group.visible=false;this.needsRender=true;}
   update(dt,state,objects,screen='playing',frameDt=dt,encounters=[],ghostPose=null,finishDistance=null) {
-    if(screen==='paused'&&this.lastScreen==='paused'&&!this.needsRender)return;
+    // Results, like pause, freeze the scene. Render once on entry or invalidation.
+    if((screen==='paused'||screen==='results')&&this.lastScreen===screen&&!this.needsRender)return;
     const frameStart=performance.now();
     const menu=screen==='menu',paused=screen==='paused',animate=paused?0:dt;
     this.time+=animate;this.transition=damp(this.transition,menu?0:1,2,dt);const t=this.time;

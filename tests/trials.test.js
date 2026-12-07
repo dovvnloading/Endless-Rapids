@@ -152,3 +152,23 @@ test('time trial ghost uses fastest completed path, never ordinary expedition gh
   store.setItem(STORAGE_KEYS.trialGhost,JSON.stringify({version:PERSISTENCE_VERSION,value:{trace:{...fast.trace,seed:0}}}));
   assert.equal(loadTrialGhost(store),null);
 });
+
+// A slow renderer must not change fixed-course outcomes when physics uses its
+// full bounded catch-up budget. All three passive smoke runs remain genuine.
+test('unsteered trials retain results at the maximum supported frame delta', () => {
+  for (const trial of TRIALS) {
+    const run = dt => {
+      const sim = new Simulation({seed:trial.seed});
+      while (!sim.state.over && sim.state.distance < trial.distance && sim.state.elapsed < 150) {
+        sim.step(dt,{},trial.distance);
+      }
+      return evaluateTrial(trial,sim.state);
+    };
+    const baseline=run(1/60),slow=run(GAME.maxFrame);
+    assert.ok(baseline && slow,trial.id);
+    assert.equal(slow.status,'finished',trial.id);
+    assert.equal(slow.medal,baseline.medal,trial.id);
+    assert.equal(slow.metric,baseline.metric,trial.id);
+    assert.equal(slow.elapsedMs,baseline.elapsedMs,trial.id);
+  }
+});

@@ -4,7 +4,7 @@ import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-500.css';
 import '@fontsource/inter/latin-600.css';
 import { Interface } from './ui/interface.js';
-import { Simulation } from './game/simulation.js';
+import { Simulation, GAME } from './game/simulation.js';
 import { GhostRecorder, ghostRace, ghostSummary } from './game/ghost.js';
 import { getTrial, TIME_TRIAL, evaluateTrial } from './game/trials.js';
 import { ControllerInput, pollGamepads, mergePaddlingInput } from './game/controller.js';
@@ -377,7 +377,10 @@ function stepFrame(now) {
   if (!running) return;
   frameId = requestAnimationFrame(stepFrame);
   const realDt = Math.max(0, (now - previousTime) / 1000);
-  const dt = Math.min(realDt, 0.075);
+  // Physics already integrates at 120 Hz with a bounded catch-up budget.
+  // Do not silently slow trials to 75 ms per frame on slower graphics devices.
+  // The existing focus/visibility resets still exclude background time.
+  const dt = Math.min(realDt, GAME.maxFrame);
   previousTime = now;
   if (document.hidden) return;
   // Poll even while paused or in menus; never process input from an unfocused tab.

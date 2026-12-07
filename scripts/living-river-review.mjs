@@ -213,6 +213,25 @@ try {
     await send('Page.navigate', { url: origin + '/' });
     const state = () => evaluate('window.__ENDLESS_RAPIDS__?.getState()');
     const records = () => evaluate('window.__ENDLESS_RAPIDS__.getTrialRecords()');
+    // Keep real UI-driven runs, but distinguish slow progression from a stalled
+    // trial, a screen transition, or a simulation bug in failed CI logs.
+    async function waitForTrialFinish(id, timeout) {
+      let lastState=null, lastReport=0;
+      try {
+        await until(async()=>{
+          lastState=await state();
+          if(lastState?.screen==='results')return true;
+          if(Date.now()-lastReport>=15000){
+            lastReport=Date.now();
+            console.log('TRIAL_PROGRESS '+JSON.stringify({id,screen:lastState?.screen,trialId:lastState?.trialId,distance:lastState?.distance,elapsed:lastState?.elapsed,health:lastState?.health}));
+          }
+          return false;
+        },timeout,'natural '+id+' completion');
+      } catch(error) {
+        throw Error(error.message+'; last trial state: '+JSON.stringify(lastState),{cause:error});
+      }
+      assert.equal(lastState.trialId,id);
+    }
     const result = () => evaluate('window.__ENDLESS_RAPIDS__.getTrialResult()');
     const endless = () => evaluate("JSON.stringify([window.__ENDLESS_RAPIDS__.getRouteRecords(),window.__ENDLESS_RAPIDS__.getGhostSummaries(),localStorage.getItem('endless-rapids.records.v1')])");
     await until(async () => (await state())?.ready,60000,'trial app startup');
@@ -240,7 +259,7 @@ try {
     stage='first-descent-finish';
     await until(async()=>{const s=await state();return s.screen==='playing'&&s.distance>=300&&s.distance<330&&await evaluate('window.__ENDLESS_RAPIDS__.getStats().trialFinishVisible')},180000,'approach real finish landmark');
     await capture('trial-finish-approach',{state:await state()});
-    await until(async()=> (await state()).screen==='results',90000,'natural finite trial completion');
+    await waitForTrialFinish('first-descent',90000);
     const first=await result();
     assert.equal(first.status,'finished');
     assert.equal(first.id,'first-descent');
@@ -270,7 +289,7 @@ try {
     await click('.menu-screen [data-action="trials"]');
     await click('[data-launch-trial="thread-the-needle"]');
     await until(async()=>{const s=await state();return s?.screen==='playing'&&s.trialId==='thread-the-needle'},15000,'precision trial launch');
-    await until(async()=> (await state())?.screen==='results',210000,'natural precision trial completion');
+    await waitForTrialFinish('thread-the-needle',210000);
     const precision=await result();
     assert.equal(precision.status,'finished');
     assert.equal(precision.id,'thread-the-needle');
@@ -287,7 +306,7 @@ try {
     await click('.menu-screen [data-action="trials"]');
     await click('[data-launch-trial="race-the-current"]');
     await until(async()=>{const s=await state();return s.screen==='playing'&&s.trialId==='race-the-current'},15000,'time trial launch');
-    await until(async()=> (await state()).screen==='results',260000,'natural time trial completion');
+    await waitForTrialFinish('race-the-current',260000);
     const timed=await result();
     assert.equal(timed.status,'finished');
     assert.equal(timed.medal,1,'Unboosted run qualifies for bronze');
