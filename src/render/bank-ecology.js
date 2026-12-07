@@ -151,6 +151,7 @@ export class GroundEcology{
         for(let r=0;r<4;r++){
           const angle=tree.rotation+r*TAU/4+(rng()-.5)*.75,len=Math.min(2.25,.72+tree.height*.059+rng()*.60);
           const width=Math.min(.20,.055+tree.trunk*.25)*(.8+rng()*.3),bend=(rng()-.5)*.52,points=[];
+          const tones=Array.from({length:3},()=>.83+rng()*.25);
           for(let j=0;j<=3;j++){
             const t=j/3,d=.10+len*t,a=angle+bend*t;
             const x=tree.x+Math.cos(a)*d,z=tree.z+Math.sin(a)*d,zz=z-start;
@@ -160,12 +161,12 @@ export class GroundEcology{
             points.push({x,y:sample.y+radius*(.34-.72*t)+(.075*(1-t)),zz,radius});
           }
           for(let j=0;j<points.length-1;j++){
-            const a=points[j],b=points[j+1];roots.push({a,b,rank,variation:.83+rng()*.25});
+            const a=points[j],b=points[j+1];roots.push({a,b,rank,variation:tones[j]});
           }
         }
       }
     }
-    const up=new THREE.Vector3(0,1,0),pos=new THREE.Vector3(),scale=new THREE.Vector3(),q=new THREE.Quaternion(),yaw=new THREE.Quaternion(),axis=new THREE.Vector3(),normal=new THREE.Vector3(),matrix=new THREE.Matrix4(),color=new THREE.Color();
+    const up=new THREE.Vector3(0,1,0),pos=new THREE.Vector3(),scale=new THREE.Vector3(),q=new THREE.Quaternion(),yaw=new THREE.Quaternion(),axis=new THREE.Vector3(),normal=new THREE.Vector3(),matrix=new THREE.Matrix4(),color=new THREE.Color(),shadeColor=new THREE.Color('#4c693d');
     for(const [kind,list,g,mat,hex] of [['grass',grass,this.grass,this.grassMaterial,GRASS[biome]],['roots',roots,this.root,this.rootMaterial,ROOT[biome]]]){
       if(!list.length)continue;
       list.sort((a,b)=>a.rank-b.rank);
@@ -177,7 +178,7 @@ export class GroundEcology{
           pos.set(a.x,a.y-.013,a.zz);scale.set(a.size,a.height,a.size);
           normal.copy(a.normal).lerp(up,.77).normalize();
           q.setFromUnitVectors(up,normal).multiply(yaw.setFromAxisAngle(up,a.rotation));
-          color.set(hex).multiplyScalar(a.variation).lerp(new THREE.Color('#4c693d'),a.canopy*.30);
+          color.set(hex).multiplyScalar(a.variation).lerp(shadeColor,a.canopy*.30);
         }else{
           const {a:from,b:to}=a;
           pos.set(from.x,from.y,from.zz);axis.set(to.x-from.x,to.y-from.y,to.zz-from.zz);

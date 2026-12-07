@@ -8,7 +8,7 @@ import { join } from 'node:path';
 const waterReview=process.argv.includes('--water');
 const horizonReview=process.argv.includes('--horizon');
 const groundReview=process.argv.includes('--ground');
-const review=groundReview?'ground':horizonReview?'horizon':waterReview?'water':'forest',views=groundReview?['alpine','rock','shore','forest','gorge','amber','balanced','low','seam']:horizonReview?['alpine','gorge','amber','balanced','low','depth','transmittance','clear','motion']:waterReview?['calm','rapids','breaker','shallows','shore','eddy','turn','balanced','low']:['gallery','river','amber'];
+const review=groundReview?'ground':horizonReview?'horizon':waterReview?'water':'forest',views=groundReview?['alpine','rock','shore','forest','meadow','roots','gorge','amber','balanced','low','seam']:horizonReview?['alpine','gorge','amber','balanced','low','depth','transmittance','clear','motion']:waterReview?['calm','rapids','breaker','shallows','shore','eddy','turn','balanced','low']:['gallery','river','amber'];
 const output=review+'-review-output',page='/tools/'+review+'-review.html',readyKey=groundReview?'__groundReview':horizonReview?'__horizonReview':waterReview?'__waterReview':'__forestReview';
 const port=4176,profile=await mkdtemp(join(tmpdir(),'rapids-'+review+'-'));
 const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:['ignore','pipe','pipe']});
@@ -58,6 +58,7 @@ try{
     if(!result.ready||errors.length)throw Error(view+': '+JSON.stringify({result,errors}));
     if(!Number.isFinite(result.triangles)||result.triangles<=0)throw Error(view+' rendered no triangles');
     if(groundReview){
+      if(!result.sharedBed||result.grassCount<1||result.grassTriangles>42240||result.rootTriangles>5200||(view==='low'&&result.rootCount!==0)||(view!=='low'&&result.rootCount<1))throw Error('Ecology material/geometry invariant failed: '+JSON.stringify(result));
       if(result.boulderCount<1||result.boulderCount>8||result.boulderTriangles>2100)throw Error('Boulder geometry budget exceeded: '+JSON.stringify(result));
       if(result.bump!==(view!=='low'))throw Error('Incorrect ground bump quality: '+JSON.stringify(result));
       if(result.scatterBatches<3||result.scatterBatches>6||result.scatterInstances<=0||result.scatterTriangles>50000)throw Error('Ground detail budget/coverage failed: '+JSON.stringify(result));

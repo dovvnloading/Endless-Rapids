@@ -133,10 +133,19 @@ export function sampleBankSurface(geometry,columns,side,x,z){
   if(target<at(0)||target>at(columns-1))return null;
   let col=0;
   while(col<columns-2&&target>at(col+1))col++;
-  const u=clamp((target-at(col))/(at(col+1)-at(col)));
   const a=left+col,b=right+col;
-  const ids=u+v<=1?[a,b,a+1]:[a+1,b,b+1];
-  const weights=u+v<=1?[1-u-v,v,u]:[1-v,1-u,u+v-1];
+  // Exact triangle barycentrics, even when the two row widths differ
+  // (e.g. floating-point quantization at very large downstream distances).
+  const ax=side*p.getX(a),a1x=side*p.getX(a+1),bx=side*p.getX(b),b1x=side*p.getX(b+1);
+  const diagonal=mix(a1x,bx,v);
+  let ids,weights;
+  if(target<=diagonal){
+    const w=clamp((target-mix(ax,bx,v))/Math.max(1e-9,a1x-ax),0,1-v);
+    ids=[a,b,a+1];weights=[1-v-w,v,w];
+  }else{
+    const w=clamp((target-diagonal)/Math.max(1e-9,b1x-bx),0,v);
+    ids=[a+1,b,b+1];weights=[1-v,v-w,w];
+  }
   let y=0,nx=0,ny=0,nz=0;
   for(let k=0;k<3;k++){
     const i=ids[k],w=weights[k];y+=p.getY(i)*w;nx+=n.getX(i)*w;ny+=n.getY(i)*w;nz+=n.getZ(i)*w;

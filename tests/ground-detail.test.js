@@ -32,6 +32,9 @@ test('ground shader extends real standard material chunks and composes with aeri
     const shader={uniforms:{},vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};
     material.onBeforeCompile(shader);
     assert.equal(shader.uniforms.uGroundDetail.value,texture);
+    assert.equal(shader.uniforms.uGroundBed.value,texture);
+    assert.match(shader.vertexShader,/vFloorHabitat=floorHabitat/);
+    assert.match(shader.fragmentShader,/texture2D\(uGroundBed,vGroundUV\*\.5\)/);
     assert.equal(shader.uniforms.uAerialDensity,uniforms.uAerialDensity);
     assert.equal(material.bumpMap,texture);
     assert.match(shader.vertexShader,/vGroundUV=uv/);
@@ -40,7 +43,7 @@ test('ground shader extends real standard material chunks and composes with aeri
     assert.match(shader.fragmentShader,/mix\(gdFloor,gdExposedDuff/);
     assert.match(shader.fragmentShader,/roughnessFactor=mix/);
     assert.match(shader.fragmentShader,/applyAerial\(gl_FragColor/);
-    assert.match(material.customProgramCacheKey(),/ground-detail-v2\|aerial-v1$/);
+    assert.match(material.customProgramCacheKey(),/ground-detail-v3\|aerial-v1$/);
   }finally{texture.dispose();material.dispose();}
 });
 
@@ -145,14 +148,14 @@ test('world material and scatter stream, adhere to terrain, preserve boundary ro
       try{
         const aa=a.geometry.attributes,bb=b.geometry.attributes;
         let cols=1;while(bb.position.getZ(cols)===0)cols++;
-        for(const key of ['color','uv','bankOffset','normal']){
+        for(const key of ['color','uv','bankOffset','floorHabitat','normal']){
           const u=aa[key],v=bb[key];
           assert.deepEqual(u.array.slice((u.count-cols)*u.itemSize),v.array.slice(0,cols*v.itemSize),key+' seam');
         }
       }finally{a.geometry.dispose();b.geometry.dispose();}
     }
     let disposed=0;
-    const resources=[...world.boulderGeometries,world.rockMaterial,world.groundDetails.texture,world.groundDetails.pebble,...Object.values(world.groundDetails.geometries),...world.groundDetails.materials];
+    const resources=[...world.boulderGeometries,world.rockMaterial,world.groundEcology.grass,world.groundEcology.root,...world.groundEcology.materials,world.groundDetails.bedTexture,world.groundDetails.texture,world.groundDetails.pebble,...Object.values(world.groundDetails.geometries),...world.groundDetails.materials];
     for(const resource of resources)resource.addEventListener('dispose',()=>disposed++);
     world.dispose();
     assert.equal(disposed,resources.length);
