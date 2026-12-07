@@ -1,5 +1,8 @@
 import './style.css';
 import { ENCOUNTER_CATALOG } from '../game/encounters.js';
+import { RoutePlanner, routeDialogMarkup } from './route-planner.js';
+import { TrialSelector, trialDialogMarkup } from './trial-selector.js';
+import { MEDALS, metricLabel, trialProgress } from '../game/trials.js';
 
 const icons = {
   waves: '<svg viewBox="0 0 40 32" fill="none" aria-hidden="true"><path d="M3 7c5-5 9-5 14 0s9 5 14 0l6-4M3 16c5-5 9-5 14 0s9 5 14 0l6-4M3 25c5-5 9-5 14 0s9 5 14 0l6-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
@@ -35,7 +38,7 @@ export class Interface {
     this.screen = 'menu';
     this.touchInputs = { steer: 0, boost: false, brake: false };
     this.records = { bestDistance: 0, bestScore: 0, runs: 0 };
-    this.settings = { quality: 'high', volume: 0.6, muted: false, shake: true };
+    this.settings = { quality: 'high', volume: 0.6, muted: false, shake: true, ghost: true };
     this.lastState = {};
     this.noticeTimer = null;
     this.sightingTimer = null;
@@ -50,6 +53,9 @@ export class Interface {
     this.element.innerHTML = this.template();
     this.cache = {};
     this.element.querySelectorAll('[data-value]').forEach(node => this.cache[node.dataset.value] = node);
+    this.routePlanner = new RoutePlanner(this);
+    this.trialSelector = new TrialSelector(this);
+    this.trial = null;
     this.bind();
     this.setSettings(this.settings);
     this.setJournal(this.journal);
@@ -76,7 +82,7 @@ export class Interface {
           <p class="menu-description">Find your line.<br>Lose yourself in the wild.</p>
           <div class="launch-actions">
             <button class="primary-button launch-button" data-action="start" disabled><span class="button-icon">${icons.waves}</span><span>BEGIN EXPEDITION</span><kbd data-value="launch-key">ENTER</kbd></button>
-            <button class="free-paddle-button" data-action="zen" disabled>${icons.leaf}<span>Free paddle</span><span class="free-paddle-note">Just you & the river</span></button>
+            <div class="menu-route-options"><button class="free-paddle-button" data-action="zen" disabled>${icons.leaf}<span>Free paddle</span></button><button class="text-button route-menu-button" data-action="routes" aria-label="Route planner" disabled>${icons.compass}<span>Routes</span></button><button class="text-button route-menu-button trial-menu-button" data-action="trials" aria-label="River Trials" disabled>${icons.trophy}<span>Trials</span></button></div>
           </div>
         </section>
         <aside class="route-card" aria-label="Current river">
@@ -97,14 +103,14 @@ export class Interface {
     <div class="screen playing-screen" data-screen="playing" hidden>
       <div class="steering-pad" aria-hidden="true"></div>
       <header class="hud-top">
-        <div class="hud-expedition"><span class="hud-label" data-value="biome">ALPINE REACH</span><div class="distance-value" data-value="distance">0<span>m</span></div><span class="mode-tag" data-value="mode">EXPEDITION</span></div>
+        <div class="hud-expedition"><span class="hud-label" data-value="biome">ALPINE REACH</span><div class="distance-value" data-value="distance">0<span>m</span></div><span class="mode-tag" data-value="mode">EXPEDITION</span><div class="ghost-hud" data-value="ghost-hud" hidden><span class="ghost-hud-label"><i aria-hidden="true"></i> GHOST</span><strong data-value="ghost-gap"></strong></div></div>
         <div class="hud-score"><span class="hud-label">RIVER SCORE</span><strong data-value="score">0</strong><span class="combo-display" data-value="combo">FIND YOUR FLOW</span></div>
         <div class="hud-right"><div class="hud-actions"><button class="icon-button hud-journal journal-button" data-action="journal" aria-label="Open field journal and pause" title="Field journal (J)">${icons.journal}</button><button class="icon-button hud-pause" data-action="pause" aria-label="Pause game">${icons.pause}</button></div><div class="hull-display"><span class="hud-label">HULL</span><div class="hull-pips" aria-label="Hull health"><i></i><i></i><i></i><i></i><i></i></div></div></div>
       </header>
       <div class="run-notice" data-value="run-notice" aria-live="polite"></div>
       <aside class="sighting-card" data-value="sighting-card" aria-hidden="true"><span class="sighting-icon" aria-hidden="true">${icons.journal}</span><div><span class="sighting-kicker" data-value="sighting-kicker"></span><strong data-value="sighting-name"></strong><span class="sighting-location" data-value="sighting-location"></span><span class="sighting-saved">Saved in your field journal</span></div></aside>
       <div class="sighting-announcement" data-value="sighting-announcement" role="status" aria-live="polite" aria-atomic="true"></div>
-      <div class="gate-hint" data-value="gate-hint">THREAD THE GREEN GATES</div>
+      <div class="gate-hint" data-value="gate-hint">THREAD THE GREEN GATES</div><div class="trial-hud" data-value="trial-hud" hidden><div class="trial-hud-top"><span data-value="trial-name"></span><strong data-value="trial-distance"></strong></div><div class="trial-hud-track" role="progressbar" aria-label="Trial distance" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span data-value="trial-progress"></span></div><div class="trial-hud-bottom"><span data-value="trial-metric"></span><span data-value="trial-goal"></span></div></div>
       <footer class="hud-bottom">
         <div class="speedometer"><div class="speed-scale"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div><strong data-value="speed">0</strong><span>KM/H</span></div><span class="speed-caption" data-value="flow-label">RIVER FLOW</span></div>
         <div class="stamina-display"><div class="stamina-label"><span>${icons.bolt} SURGE</span><span class="surge-key">HOLD <kbd data-value="surge-key">SPACE</kbd></span></div><div class="stamina-track"><div data-value="stamina"></div></div><span class="stamina-caption" data-value="stamina-caption">LET GO TO RECOVER</span></div>
@@ -113,13 +119,15 @@ export class Interface {
       <div class="touch-controls"><button class="touch-button brake-button" data-touch="brake" aria-label="Hold to brace and slow">${icons.waves}<span>BRACE</span></button><span class="drag-hint">DRAG TO STEER</span><button class="touch-button surge-button" data-touch="boost" aria-label="Hold to surge">${icons.bolt}<span>SURGE</span></button></div>
     </div>
     <section class="screen overlay-screen paused-screen" data-screen="paused" hidden aria-labelledby="pause-title">
-      <div class="pause-panel"><span class="eyebrow">TAKE A BREATH</span><h2 id="pause-title">The river<br>can wait.</h2><p>Your next line is right where you left it.</p><div class="panel-actions"><button class="primary-button" data-action="resume">RESUME EXPEDITION <kbd data-value="resume-key">ESC</kbd></button><button class="secondary-button" data-action="restart">Start a fresh run</button><div class="panel-action-row"><button class="text-button" data-action="settings">Settings</button><button class="text-button" data-action="guide">Field guide</button><button class="text-button" data-action="journal">Field journal</button><button class="text-button" data-action="menu">Basecamp</button></div></div></div>
+      <div class="pause-panel"><span class="eyebrow">TAKE A BREATH</span><h2 id="pause-title">The river<br>can wait.</h2><p>Your next line is right where you left it.</p><div class="panel-actions"><button class="primary-button" data-action="resume"><span data-value="resume-label">RESUME EXPEDITION</span> <kbd data-value="resume-key">ESC</kbd></button><button class="secondary-button" data-action="restart">Retry this course</button><button class="secondary-button" data-action="routes">Share this route</button><div class="panel-action-row"><button class="text-button" data-action="settings">Settings</button><button class="text-button" data-action="guide">Field guide</button><button class="text-button" data-action="journal">Field journal</button><button class="text-button" data-action="menu">Basecamp</button></div></div></div>
     </section>
     <section class="screen overlay-screen results-screen" data-screen="results" hidden aria-labelledby="results-title">
-      <div class="results-panel"><span class="eyebrow" data-value="result-eyebrow">EVERY RIVER HAS A STORY</span><h2 id="results-title">What a<br>way to go.</h2><div class="result-distance" data-value="result-distance">0<span>m</span></div><span class="result-distance-label">OF WILD WATER BEHIND YOU</span><div class="result-stats"><div><span>SCORE</span><strong data-value="result-score">0</strong></div><div><span>GATES</span><strong data-value="result-gates">0</strong></div><div><span>NEAR MISSES</span><strong data-value="result-misses">0</strong></div></div><div class="result-record">${icons.trophy}<span data-value="result-record">Your story starts here.</span></div><button class="result-journal" data-action="journal">${icons.journal}<span><strong data-value="result-sightings">0</strong> sightings this outing</span><span class="result-journal-link">View journal</span></button><div class="panel-actions"><button class="primary-button" data-action="restart">CHASE THE NEXT HORIZON <kbd data-value="retry-key">ENTER</kbd></button><button class="text-button" data-action="menu">Back to basecamp</button></div></div>
+      <div class="results-panel"><span class="eyebrow" data-value="result-eyebrow">EVERY RIVER HAS A STORY</span><h2 id="results-title" data-value="result-title">What a<br>way to go.</h2><div class="result-distance" data-value="result-distance">0<span>m</span></div><span class="result-distance-label" data-value="result-distance-label">OF WILD WATER BEHIND YOU</span><div class="result-stats"><div><span>SCORE</span><strong data-value="result-score">0</strong></div><div><span>GATES</span><strong data-value="result-gates">0</strong></div><div><span>NEAR MISSES</span><strong data-value="result-misses">0</strong></div></div><div class="result-record" data-value="result-global-record">${icons.trophy}<span data-value="result-record">Your story starts here.</span></div><div class="result-course-record" data-value="result-course-record" hidden><span class="route-label">COURSE BESTS</span><strong data-value="result-course-message"></strong><small data-value="result-course-stats"></small><small class="ghost-result" data-value="result-ghost-status" hidden>New personal ghost saved.</small></div><div class="trial-result-card" data-value="trial-result-card" hidden><div class="trial-result-medal" data-value="trial-result-medal"><span class="trial-medal-emblem" aria-hidden="true">✦</span><strong data-value="trial-result-rank"></strong></div><p data-value="trial-result-detail"></p><small data-value="trial-result-best"></small><small class="ghost-result" data-value="trial-result-ghost" hidden>Fastest-run ghost saved.</small></div><button class="result-journal" data-action="journal">${icons.journal}<span><strong data-value="result-sightings">0</strong> sightings this outing</span><span class="result-journal-link">View journal</span></button><div class="panel-actions"><button class="primary-button" data-action="restart"><span data-value="result-retry-label">PADDLE THIS COURSE AGAIN</span> <kbd data-value="retry-key">ENTER</kbd></button><div class="panel-action-row"><button class="text-button" data-action="routes">Share this route</button><button class="text-button" data-action="trials" hidden>All trials</button><button class="text-button" data-action="menu">Back to basecamp</button></div></div></div>
     </section>
     <div class="loading-screen" role="status" aria-live="polite"><div class="loading-mark">${icons.waves}</div><span class="eyebrow">ENDLESS RAPIDS</span><div class="loading-track"><div data-value="loading-progress"></div></div><span class="loading-caption" data-value="loading-label">Finding the river…</span></div>
     ${this.dialogs()}
+    ${routeDialogMarkup(icons.close)}
+    ${trialDialogMarkup(icons.close)}
     <div class="error-screen" hidden role="alert"><div class="error-panel">${icons.waves}<span class="eyebrow">A MOMENT ASHORE</span><h2>The river is<br>out of reach.</h2><p data-value="error-message"></p><button class="primary-button" data-action="reload">TRY AGAIN</button></div></div>
     <div class="toast" role="status" aria-live="polite"></div><div class="damage-flash" aria-hidden="true"></div>
   `; }
@@ -127,7 +135,7 @@ export class Interface {
   dialogs() { return `
     <dialog class="game-dialog" id="guide-dialog" aria-labelledby="guide-title"><button class="icon-button dialog-close" data-action="close" aria-label="Close field guide">${icons.close}</button><span class="eyebrow">A FEW THINGS BEFORE YOU GO</span><h2 id="guide-title">Read the river.</h2><p class="dialog-intro">The current takes you forward. You choose the line.</p><div class="guide-grid"><div class="guide-item"><div class="guide-symbol">${icons.compass}</div><div><h3>Find your line</h3><p>Use <kbd>A</kbd> / <kbd>D</kbd> or <kbd>←</kbd> / <kbd>→</kbd> to steer. On touchscreens, drag across the river.</p></div></div><div class="guide-item"><div class="guide-symbol">${icons.bolt}</div><div><h3>Ride the rush</h3><p>Hold <kbd>SPACE</kbd> or <kbd>SHIFT</kbd> to surge. Release to recover. Hold <kbd>S</kbd> or <kbd>↓</kbd> to brace and slow.</p></div></div><div class="guide-item"><div class="guide-symbol gate-symbol"><i></i><i></i></div><div><h3>Keep it clean</h3><p>Pass between green gate poles to score and repair your hull. Link clean gates for a higher multiplier.</p></div></div><div class="guide-item"><div class="guide-symbol">${icons.mountain}</div><div><h3>Respect the wild</h3><p>Rocks and driftwood damage your hull. Close passes earn near-miss points. Free paddle lets you explore without damage.</p></div></div></div><div class="guide-discovery"><span class="guide-symbol">${icons.journal}</span><div><h3>The banks have stories</h3><p>Watch for fishermen, wildlife and traces of life along the river. Sightings are added to your field journal as you pass in either mode. Keep your safe line; you never need to paddle ashore. Press <kbd>J</kbd> to pause and read your notes.</p></div></div><div class="guide-discovery"><span class="guide-symbol" aria-hidden="true">${icons.compass}</span><div><h3>Take the controller</h3><p>With a standard-mapped gamepad, steer with the left stick or D-pad. Hold RT / R2 (or the bottom face button) to surge; LT / L2 (or the left face button) to brace. Menu / Options pauses or resumes; the top face button opens the journal. In menus, use D-pad to move, bottom button to select and right button to go back. In settings, use left / right to adjust the focused option.</p></div></div><div class="guide-shortcuts"><span><kbd>ESC</kbd> / <kbd>P</kbd> Pause</span><span><kbd>J</kbd> Journal</span><span><kbd>M</kbd> Sound</span><span><kbd>F</kbd> Fullscreen</span></div><button class="primary-button dialog-done" data-action="close">I'M READY FOR THE RIVER</button></dialog>
     <dialog class="game-dialog journal-dialog" id="journal-dialog" aria-labelledby="journal-title" aria-describedby="journal-intro"><button class="icon-button dialog-close" data-action="close" aria-label="Close field journal">${icons.close}</button><span class="eyebrow">THE LIVING RIVER</span><h2 id="journal-title">A river full of stories.</h2><p class="dialog-intro" id="journal-intro">People, wildlife, and things you almost missed. Every outing leaves a few more notes.</p><div class="journal-summary"><div><strong data-value="journal-progress-label">0 / ${ENCOUNTER_CATALOG.length}</strong><span>field notes discovered</span></div><div class="journal-outing"><strong data-value="journal-outing-count">0</strong><span>this outing</span></div></div><div class="journal-progress" role="progressbar" aria-label="Field notes discovered" aria-valuemin="0" aria-valuemax="${ENCOUNTER_CATALOG.length}" aria-valuenow="0"><span data-value="journal-progress"></span></div><p class="journal-guidance">Stay on your line and watch the banks. New observations are recorded automatically, in Expedition and Free paddle.</p><ul class="journal-grid" data-value="journal-entries" aria-label="River field notes"></ul><p class="journal-storage-note">Your notes stay on this device. Sightings are independent of your river score.</p><button class="primary-button dialog-done" data-action="close">CLOSE FIELD JOURNAL</button></dialog>
-    <dialog class="game-dialog settings-dialog" id="settings-dialog" aria-labelledby="settings-title"><button class="icon-button dialog-close" data-action="close" aria-label="Close settings">${icons.close}</button><span class="eyebrow">MAKE YOURSELF AT HOME</span><h2 id="settings-title">Your kind of wild.</h2><div class="settings-list"><label class="setting-row" for="quality-setting"><span><strong>Landscape detail</strong><small>Fine detail, lighting and resolution</small></span><select id="quality-setting"><option value="high">Cinematic</option><option value="balanced">Balanced</option><option value="low">Performance</option></select></label><label class="setting-row" for="volume-setting"><span><strong>Soundscape</strong><small>Water, wind and the rhythm of your paddle</small></span><span class="volume-control"><input id="volume-setting" type="range" min="0" max="100" step="1" value="60" aria-label="Soundscape volume"><output for="volume-setting" id="volume-output">60%</output></span></label><label class="setting-row" for="mute-setting"><span><strong>Mute audio</strong><small>A quiet moment on the river</small></span><span class="switch"><input id="mute-setting" type="checkbox"><span></span></span></label><label class="setting-row" for="shake-setting"><span><strong>Camera motion</strong><small>Gentle waves and impact feedback</small></span><span class="switch"><input id="shake-setting" type="checkbox" checked><span></span></span></label></div><p class="settings-note">Settings, personal records and field notes are saved on this device.</p><button class="primary-button dialog-done" data-action="close">BACK TO THE RIVER</button></dialog>
+    <dialog class="game-dialog settings-dialog" id="settings-dialog" aria-labelledby="settings-title"><button class="icon-button dialog-close" data-action="close" aria-label="Close settings">${icons.close}</button><span class="eyebrow">MAKE YOURSELF AT HOME</span><h2 id="settings-title">Your kind of wild.</h2><div class="settings-list"><label class="setting-row" for="quality-setting"><span><strong>Landscape detail</strong><small>Fine detail, lighting and resolution</small></span><select id="quality-setting"><option value="high">Cinematic</option><option value="balanced">Balanced</option><option value="low">Performance</option></select></label><label class="setting-row" for="volume-setting"><span><strong>Soundscape</strong><small>Water, wind and the rhythm of your paddle</small></span><span class="volume-control"><input id="volume-setting" type="range" min="0" max="100" step="1" value="60" aria-label="Soundscape volume"><output for="volume-setting" id="volume-output">60%</output></span></label><label class="setting-row" for="mute-setting"><span><strong>Mute audio</strong><small>A quiet moment on the river</small></span><span class="switch"><input id="mute-setting" type="checkbox"><span></span></span></label><label class="setting-row" for="shake-setting"><span><strong>Camera motion</strong><small>Gentle waves and impact feedback</small></span><span class="switch"><input id="shake-setting" type="checkbox" checked><span></span></span></label><label class="setting-row" for="ghost-setting"><span><strong>Personal ghost</strong><small>Race your recorded line and pace on a familiar course</small></span><span class="switch"><input id="ghost-setting" type="checkbox" checked><span></span></span></label></div><p class="settings-note">Settings, personal records and field notes are saved on this device.</p><button class="primary-button dialog-done" data-action="close">BACK TO THE RIVER</button></dialog>
   `; }
 
   bind() {
@@ -144,6 +152,8 @@ export class Interface {
       if (action === 'mute') this.callbacks.onMute?.();
       if (action === 'guide' || action === 'settings') this.openDialog(action);
       if (action === 'journal') this.openJournal();
+      if (action === 'routes') this.routePlanner.open();
+      if (action === 'trials') this.trialSelector.open();
       if (action === 'close') this.closeDialog();
       if (action === 'reload') location.reload();
     });
@@ -182,6 +192,7 @@ export class Interface {
     el(this.element, '#volume-setting').addEventListener('input', e => patch({ volume: Number(e.target.value) / 100 }));
     el(this.element, '#mute-setting').addEventListener('change', e => patch({ muted: e.target.checked }));
     el(this.element, '#shake-setting').addEventListener('change', e => patch({ shake: e.target.checked }));
+    el(this.element, '#ghost-setting').addEventListener('change', e => patch({ ghost: e.target.checked }));
     const pad = el(this.element, '.steering-pad');
     pad.addEventListener('pointerdown', event => {
       if (this.screen !== 'playing' || event.pointerType === 'mouse' && event.button !== 0) return;
@@ -315,6 +326,39 @@ export class Interface {
     });
   }
 
+  setTrial(trial) {
+    this.trial = trial;
+    this.cache['trial-hud'].hidden = !trial;
+    this.cache['gate-hint'].hidden = Boolean(trial);
+    this.cache['resume-label'].textContent = trial ? 'RESUME TRIAL' : 'RESUME EXPEDITION';
+    this.element.querySelector('.paused-screen [data-action="routes"]').hidden = Boolean(trial);
+    this.element.querySelector('.results-screen [data-action="routes"]').hidden = Boolean(trial);
+    this.element.querySelector('.results-screen [data-action="trials"]').hidden = !trial;
+    this.cache['result-retry-label'].textContent = trial ? 'RETRY TRIAL' : 'PADDLE THIS COURSE AGAIN';
+    this.element.classList.toggle('is-trial', Boolean(trial));
+  }
+
+  updateTrial(state) {
+    if (!this.trial) return;
+    const progress = trialProgress(this.trial, state);
+    this.cache['trial-name'].textContent = this.trial.name.toUpperCase();
+    this.cache['trial-distance'].textContent = progress.distance + ' / ' + progress.target + ' m';
+    this.cache['trial-progress'].style.width = (progress.fraction * 100) + '%';
+    this.cache['trial-progress'].parentElement.setAttribute('aria-valuenow', String(Math.round(progress.fraction * 100)));
+    this.cache['trial-metric'].textContent = progress.metric;
+    this.cache['trial-goal'].textContent = progress.goal;
+  }
+
+  updateGhost(race) {
+    const panel = this.cache['ghost-hud'];
+    panel.hidden = !race;
+    if (!race) return;
+    const text = race.ended ? (race.truncated ? 'TRACE ENDED' : 'GHOST FINISHED') :
+      Math.abs(race.delta) < 1 ? 'LEVEL' : Math.round(Math.abs(race.delta)) + ' m ' + (race.delta > 0 ? 'AHEAD' : 'BEHIND');
+    if (this.cache['ghost-gap'].textContent !== text) this.cache['ghost-gap'].textContent = text;
+    panel.dataset.pace = race.ended ? 'ended' : race.delta > 1 ? 'ahead' : race.delta < -1 ? 'behind' : 'level';
+  }
+
   update(state) {
     this.lastState = state;
     if (this.screen !== 'playing') return;
@@ -330,7 +374,8 @@ export class Interface {
     this.cache['flow-label'].textContent = state.boosting ? 'RIDING THE RUSH' : 'RIVER FLOW';
     const biomes = ['ALPINE REACH', 'GRANITE GORGE', 'AMBER WILDS'];
     this.cache.biome.textContent = biomes[(state.biomeIndex || 0) % 3];
-    this.cache.mode.textContent = state.mode === 'zen' ? 'FREE PADDLE' : 'EXPEDITION';
+    this.cache.mode.textContent = this.trial ? 'RIVER TRIAL' : state.mode === 'zen' ? 'FREE PADDLE' : 'EXPEDITION';
+    this.updateTrial(state);
     const health = state.health ?? 100;
     this.element.querySelectorAll('.hull-pips i').forEach((pip, index) => pip.classList.toggle('empty', health <= index * 20));
     el(this.element, '.hull-pips').setAttribute('aria-label', `Hull health ${Math.ceil(health)} percent`);
@@ -425,27 +470,76 @@ export class Interface {
     }, entry.rarity === 'legendary' ? 6200 : 4200);
   }
 
-  showResults(state, records = this.records) {
+  showResults(state, records = this.records, outcome = null) {
     this.setRecords(records);
     this.setRunSightings(state.sightings ?? this.runSightings);
     this.cache['result-distance'].innerHTML = formatDistance(state.distance);
     this.cache['result-score'].textContent = formatScore(state.score);
     this.cache['result-gates'].textContent = state.gates || 0;
     this.cache['result-misses'].textContent = state.nearMisses || 0;
-    const isBest = state.distance > 0 && state.distance >= (records.bestDistance || 0);
+    this.cache['result-title'].innerHTML = 'What a<br>way to go.';
+    this.cache['result-distance-label'].textContent = 'OF WILD WATER BEHIND YOU';
+    this.cache['result-global-record'].hidden = Boolean(this.trial);
+    this.cache['trial-result-card'].hidden = !this.trial;
+    if (this.trial) {
+      this.showTrialResult(state, outcome);
+      this.setScreen('results');
+      return;
+    }
+    const competitive = state.mode === 'expedition';
+    const isBest = competitive && outcome && state.distance > outcome.previousRecords.bestDistance;
     this.cache['result-eyebrow'].textContent = isBest ? 'A NEW HORIZON. A NEW PERSONAL BEST.' : 'EVERY RIVER HAS A STORY';
-    this.cache['result-record'].textContent = isBest ? 'Your longest expedition yet.' : `Personal best: ${(Math.max(0, records.bestDistance || 0) / 1000).toFixed(2)} km`;
+    this.cache['result-record'].textContent = !competitive ? 'Free paddle · competitive records unchanged' :
+      isBest ? 'Your longest expedition yet.' : 'Personal best: ' + distanceLabel(records.bestDistance || 0);
+    const route = outcome?.route;
+    this.cache['result-course-record'].hidden = !route;
+    this.cache['result-ghost-status'].hidden = !outcome?.ghostSaved;
+    if (route) {
+      const { previous, current } = route;
+      const improvements = previous ? [
+        current.bestDistance > previous.bestDistance ? 'distance' : '',
+        current.bestScore > previous.bestScore ? 'score' : '',
+        current.bestGates > previous.bestGates ? 'gates' : '',
+      ].filter(Boolean) : [];
+      this.cache['result-course-message'].textContent = !previous ? 'Your first expedition on this course' :
+        improvements.length ? 'New course best · ' + improvements.join(' / ') : 'Your course record stands';
+      this.cache['result-course-stats'].textContent = distanceLabel(current.bestDistance) + ' · ' +
+        formatScore(current.bestScore) + ' points · ' + formatScore(current.bestGates) + ' gates · ' +
+        formatScore(current.attempts) + (current.attempts === 1 ? ' outing' : ' outings');
+    }
     this.setScreen('results');
+  }
+
+  showTrialResult(state, outcome) {
+    const result = outcome?.result;
+    const record = outcome?.trial;
+    const finished = result?.status === 'finished';
+    const rank = result?.medal ?? 0;
+    this.cache['result-eyebrow'].textContent = this.trial.name.toUpperCase() + ' · RIVER TRIALS';
+    this.cache['result-title'].textContent = finished ? 'Across the line.' : result?.status === 'wrecked' ? 'River won this one.' : 'Trial interrupted.';
+    this.cache['result-distance-label'].textContent = 'OF ' + this.trial.distance + ' M COURSE';
+    if (finished) this.cache['result-distance'].innerHTML = formatDistance(this.trial.distance);
+    this.cache['result-course-record'].hidden = true;
+    this.cache['trial-result-medal'].dataset.medal = rank;
+    this.cache['trial-result-rank'].textContent = rank ? MEDALS[rank].toUpperCase() + ' MEDAL' : finished ? 'FINISHED · NO MEDAL' : 'NO MEDAL';
+    this.cache['trial-result-detail'].textContent = finished ?
+      (this.trial.metric === 'time' ? (result.elapsedMs / 1000).toFixed(2) + ' s elapsed' :
+        metricLabel(this.trial, result.metric) + ' · ' + (result.elapsedMs / 1000).toFixed(2) + ' s elapsed') :
+      result?.status === 'wrecked' ? 'Bring your hull across the finish to qualify.' : 'Incomplete trials do not count toward medal records.';
+    this.cache['trial-result-best'].textContent = record?.current.bestMetric != null ?
+      'Course best: ' + MEDALS[record.current.medal] + ' · ' + metricLabel(this.trial, record.current.bestMetric) : 'Try again to establish a course best.';
+    this.cache['trial-result-ghost'].hidden = !outcome?.ghostSaved;
   }
 
   setSettings(settings = {}) {
     this.settings = { ...this.settings, ...settings };
-    const { quality, volume, muted, shake } = this.settings;
+    const { quality, volume, muted, shake, ghost } = this.settings;
     el(this.element, '#quality-setting').value = quality;
     el(this.element, '#volume-setting').value = Math.round(volume * 100);
     el(this.element, '#volume-output').textContent = `${Math.round(volume * 100)}%`;
     el(this.element, '#mute-setting').checked = muted;
     el(this.element, '#shake-setting').checked = shake;
+    el(this.element, '#ghost-setting').checked = ghost;
     this.element.classList.toggle('reduced-motion', !shake);
     this.element.querySelectorAll('[data-action="mute"]').forEach(button => {
       button.innerHTML = `${muted ? icons.muted : icons.volume}<span>${muted ? 'SOUND IS OFF' : 'THE SOUND OF THE WILD'}</span>`;
@@ -462,6 +556,7 @@ export class Interface {
       this.element.querySelectorAll('.launch-actions button').forEach(button => button.disabled = false);
       el(this.element, '.loading-screen').classList.add('loaded');
       setTimeout(() => { el(this.element, '.loading-screen').hidden = true; }, 600);
+      this.routePlanner.openIncoming();
     }
   }
 

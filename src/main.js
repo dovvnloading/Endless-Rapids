@@ -5,10 +5,12 @@ import '@fontsource/inter/latin-500.css';
 import '@fontsource/inter/latin-600.css';
 import { Interface } from './ui/interface.js';
 import { Simulation } from './game/simulation.js';
+import { GhostRecorder, ghostRace, ghostSummary } from './game/ghost.js';
+import { getTrial, TIME_TRIAL, evaluateTrial } from './game/trials.js';
 import { ControllerInput, pollGamepads, mergePaddlingInput } from './game/controller.js';
 import { RiverAudio } from './game/audio.js';
 import { RiverEncounters } from './game/encounters.js';
-import { loadSettings, saveSettings, loadRecords, recordRun, loadJournal, recordSighting } from './game/persistence.js';
+import { loadSettings, saveSettings, loadRecords, recordRun, loadJournal, recordSighting, loadRouteRecords, recordRouteRun, loadGhost, loadGhostSummaries, recordGhost, loadTrialRecords, recordTrialResult, loadTrialGhost, recordTrialGhost } from './game/persistence.js';
 import { clamp, riverCenter } from './game/river.js';
 
 const canvas = document.getElementById('world');
@@ -26,6 +28,10 @@ let screen = 'menu';
 let ready = false;
 let running = true;
 let runSaved = false;
+let runOutcome = null;
+let ghostRecorder = null;
+let ghostTrace = null;
+let activeTrial = null;
 let frameId = 0;
 let previousTime = performance.now();
 let hudClock = 0;
@@ -46,7 +52,13 @@ if (!hasSavedSettings) {
 }
 
 const ui = new Interface({
-  onStart: mode => startRun(mode),
+  onStart: (mode, seed) => startRun(mode, seed),
+  getRouteSeed: () => simulation?.state.seed,
+  getRouteRecords: () => loadRouteRecords(),
+  onTrial: id => startTrial(id),
+  getTrialRecords: () => loadTrialRecords(),
+  getTrialGhostSummary: () => ghostSummary(loadTrialGhost()),
+  getGhostSummaries: () => loadGhostSummaries(),
   onPause: () => pause(),
   onResume: () => resume(),
   onRestart: () => restart(),
@@ -77,6 +89,9 @@ function setScreen(next) {
   screen = next;
   ui.setScreen(next);
   document.body.dataset.mode = next;
+  // Closing a planner can otherwise leave keyboard focus on its hidden text input.
+  // Return control to the river synchronously for keyboard, touch and gamepad launches.
+  if (next === 'playing') canvas.focus({ preventScroll: true });
 }
 
 async function activateAudio(cue) {
@@ -92,26 +107,52 @@ async function activateAudio(cue) {
 function saveCurrentRun() {
   if (!simulation || runSaved) return;
   runSaved = true;
+  if (activeTrial) {
+    const trial = recordTrialResult(activeTrial.id, simulation.state);
+    const result = trial?.result ?? evaluateTrial(activeTrial, simulation.state, true);
+    const ghostSaved = result?.status === 'finished' && activeTrial.id === TIME_TRIAL.id && ghostRecorder ?
+      recordTrialGhost(ghostRecorder.finish(simulation.state), simulation.state) : false;
+    runOutcome = { trial, result, ghostSaved };
+    return; // Trials never affect endless records or expedition ghosts.
+  }
   if (simulation.state.distance <= 1) return;
+  const previousRecords = loadRecords();
+  const route = recordRouteRun(simulation.state);
+  const ghostSaved = ghostRecorder ? recordGhost(ghostRecorder.finish(simulation.state)) : false;
   records = recordRun(simulation.state);
+  runOutcome = { previousRecords, route, ghostSaved };
   ui.setRecords(records);
 }
 
-function startRun(mode = 'expedition', seed = freshSeed()) {
-  if (!ready) return;
+function startTrial(id) {
+  const trial = getTrial(id);
+  if (!trial || !['menu', 'results'].includes(screen)) return;
+  startRun('expedition', trial.seed, trial.id);
+}
+
+function startRun(mode = 'expedition', seed = freshSeed(), trialId = null) {
+  if (!ready || (trialId !== null && !getTrial(trialId))) return;
   saveCurrentRun();
+  activeTrial = getTrial(trialId);
+  if (activeTrial) { mode = 'expedition'; seed = activeTrial.seed; }
   simulation = new Simulation({ mode, seed });
+  const timeTrial = activeTrial?.id === TIME_TRIAL.id;
+  ghostTrace = timeTrial ? loadTrialGhost() : !activeTrial && simulation.state.mode === 'expedition' ? loadGhost(simulation.state.seed) : null;
+  ghostRecorder = simulation.state.mode === 'expedition' && (!activeTrial || timeTrial) ? new GhostRecorder(simulation.state.seed, simulation.state) : null;
+  ui.setTrial(activeTrial);
   encounters = new RiverEncounters({ seed });
   simulation.state.sightings = 0;
   ui.setRunSightings(0);
   runSaved = false;
+  runOutcome = null;
   renderer.reset();
   previousTime = performance.now();
   hudClock = 0;
   setScreen('playing');
   ui.update(simulation.state);
+  ui.updateGhost(settings.ghost ? ghostRace(ghostTrace, simulation.state) : null);
   void activateAudio('launch');
-  ui.notify(mode === 'zen' ? 'The river is yours.' : 'Find your line.', 'info');
+  ui.notify(activeTrial ? activeTrial.name : mode === 'zen' ? 'The river is yours.' : 'Find your line.', 'info');
 }
 
 function pause() {
@@ -130,11 +171,14 @@ function resume() {
 function restart() {
   if (!simulation) return startRun();
   const { mode, seed } = simulation.state;
-  startRun(mode, seed);
+  startRun(mode, seed, activeTrial?.id ?? null);
 }
 
 function returnToMenu() {
   saveCurrentRun();
+  activeTrial = null;
+  ghostRecorder = ghostTrace = null;
+  ui.setTrial(null);
   setScreen('menu');
   renderer?.reset();
   previousTime = performance.now();
@@ -146,7 +190,7 @@ function finishRun() {
   saveCurrentRun();
   screen = 'results';
   clearInput();
-  ui.showResults(simulation.state, records);
+  ui.showResults(simulation.state, records, runOutcome);
   document.body.dataset.mode = screen;
 }
 
@@ -155,6 +199,10 @@ function applySettings(patch) {
   settings = saveSettings({ ...settings, ...patch });
   if (renderer && settings.quality !== previousQuality) renderer.setQuality(settings.quality);
   renderer?.setShake(settings.shake);
+  if ('ghost' in patch) {
+    renderer?.invalidate();
+    ui.updateGhost(settings.ghost && simulation ? ghostRace(ghostTrace, simulation.state) : null);
+  }
   audio.setVolume(settings.volume);
   audio.setMuted(settings.muted);
   ui.setSettings(settings);
@@ -263,11 +311,15 @@ window.addEventListener('pageshow', event => {
     previousTime = performance.now();
     // Leaving the page commits the outing. A back-forward-cache return shows
     // that completed outing rather than letting an already-counted run resume.
-    if (simulation && runSaved && screen !== 'menu' && simulation.state.distance > 1) {
+    if (simulation && runSaved && screen !== 'menu' && (activeTrial || simulation.state.distance > 1)) {
       screen = 'results';
-      ui.showResults(simulation.state, records);
+      ui.showResults(simulation.state, records, runOutcome);
       document.body.dataset.mode = screen;
-    } else if (screen === 'playing') pause();
+    } else {
+      // Sub-metre endless outings were not recorded; they can still be resumed.
+      if (simulation && runSaved && simulation.state.distance <= 1 && screen !== 'menu') runSaved = false;
+      if (screen === 'playing') pause();
+    }
   }
 });
 
@@ -351,19 +403,26 @@ function stepFrame(now) {
     if (screen === 'playing') {
       // Looking along +Z reverses world X on screen. A and a leftward drag
       // therefore add world X, while D and rightward drag subtract world X.
-      simulation.step(screen === priorScreen ? dt : 0, mergePaddlingInput(keys, ui.touchInputs, paddlingInput));
+      simulation.step(screen === priorScreen ? dt : 0, mergePaddlingInput(keys, ui.touchInputs, paddlingInput), activeTrial?.distance ?? Infinity);
+      ghostRecorder?.observe(simulation.state);
       encounters.update(simulation.state, screen === priorScreen ? dt : 0);
       handleSightings();
       handleEvents();
+      if (screen === 'playing' && activeTrial && evaluateTrial(activeTrial, simulation.state)) finishRun();
       hudClock += dt;
-      if (hudClock >= 1 / 16) { ui.update(simulation.state); hudClock = 0; }
+      if (hudClock >= 1 / 16) {
+        ui.update(simulation.state);
+        ui.updateGhost(settings.ghost ? ghostRace(ghostTrace, simulation.state) : null);
+        hudClock = 0;
+      }
     }
     visibleState = simulation.state;
     objects = simulation.objects;
     visibleEncounters = encounters.sites;
   }
 
-  renderer.update(screen === 'paused' || screen === 'results' ? 0 : dt, visibleState, objects, screen, realDt, visibleEncounters);
+  const rival = settings.ghost && (screen === 'playing' || screen === 'paused') ? ghostRace(ghostTrace, visibleState) : null;
+  renderer.update(screen === 'paused' || screen === 'results' ? 0 : dt, visibleState, objects, screen, realDt, visibleEncounters, rival?.pose ?? null, activeTrial?.distance ?? null);
   audio.update({ ...visibleState, mode: screen === 'menu' ? 'menu' : visibleState.mode, paused: screen === 'paused' || screen === 'results' }, dt);
   if (statsPanel && !statsPanel.hidden) {
     statsClock += dt;
@@ -405,10 +464,16 @@ Object.defineProperty(window, '__ENDLESS_RAPIDS__', {
   configurable: true,
   value: Object.freeze({
     version: '1.1.0',
-    getState: () => ({ screen, ready, ...(simulation ? { ...simulation.state } : { ...menuSimulation.state }) }),
+    getState: () => ({ screen, ready, trialId: activeTrial?.id ?? null, ...(simulation ? { ...simulation.state } : { ...menuSimulation.state }) }),
     getStats: () => renderer ? { ...renderer.getStats(), fps: Math.round(averageFPS), quality: settings.quality } : null,
     getEncounters: () => (screen === 'menu' ? menuEncounters : encounters)?.sites.map(site => ({ ...site })) ?? [],
     getJournal: () => loadJournal(),
+    getRouteRecords: () => loadRouteRecords(),
+    getTrialRecords: () => loadTrialRecords(),
+    getTrialResult: () => screen === 'results' && activeTrial ? runOutcome?.result ?? null : null,
+    getTrialGhostSummary: () => ghostSummary(loadTrialGhost()),
+    getGhostSummaries: () => loadGhostSummaries(),
+    getGhost: () => !['playing', 'paused'].includes(screen) || !simulation || !settings.ghost ? null : ghostRace(ghostTrace, simulation.state),
     getControllerActive: () => Boolean(controller.owner),
   }),
 });

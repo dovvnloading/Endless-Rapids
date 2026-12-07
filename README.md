@@ -69,6 +69,77 @@ Each run seed reproduces its scenery as well as its course. Encounters use small
 bank clearings, biome-weighted variety, and approach reactions. Every graphics
 preset retains the same characters and discoveries.
 
+## Route planner
+
+Open **Route planner** from basecamp to paddle the daily route (the same UTC
+date everywhere), enter a shared code such as `ER1-00000000`, or preview
+the first three sectors. The schematic shows the actual gate, hazard and
+energy positions in a straightened river, not a recommended racing line.
+
+Choose Expedition or Free paddle for that course. Both modes generate the
+same route; their existing speed, damage and record rules remain unchanged.
+The normal **Begin expedition** and **Free paddle** buttons still choose
+fresh random courses.
+
+Use **Share this route** from pause or results to copy a link containing only
+the course code, not your score or personal records. Opening a shared link
+shows the planner; it never launches a run without a player action.
+If clipboard permission is denied, the link can be selected and copied
+manually. Retry keeps the current seed. Route codes are versioned
+(`ER1` identifies this course-generation contract); daily routes are
+not a separate leaderboard.
+
+The planner also remembers your **32 most recently completed expedition
+courses** (including randomized courses). Revisit one from the recent-course
+selector and compare independent best distance, score and gate count. Results
+recognize strictly improved course records; ties do not set new records.
+Free paddle never changes course records, and pauses do not count as outings.
+As with global records, an expedition is counted once when it ends, is retried,
+returns to basecamp, or leaves the page, provided it travels more than one metre.
+Course history is local to this browser, with the existing session-only fallback
+if storage is blocked. A course link still contains only its seed.
+
+### Race your ghost
+
+After an Expedition of at least 20 metres, the game saves the actual kayak
+path as a personal ghost if it is the longest recorded outing on that course.
+Retry the same route to race a translucent blue kayak; the HUD compares
+your distance with the recording at the same **simulation time**, so pausing
+does not advance it. The ghost never collides, scores, collects pickups or
+changes the current. When paths overlap, its model fades to keep the live
+kayak readable. Free paddle neither displays nor records ghosts.
+
+The recorder samples at 5 Hz and interpolates between samples. It stores
+the first five minutes of a run and the full final distance; longer traces
+end with **Trace ended**, not a fabricated finish. Up to four most recently
+saved course ghosts are retained locally (with a session fallback if
+storage is blocked). Ties and shorter outings do not replace an existing
+ghost. Records established before ghost recording cannot be reconstructed.
+Disable **Personal ghost** in Settings to hide the rival and its pace HUD;
+recording continues locally so you can enable it again. Route links never
+include recordings or scores.
+
+### River Trials
+
+Select **Trials** from basecamp for three finite, fixed-seed challenges:
+
+| Trial | Finish | Bronze | Silver | Gold |
+| --- | ---: | --- | --- | --- |
+| First Descent | 330 m | Finish | 65% hull | 90% hull |
+| Thread the Needle | 550 m | 2 linked gates | 4 linked gates | 5 linked gates |
+| Race the Current | 660 m | 60 s | 46 s | 40 s |
+
+Survive the finish to qualify for a medal. The gate trial uses your longest
+unbroken gate streak (a miss or hit resets the current streak). The time
+trial compares elapsed simulation time and automatically saves its fastest
+completed run as a separate ghost; ordinary expedition ghosts do not replace
+it. All trials use the normal Expedition physics, damage and scoring.
+The finish is evaluated at the first simulation substep crossing the marked
+finish line. Wrecks count as attempts but never award medals; abandoned runs
+do not count. Trial bests and medals do not change endless-mode scores,
+course records or expedition ghosts. Field journal discoveries still count.
+Progress stays in this browser with the same session fallback.
+
 ## Graphics and sound
 
 Open **Settings** for landscape detail, soundscape volume, mute, and camera motion.

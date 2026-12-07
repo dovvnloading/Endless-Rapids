@@ -1,10 +1,16 @@
 import { ENCOUNTER_CATALOG } from './encounters.js';
+import { normalizeGhostTrace, ghostSummary, MAX_GHOSTS, MAX_GHOST_STORAGE_CHARS } from './ghost.js';
+import { TRIALS, TIME_TRIAL, getTrial, evaluateTrial, validTrialMetric, medalFor, betterMetric } from './trials.js';
 
 export const PERSISTENCE_VERSION = 1;
 export const STORAGE_KEYS = Object.freeze({
   settings: 'endless-rapids.settings.v1',
   records: 'endless-rapids.records.v1',
   journal: 'endless-rapids.journal.v1',
+  routeRecords: 'endless-rapids.route-records.er1.v1',
+  ghosts: 'endless-rapids.ghosts.er1.v1',
+  trials: 'endless-rapids.trials.er1.v1',
+  trialGhost: 'endless-rapids.trial-ghost.er1.v1',
 });
 
 export const DEFAULT_SETTINGS = Object.freeze({
@@ -12,10 +18,14 @@ export const DEFAULT_SETTINGS = Object.freeze({
   volume: 0.65,
   muted: false,
   shake: true,
+  ghost: true,
 });
 
 const DEFAULT_RECORDS = Object.freeze({ bestDistance: 0, bestScore: 0, runs: 0, bestGates: 0 });
 const DEFAULT_JOURNAL = Object.freeze({ entries: Object.freeze({}) });
+export const MAX_ROUTE_RECORDS = 32;
+const DEFAULT_ROUTE_RECORDS = Object.freeze({ entries: Object.freeze([]) });
+const validRouteSeed = seed => Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff;
 const encounterKinds = new Set(ENCOUNTER_CATALOG.map(entry => entry.id));
 const unavailable = Symbol('storage unavailable');
 const unwrittenKeys = Symbol('unwritten keys');
@@ -47,6 +57,7 @@ function normalizeSettings(value) {
     volume: finiteNumber(settings.volume, DEFAULT_SETTINGS.volume, 0, 1),
     muted: typeof settings.muted === 'boolean' ? settings.muted : DEFAULT_SETTINGS.muted,
     shake: typeof settings.shake === 'boolean' ? settings.shake : DEFAULT_SETTINGS.shake,
+    ghost: typeof settings.ghost === 'boolean' ? settings.ghost : DEFAULT_SETTINGS.ghost,
   };
 }
 
@@ -86,7 +97,8 @@ function read(storage, key) {
     if (!storage || typeof storage.getItem !== 'function') return unavailable;
     const raw = storage.getItem(key);
     if (raw === null || raw === undefined || raw === '') return null;
-    if (typeof raw !== 'string' || raw.length > 8192) return null;
+    const maxLength = key === STORAGE_KEYS.ghosts || key === STORAGE_KEYS.trialGhost ? MAX_GHOST_STORAGE_CHARS : 8192;
+    if (typeof raw !== 'string' || raw.length > maxLength) return null;
     const data = JSON.parse(raw);
     if (!isObject(data) || data.version !== PERSISTENCE_VERSION || !isObject(data.value)) return null;
     return data.value;
@@ -145,6 +157,151 @@ export function recordRun(state, storage = browserStorage()) {
   }
   write(storage, STORAGE_KEYS.records, records);
   return { ...records };
+}
+
+function normalizeRouteRecords(value) {
+  const entries = [];
+  const seen = new Set();
+  // Newest completed outings come first. Bound even malformed storage input.
+  const source = Array.isArray(value?.entries) ? value.entries.slice(0, MAX_ROUTE_RECORDS * 2) : [];
+  for (const item of source) {
+    if (!isObject(item) || !validRouteSeed(item.seed) || seen.has(item.seed)) continue;
+    const attempts = finiteNumber(item.attempts, 0, 0, 1e9, true);
+    const bestDistance = finiteNumber(item.bestDistance, 0, 0, 1e9);
+    if (!attempts || bestDistance <= 1) continue;
+    entries.push({
+      seed: item.seed, attempts, bestDistance,
+      bestScore: finiteNumber(item.bestScore, 0, 0, 1e12, true),
+      bestGates: finiteNumber(item.bestGates, 0, 0, 1e7, true),
+    });
+    seen.add(item.seed);
+    if (entries.length === MAX_ROUTE_RECORDS) break;
+  }
+  return { entries };
+}
+
+/** Local, recency-bounded expedition history; no network or personal identity. */
+export function loadRouteRecords(storage = browserStorage()) {
+  return normalizeRouteRecords(load(storage, STORAGE_KEYS.routeRecords, normalizeRouteRecords, DEFAULT_ROUTE_RECORDS)).entries;
+}
+
+/** Called once from the existing outing-finalization path, not on pause/resume. */
+export function recordRouteRun(state, storage = browserStorage()) {
+  if (!isObject(state) || state.mode !== 'expedition' || !validRouteSeed(state.seed)
+      || !Number.isFinite(state.distance) || state.distance <= 1) return null;
+  const entries = loadRouteRecords(storage);
+  const previous = entries.find(entry => entry.seed === state.seed) ?? null;
+  const current = {
+    seed: state.seed,
+    attempts: Math.min(1e9, (previous?.attempts ?? 0) + 1),
+    bestDistance: Math.max(previous?.bestDistance ?? 0, finiteNumber(state.distance, 0, 0, 1e9)),
+    bestScore: Math.max(previous?.bestScore ?? 0, finiteNumber(state.score, 0, 0, 1e12, true)),
+    bestGates: Math.max(previous?.bestGates ?? 0, finiteNumber(state.gates, 0, 0, 1e7, true)),
+  };
+  const next = [current, ...entries.filter(entry => entry.seed !== state.seed)].slice(0, MAX_ROUTE_RECORDS);
+  write(storage, STORAGE_KEYS.routeRecords, { entries: next });
+  return { previous: previous && { ...previous }, current: { ...current } };
+}
+
+function normalizeGhosts(value) {
+  const entries = [], seen = new Set();
+  for (const item of Array.isArray(value?.entries) ? value.entries.slice(0, MAX_GHOSTS * 2) : []) {
+    const trace = normalizeGhostTrace(item);
+    if (!trace || seen.has(trace.seed)) continue;
+    entries.push(trace);
+    seen.add(trace.seed);
+    if (entries.length === MAX_GHOSTS) break;
+  }
+  return { entries };
+}
+
+function loadGhosts(storage) {
+  // Detach nested samples from the storage fallback cache.
+  return normalizeGhosts(load(storage, STORAGE_KEYS.ghosts, normalizeGhosts, { entries: [] })).entries;
+}
+
+export function loadGhost(seed, storage = browserStorage()) {
+  if (!validRouteSeed(seed)) return null;
+  return loadGhosts(storage).find(trace => trace.seed === seed) ?? null;
+}
+
+export function loadGhostSummaries(storage = browserStorage()) {
+  return loadGhosts(storage).map(ghostSummary);
+}
+
+/** Retain the longest recorded expedition per seed; ties never replace a ghost. */
+export function recordGhost(value, storage = browserStorage()) {
+  const trace = normalizeGhostTrace(value);
+  if (!trace) return false;
+  const entries = loadGhosts(storage);
+  const previous = entries.find(item => item.seed === trace.seed);
+  if (previous && previous.finishDistance >= trace.finishDistance) return false;
+  const next = [trace, ...entries.filter(item => item.seed !== trace.seed)].slice(0, MAX_GHOSTS);
+  write(storage, STORAGE_KEYS.ghosts, { entries: next });
+  return true;
+}
+
+function normalizeTrialRecords(value) {
+  const entries = {};
+  for (const trial of TRIALS) {
+    const item = value?.entries?.[trial.id];
+    if (!isObject(item)) continue;
+    const attempts = finiteNumber(item.attempts, 0, 0, 1e9, true);
+    if (!attempts) continue;
+    const finishes = finiteNumber(item.finishes, 0, 0, attempts, true);
+    const bestMetric = finishes && validTrialMetric(trial, item.bestMetric) ? item.bestMetric : null;
+    entries[trial.id] = { attempts, finishes, bestMetric, medal: medalFor(trial, bestMetric) };
+  }
+  return { entries };
+}
+
+export function loadTrialRecords(storage = browserStorage()) {
+  return normalizeTrialRecords(load(storage, STORAGE_KEYS.trials, normalizeTrialRecords, { entries: {} })).entries;
+}
+
+/** A terminal trial is a separate competitive result. Abandoned runs do not count. */
+export function recordTrialResult(id, state, storage = browserStorage()) {
+  const trial = getTrial(id), result = evaluateTrial(trial, state);
+  if (!result) return null;
+  const entries = loadTrialRecords(storage);
+  const previous = entries[id] ?? null;
+  const finished = result.status === 'finished';
+  const bestMetric = finished && betterMetric(trial, result.metric, previous?.bestMetric) ?
+    result.metric : previous?.bestMetric ?? null;
+  const current = {
+    attempts: Math.min(1e9, (previous?.attempts ?? 0) + 1),
+    finishes: Math.min(1e9, (previous?.finishes ?? 0) + Number(finished)),
+    bestMetric, medal: medalFor(trial, bestMetric),
+  };
+  entries[id] = current;
+  write(storage, STORAGE_KEYS.trials, { entries });
+  return { result, previous: previous && { ...previous }, current: { ...current } };
+}
+
+function normalizeTrialGhost(value) {
+  const trace = normalizeGhostTrace(value?.trace);
+  // Finish is sampled on the first crossing substep (up to 0.4 m beyond).
+  return { trace: trace && trace.seed === TIME_TRIAL.seed &&
+    trace.finishDistance >= TIME_TRIAL.distance * 100 &&
+    trace.finishDistance <= (TIME_TRIAL.distance + .4) * 100 &&
+    trace.samples.at(-1)[0] === trace.finishTime &&
+    validTrialMetric(TIME_TRIAL, trace.finishTime) ? trace : null };
+}
+
+export function loadTrialGhost(storage = browserStorage()) {
+  return normalizeTrialGhost(load(storage, STORAGE_KEYS.trialGhost, normalizeTrialGhost, { trace: null })).trace;
+}
+
+/** Unlike expedition ghosts, the trial rival is chosen by lowest finish time. */
+export function recordTrialGhost(value, state, storage = browserStorage()) {
+  const result = evaluateTrial(TIME_TRIAL, state);
+  const trace = normalizeTrialGhost({ trace: value }).trace;
+  if (result?.status !== 'finished' || !trace || result.metric !== trace.finishTime ||
+      Math.round(state.distance * 100) !== trace.finishDistance) return false;
+  const previous = loadTrialGhost(storage);
+  if (previous && previous.finishTime <= trace.finishTime) return false;
+  write(storage, STORAGE_KEYS.trialGhost, { trace });
+  return true;
 }
 
 /** Observations persist in either game mode without changing river records. */
