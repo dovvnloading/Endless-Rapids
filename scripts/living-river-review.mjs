@@ -11,7 +11,7 @@ const trialsOnly = process.argv.includes('--trials-only');
 const output = trialsOnly ? 'trials-review-output' : routesOnly ? 'route-review-output' : 'living-river-review-output';
 const port = 4177;
 const origin = `http://127.0.0.1:${port}`;
-const deadline = Date.now() + 9 * 60 * 1000;
+const deadline = Date.now() + (trialsOnly ? 10.5 : 9) * 60 * 1000;
 const profile = await mkdtemp(join(tmpdir(), 'rapids-living-river-'));
 const views = ['angler', 'camp', 'deer', 'otters', 'heron', 'ranger', 'cabin', 'cairn', 'tracks', 'bigfoot'];
 const scenes = [
@@ -75,6 +75,15 @@ async function evaluate(expression, options = {}) {
   const response = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, ...options });
   if (response.exceptionDetails) throw Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text);
   return response.result?.value;
+}
+
+// Page.reload acknowledges before navigation commits. A ready flag alone may
+// still describe the old page. Require a distinct document and a ready app.
+async function reloadGame(label) {
+  const previous = await evaluate('performance.timeOrigin');
+  await send('Page.reload', { ignoreCache: false });
+  await until(() => evaluate("performance.timeOrigin !== " + JSON.stringify(previous) +
+    " && window.__ENDLESS_RAPIDS__?.getState().ready && window.__ENDLESS_RAPIDS__?.getState().screen === 'menu'"), 60000, label);
 }
 
 async function key(code, keyValue, virtualKeyCode, modifiers = 0) {
@@ -229,7 +238,7 @@ try {
     assert.deepEqual(await records(),{});
     await click('.paused-screen [data-action="resume"]');
     stage='first-descent-finish';
-    await until(async()=>{const s=await state();return s.screen==='playing'&&s.distance>=275&&s.distance<330&&await evaluate('window.__ENDLESS_RAPIDS__.getStats().trialFinishVisible')},180000,'approach real finish landmark');
+    await until(async()=>{const s=await state();return s.screen==='playing'&&s.distance>=300&&s.distance<330&&await evaluate('window.__ENDLESS_RAPIDS__.getStats().trialFinishVisible')},180000,'approach real finish landmark');
     await capture('trial-finish-approach',{state:await state()});
     await until(async()=> (await state()).screen==='results',90000,'natural finite trial completion');
     const first=await result();
@@ -257,6 +266,23 @@ try {
     await until(async()=> (await state()).screen==='paused',10000,'pause retried trial');
     await click('.paused-screen [data-action="menu"]');
     assert.equal((await records())['thread-the-needle'],undefined,'Abandoned trial must not count');
+    stage='precision-trial-finish';
+    await click('.menu-screen [data-action="trials"]');
+    await click('[data-launch-trial="thread-the-needle"]');
+    await until(async()=>{const s=await state();return s?.screen==='playing'&&s.trialId==='thread-the-needle'},15000,'precision trial launch');
+    await until(async()=> (await state())?.screen==='results',210000,'natural precision trial completion');
+    const precision=await result();
+    assert.equal(precision.status,'finished');
+    assert.equal(precision.id,'thread-the-needle');
+    assert.equal(precision.medal,1,'Unsteered fixed course qualifies for bronze');
+    assert.equal(precision.metric,2);
+    assert.deepEqual((await records())['thread-the-needle'],{attempts:1,finishes:1,bestMetric:2,medal:1});
+    assert.equal(await endless(),before);
+    await setViewport(390,844,true);
+    await capture('precision-trial-mobile-result',{result:precision,records:await records()});
+    assert.equal(await evaluate("document.querySelector('.results-screen').scrollWidth <= document.querySelector('.results-screen').clientWidth + 1"),true);
+    await setViewport(640,360);
+    await click('.results-screen [data-action="menu"]');
     stage='time-trial-finish';
     await click('.menu-screen [data-action="trials"]');
     await click('[data-launch-trial="race-the-current"]');
@@ -265,6 +291,7 @@ try {
     const timed=await result();
     assert.equal(timed.status,'finished');
     assert.equal(timed.medal,1,'Unboosted run qualifies for bronze');
+    assert.match(await evaluate("document.querySelector('[data-value=trial-result-detail]').textContent"),/^\d+\.\d{2} s elapsed$/);
     const ghost=await evaluate('window.__ENDLESS_RAPIDS__.getTrialGhostSummary()');
     assert.ok(ghost && ghost.seed===491 && ghost.distance>=660 && !ghost.truncated);
     assert.equal(await endless(),before,'Trial records and ghosts must not change endless records');
@@ -272,12 +299,12 @@ try {
     await capture('time-trial-result',{result:timed,ghost});
     const saved=await records();
     stage='trials-reload';
-    await send('Page.reload',{ignoreCache:false});
-    await until(async()=> (await state())?.ready,60000,'reload medals');
+    await reloadGame('reload medals in a new document');
     assert.deepEqual(await records(),saved);
     assert.deepEqual(await evaluate('window.__ENDLESS_RAPIDS__.getTrialGhostSummary()'),ghost);
     await click('.menu-screen [data-action="trials"]');
     assert.match(await evaluate("document.querySelector('[data-trial-ghost]').textContent"),/Fastest-run ghost ready/);
+    assert.equal(await evaluate("document.querySelector('[data-trials=summary]').textContent"),'5 / 9 medal points');
     await capture('trials-medals-persisted',{records:saved});
     await setViewport(640,360);
     await click('[data-launch-trial="race-the-current"]');
@@ -390,8 +417,9 @@ try {
     assert.equal(saved[0].seed, 0);
     assert.equal(saved[0].attempts, 2);
     stage = 'route-record-reload';
+    const previousDocument = await evaluate('performance.timeOrigin');
     await send('Page.navigate', { url: origin + '/' });
-    await until(async () => (await state())?.ready, 60000, 'reload expedition history');
+    await until(() => evaluate('performance.timeOrigin !== ' + JSON.stringify(previousDocument) + " && window.__ENDLESS_RAPIDS__?.getState().ready && window.__ENDLESS_RAPIDS__?.getState().screen === 'menu'"), 60000, 'reload expedition history in a new document');
     assert.deepEqual(await history(), saved);
     assert.equal((await evaluate('window.__ENDLESS_RAPIDS__.getGhostSummaries()'))[0].seed, 0);
     await click('.menu-screen [data-action="routes"]');
@@ -501,8 +529,7 @@ try {
 
   stage = 'journal-reload';
   await key('Escape', 'Escape', 27);
-  await send('Page.reload', { ignoreCache: false });
-  await until(() => evaluate("window.__ENDLESS_RAPIDS__?.getState().ready && window.__ENDLESS_RAPIDS__.getState().screen === 'menu'"), 60000, 'reloaded game');
+  await reloadGame('reload journal in a new document');
   assert.deepEqual(await evaluate('window.__ENDLESS_RAPIDS__.getJournal()'), desktopJournal.journal, 'Field notes must survive reload');
   await click('.menu-screen [data-action="journal"]');
   await settle();

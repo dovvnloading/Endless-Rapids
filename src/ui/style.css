@@ -790,3 +790,18 @@ h2 { font-family: 'Barlow Condensed', sans-serif; font-size: 76px; line-height: 
 @media (max-width:760px) { .trial-dialog { padding:26px 22px; } .trial-grid { grid-template-columns:1fr; } .trial-card { padding:14px;gap:9px; } .trial-description { min-height:0; } }
 @media (max-width:600px) { .trial-hud { top:137px;width:min(290px,calc(100% - 30px));padding:7px 10px; } .trial-hud-top,.trial-hud-bottom { font-size:10px; } .is-trial .ghost-hud { margin-top:3px; } .menu-route-options .free-paddle-button,.menu-route-options .route-menu-button { font-size:11px;gap:3px; } .menu-route-options .free-paddle-button svg,.menu-route-options .route-menu-button svg { width:14px;height:14px; } }
 @media (max-height:450px) and (orientation:landscape) { .trial-hud { top:82px;width:280px;padding:5px 9px; } .trial-dialog { padding:18px 24px; } .trial-dialog h2 { font-size:39px; } }
+
+/* A finite course prioritizes its objective over the endless score instrument.
+   Keep the finish landmark and the safe line unobstructed at short heights. */
+.is-trial .hud-score { display:none; }
+.is-trial .trial-hud { top:34px; width:min(310px,calc(100% - 300px)); }
+.is-trial .run-notice { top:31%; }
+@media (max-width:600px) and (orientation:portrait) {
+  .is-trial .trial-hud { top:137px;width:min(290px,calc(100% - 30px)); }
+  .is-trial:has(.ghost-hud:not([hidden])) .trial-hud { top:168px; }
+  .is-trial .run-notice { top:33%; }
+}
+@media (max-height:450px) and (orientation:landscape) {
+  .is-trial .trial-hud { top:17px;width:min(270px,calc(100% - 240px)); }
+  .is-trial .run-notice { top:31%; }
+}

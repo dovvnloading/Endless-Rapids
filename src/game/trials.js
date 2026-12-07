@@ -43,7 +43,7 @@ export function betterMetric(trial, next, previous) {
 export function metricLabel(trial, metric) {
   if (metric === null || metric === undefined) return '—';
   if (trial.metric === 'hull') return metric + '% hull';
-  if (trial.metric === 'combo') return metric + (metric === 1 ? ' gate streak' : ' gate streak');
+  if (trial.metric === 'combo') return metric + ' gate streak';
   return (metric / 1000).toFixed(2) + ' s';
 }
 

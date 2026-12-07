@@ -311,11 +311,15 @@ window.addEventListener('pageshow', event => {
     previousTime = performance.now();
     // Leaving the page commits the outing. A back-forward-cache return shows
     // that completed outing rather than letting an already-counted run resume.
-    if (simulation && runSaved && screen !== 'menu' && simulation.state.distance > 1) {
+    if (simulation && runSaved && screen !== 'menu' && (activeTrial || simulation.state.distance > 1)) {
       screen = 'results';
       ui.showResults(simulation.state, records, runOutcome);
       document.body.dataset.mode = screen;
-    } else if (screen === 'playing') pause();
+    } else {
+      // Sub-metre endless outings were not recorded; they can still be resumed.
+      if (simulation && runSaved && simulation.state.distance <= 1 && screen !== 'menu') runSaved = false;
+      if (screen === 'playing') pause();
+    }
   }
 });
 

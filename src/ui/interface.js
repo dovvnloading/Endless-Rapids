@@ -523,7 +523,8 @@ export class Interface {
     this.cache['trial-result-medal'].dataset.medal = rank;
     this.cache['trial-result-rank'].textContent = rank ? MEDALS[rank].toUpperCase() + ' MEDAL' : finished ? 'FINISHED · NO MEDAL' : 'NO MEDAL';
     this.cache['trial-result-detail'].textContent = finished ?
-      metricLabel(this.trial, result.metric) + ' · ' + (result.elapsedMs / 1000).toFixed(2) + ' s elapsed' :
+      (this.trial.metric === 'time' ? (result.elapsedMs / 1000).toFixed(2) + ' s elapsed' :
+        metricLabel(this.trial, result.metric) + ' · ' + (result.elapsedMs / 1000).toFixed(2) + ' s elapsed') :
       result?.status === 'wrecked' ? 'Bring your hull across the finish to qualify.' : 'Incomplete trials do not count toward medal records.';
     this.cache['trial-result-best'].textContent = record?.current.bestMetric != null ?
       'Course best: ' + MEDALS[record.current.medal] + ' · ' + metricLabel(this.trial, record.current.bestMetric) : 'Try again to establish a course best.';

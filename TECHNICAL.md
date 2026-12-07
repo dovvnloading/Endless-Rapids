@@ -134,6 +134,23 @@ and unknown kinds are discarded. Journal persistence is separate from scores and
 is available in both game modes. Returned nested journal entries do not share
 mutable data with the fallback cache.
 
+The ER1 route features add independent `route-records.er1.v1`, `ghosts.er1.v1`,
+`trials.er1.v1`, and `trial-ghost.er1.v1` keys with the same `endless-rapids.` prefix
+and envelope. `routes.js` canonicalizes unsigned 32-bit course codes, computes the
+UTC daily seed, and previews real generated objects. Route records retain the 32
+most recently completed Expedition courses; ghost storage retains four recordings
+of at most 1,501 integer pose samples each. `ghost.js` validates and interpolates
+poses in simulation time; the renderer owns a visual-only `GhostKayak`.
+`trials.js` defines three immutable fixed-seed courses, calculates medal thresholds,
+and evaluates terminal states. `Simulation.step` accepts an optional finish distance
+and stops at the first crossing substep. Trial records and the fastest time-trial
+ghost are separate from all endless-mode competitive records. The `TrialFinish`
+landmark does not change the simulation or collide with the player. The UI owns
+course selection, trial progress, and medal presentation; main owns once-only
+outing finalization and mode transitions. A paused or abandoned trial never earns
+a medal. ER1 course codes and trial IDs are stable contracts: incompatible changes
+require new versioned identifiers, not silent reuse.
+
 Only recognized fields survive validation. Numbers must be finite and are bounded; counters are integerized. Unsupported schema versions fall back safely. A storage access denial or quota failure cannot stop play. Unsaved data stays in memory for the current session, including the case where reads succeed but writes fail. Browser records are local conveniences, not authenticated leaderboard entries.
 
 ## Building and deployment
@@ -143,6 +160,12 @@ Use the committed lockfile with `npm ci`. `npm run build` emits static files to 
 ## Verification and future changes
 
 `npm test` uses Node's built-in runner. The tests check deterministic generation, navigable obstacle placement over many river sections, bounded streaming, render-step consistency, sprint recovery, gate scoring, invulnerability, full-length log collisions, near misses, pickups, terminal game-over behavior, biome events, and safe audio fallback. Persistence checks cover corrupted storage, schema mismatch, field validation, independent records, free-paddle behavior, denied access, and quota failures.
+
+The real Chrome/WebGL review (`node scripts/living-river-review.mjs --routes-only`
+or `--trials-only`) exercises course import, ghost playback, finite trial finishes,
+medal persistence, true document reload, and replay after reload. The default
+review exercises wildlife, journal and controller integration. All three modes
+capture screenshots and JSON diagnostics as CI artifacts.
 
 Browser playtesting remains necessary for shader compilation, real GPU appearance, sound, control feel, responsive layout, and deployment paths. Unit tests cannot establish those properties.
 
