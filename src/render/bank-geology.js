@@ -16,11 +16,11 @@ export function buildBoulderGeometry(variant=0){
   const type=((variant%BOULDER_VARIANTS)+BOULDER_VARIANTS)%BOULDER_VARIANTS;
   const rng=random(31981+type*9619),sides=14,profile=profiles[type];
   const angular=Array.from({length:sides},(_,i)=>i*TAU/sides+(rng()-.5)*.12);
-  const outline=angular.map(a=>.92+.09*Math.sin(a*3+type)+.065*Math.cos(a*5-type)+(rng()-.5)*.11);
-  const shiftX=(rng()-.5)*.36,shiftZ=(rng()-.5)*.36;
+  const outline=angular.map(a=>.92+.14*Math.sin(a*3+type)+.085*Math.cos(a*5-type)+.045*Math.sin(a+type*1.7)+(rng()-.5)*.11);
+  const shiftX=(rng()-.5)*.40+[.04,.15,-.13,.11][type],shiftZ=(rng()-.5)*.40+[.10,-.06,.12,-.10][type];
   const rings=profile.map(([height,radius],j)=>angular.map((a,i)=>{
     const t=j/(profile.length-1),r=radius*outline[i]*(1+(rng()-.5)*.075);
-    const tilt=(Math.cos(a+type*.9)*.055+Math.sin(a*2-type)*.028)*radius;
+    const tilt=(Math.cos(a+type*.9)*(.080+type*.012)+Math.sin(a*2-type)*.046)*radius;
     return [Math.cos(a)*r+shiftX*t,height+tilt+(rng()-.5)*.030,Math.sin(a)*r+shiftZ*t];
   }));
   const positions=[],colors=[];
@@ -33,8 +33,11 @@ export function buildBoulderGeometry(variant=0){
   function triangle(a,b,c,col){
     positions.push(...a,...b,...c);
     for(const p of [a,b,c]){
-      const buried=.70+.30*THREE.MathUtils.smoothstep(p[1],-.30,.20);
-      colors.push(col[0]*buried,col[1]*buried,col[2]*buried);
+      const buried=.68+.32*THREE.MathUtils.smoothstep(p[1],-.30,.20);
+      const patch=.5+.5*Math.sin(p[0]*4.3+p[2]*2.1+type*2.1)*Math.cos(p[2]*4.6-p[1]*3.7+type);
+      const moss=THREE.MathUtils.smoothstep(patch,.52,.92)*THREE.MathUtils.smoothstep(p[1],.12,.61);
+      const tone=(.76+.12*patch+.12*Math.max(0,p[1]))*buried;
+      colors.push(tone*(1-.28*moss)*(.87+.13*col[0]),tone*(1+.09*moss)*(.87+.13*col[1]),tone*(1-.39*moss)*(.87+.13*col[2]));
     }
   }
   for(let j=0;j<rings.length-1;j++)for(let i=0;i<sides;i++){
@@ -57,18 +60,32 @@ export function buildBoulderGeometry(variant=0){
   geometry.name='Fractured glacial boulder '+(type+1);
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-  geometry.computeVertexNormals();geometry.computeBoundingBox();geometry.computeBoundingSphere();
+  geometry.computeVertexNormals();
+  // Average only adjacent normals with similar direction. The blend softens
+  // triangulated bevels without erasing sharp geological fracture edges.
+  const normals=geometry.attributes.normal,verts=geometry.attributes.position,groups=new Map(),base=normals.array.slice();
+  for(let i=0;i<verts.count;i++){
+    const key=[verts.getX(i),verts.getY(i),verts.getZ(i)].join(',');
+    if(!groups.has(key))groups.set(key,[]);groups.get(key).push(i);
+  }
+  const face=new THREE.Vector3(),adjacent=new THREE.Vector3(),average=new THREE.Vector3();
+  for(const ids of groups.values())for(const i of ids){
+    face.fromArray(base,i*3);average.set(0,0,0);
+    for(const k of ids){adjacent.fromArray(base,k*3);const dot=face.dot(adjacent);if(dot>.70)average.addScaledVector(adjacent,dot*dot);}
+    if(average.lengthSq()>1e-8){face.lerp(average.normalize(),.38).normalize();normals.setXYZ(i,face.x,face.y,face.z);}
+  }
+  geometry.computeBoundingBox();geometry.computeBoundingSphere();
   return geometry;
 }
 
 // Tri-planar mineral aggregate in world metres; no stretched UVs or seams.
-export function attachLithicDetail(material,texture,bump={value:1}){
+export function attachLithicDetail(material,texture,bump={value:1},reliefScale=1){
   if(material.userData.lithicDetail)return material;
   const original=material.onBeforeCompile,key=material.customProgramCacheKey();
   material.onBeforeCompile=function(shader,renderer){
     original.call(this,shader,renderer);
     shader.uniforms.uLithicMap={value:texture};
-    shader.uniforms.uLithicBump=bump;
+    shader.uniforms.uLithicBump=bump;shader.uniforms.uLithicRelief={value:reliefScale};
     shader.vertexShader='varying vec3 vLithicWorld;\n'+shader.vertexShader;
     shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',[
       '#include <project_vertex>',
@@ -78,7 +95,7 @@ export function attachLithicDetail(material,texture,bump={value:1}){
       '#endif',
       'vLithicWorld=(modelMatrix*lithicPosition).xyz;'
     ].join('\n'));
-    shader.fragmentShader='uniform sampler2D uLithicMap;\nuniform float uLithicBump;\nvarying vec3 vLithicWorld;\n'+shader.fragmentShader;
+    shader.fragmentShader='uniform sampler2D uLithicMap;\nuniform float uLithicBump;\nuniform float uLithicRelief;\nvarying vec3 vLithicWorld;\n'+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',[
       '#include <color_fragment>',
       'vec3 lithicDx=dFdx(vLithicWorld),lithicDy=dFdy(vLithicWorld);',
@@ -86,18 +103,19 @@ export function attachLithicDetail(material,texture,bump={value:1}){
       'lithicW/=lithicW.x+lithicW.y+lithicW.z;',
       'vec3 lithicP=vLithicWorld*1.75;',
       'vec4 lithicGrain=texture2D(uLithicMap,lithicP.yz)*lithicW.x+texture2D(uLithicMap,lithicP.xz)*lithicW.y+texture2D(uLithicMap,lithicP.xy)*lithicW.z;',
-      'float lithicBed=sin(vLithicWorld.y*36.0+vLithicWorld.x*2.7+vLithicWorld.z*1.1+4.0*lithicGrain.b);',
+      'float lithicBed=sin(vLithicWorld.y*28.0+vLithicWorld.x*6.2+vLithicWorld.z*2.1+4.0*lithicGrain.b);',
       'float lithicVein=smoothstep(.91,.995,lithicBed)*smoothstep(.38,.66,lithicGrain.b);',
       'vec3 lithicMacroP=vLithicWorld*.31+vec3(.29,.61,.17);',
       'float lithicMottle=texture2D(uLithicMap,lithicMacroP.yz).b*lithicW.x+texture2D(uLithicMap,lithicMacroP.xz).b*lithicW.y+texture2D(uLithicMap,lithicMacroP.xy).b*lithicW.z;',
       'float lithicSpeck=clamp(.66+.38*lithicMottle+.13*lithicGrain.b+.12*lithicGrain.a,.65,1.22);',
       'vec3 lithicTint=mix(vec3(.82,.91,1.02),vec3(1.13,1.05,.89),smoothstep(.27,.72,lithicMottle));',
-      'diffuseColor.rgb*=lithicSpeck*lithicTint*mix(vec3(1.0),vec3(1.42,1.31,1.13),lithicVein*.52);'
+      'float lithicLichen=smoothstep(.57,.78,lithicMottle*.72+lithicGrain.b*.28)*smoothstep(.26,.82,lithicW.y);',
+      'diffuseColor.rgb*=lithicSpeck*lithicTint*mix(vec3(1.0),vec3(1.42,1.31,1.13),lithicVein*.52)*mix(vec3(1.0),vec3(.75,1.10,.65),lithicLichen*.74);'
     ].join('\n'));
-    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(.83,.96,lithicMottle);');
+    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=clamp(roughnessFactor*mix(.92,1.12,lithicMottle)+lithicLichen*.05,.25,1.0);');
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',[
       '#include <normal_fragment_maps>',
-      'float lithicHeight=(lithicGrain.b*.55+lithicGrain.a*.25+lithicVein*.20)*.0055*uLithicBump;',
+      'float lithicHeight=(lithicGrain.b*.55+lithicGrain.a*.25+lithicVein*.20)*.0055*uLithicBump*uLithicRelief;',
       'vec3 lithicQx=dFdx(-vViewPosition),lithicQy=dFdy(-vViewPosition);',
       'vec3 lithicR1=cross(lithicQy,normal),lithicR2=cross(normal,lithicQx);',
       'float lithicDet=dot(lithicQx,lithicR1);',
@@ -105,7 +123,7 @@ export function attachLithicDetail(material,texture,bump={value:1}){
       'if(abs(lithicDet)>1e-10)normal=normalize(abs(lithicDet)*normal-lithicGrad);'
     ].join('\n'));
   };
-  material.customProgramCacheKey=()=>key+'|lithic-v2';
+  material.customProgramCacheKey=()=>key+'|lithic-v3';
   material.userData.lithicDetail=true;material.needsUpdate=true;
   return material;
 }

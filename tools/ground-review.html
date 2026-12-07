@@ -6,7 +6,7 @@
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#334b50;color:white;font:14px system-ui,sans-serif}canvas{display:block;width:100%;height:100%}header{position:absolute;top:16px;left:20px;right:20px;display:flex;justify-content:space-between;text-shadow:0 1px 7px #000;pointer-events:none}header strong{letter-spacing:.14em;text-transform:uppercase}nav{position:absolute;bottom:15px;left:18px;display:flex;gap:7px;flex-wrap:wrap}nav a{color:white;background:#102b29df;text-decoration:none;padding:7px 12px;border-radius:3px}
 </style></head><body><canvas></canvas>
 <header><strong>Endless Rapids / Ground art review</strong><span id="mode"></span></header>
-<nav><a href="?view=alpine">Alpine / kayak</a><a href="?view=rock">Fractured rock</a><a href="?view=shore">Wet shingle</a><a href="?view=forest">Forest floor</a><a href="?view=meadow">Meadow</a><a href="?view=roots">Exposed roots</a><a href="?view=gorge">Granite gorge</a><a href="?view=amber">Amber wilds</a><a href="?view=balanced">Balanced</a><a href="?view=low">Low</a><a href="?view=seam">Biome transition</a></nav>
+<nav><a href="?view=alpine">Alpine / kayak</a><a href="?view=rock">Fractured rock</a><a href="?view=shore">Wet shingle</a><a href="?view=forest">Forest floor</a><a href="?view=meadow">Meadow</a><a href="?view=roots">Exposed roots</a><a href="?view=litter">Forest litter macro</a><a href="?view=gorge">Granite gorge</a><a href="?view=amber">Amber wilds</a><a href="?view=balanced">Balanced</a><a href="?view=low">Low</a><a href="?view=seam">Biome transition</a></nav>
 <script type="module">
 import * as THREE from 'three';
 import { GameRenderer } from '../src/render/renderer.js';
@@ -55,7 +55,7 @@ try{
       const {rock,cx,cz}=choices[0],d=Math.max(0,cx-shoreline(cz,side));
       renderer.camera.position.set(cx,Math.max(1.15,landHeight(d,cz,side)+1.3,rock.y+.65),cz);
       renderer.camera.lookAt(rock.x,rock.y+rock.r*.35,rock.z);
-    }else if(view==='meadow'||view==='roots'){
+    }else if(view==='meadow'||view==='roots'||view==='litter'){
       const kind=view==='meadow'?'grass':'roots',mesh=chunk.children.find(m=>m.userData.ecologyKind===kind);
       if(!mesh?.count)throw Error('Missing '+kind+' review assets');
       const candidates=[];
@@ -68,7 +68,8 @@ try{
       for(const target of candidates){
         const n=candidates.filter(a=>Math.hypot(a.x-target.x,a.z-target.z)<2.6).length;
         for(const angle of [-2.45,-1.6,-.80,2.45]){
-          const cx=target.x+Math.cos(angle)*2.65,cz=target.z+Math.sin(angle)*2.65,d=cx-shoreline(cz,side);
+          const radius=view==='litter'?1.45:2.65;
+          const cx=target.x+Math.cos(angle)*radius,cz=target.z+Math.sin(angle)*radius,d=cx-shoreline(cz,side);
           if(d<.65||d>23)continue;
           const c=clearance(cx,cz),score=c*1.5+n*.28-Math.abs(target.z-z)*.04;
           if(c<.35)continue;
@@ -76,8 +77,8 @@ try{
         }
       }
       if(!best)throw Error('No clear ecology camera');
-      renderer.camera.position.set(best.cx,landHeight(best.d,best.cz,side)+(view==='roots'?.90:1.12),best.cz);
-      renderer.camera.lookAt(best.target.x,best.target.y+.18,best.target.z);
+      renderer.camera.position.set(best.cx,landHeight(best.d,best.cz,side)+(view==='litter'?.58:view==='roots'?.90:1.12),best.cz);
+      renderer.camera.lookAt(best.target.x,best.target.y+(view==='litter'?.045:.18),best.target.z);
     }else{
       const offset=forest?7.6:1.6;
       let best=null;

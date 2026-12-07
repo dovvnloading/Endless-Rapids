@@ -179,10 +179,11 @@ export class RiverWorld {
     this.treeDepth=attachTreeWind(new THREE.MeshDepthMaterial({map:this.treeAtlas,alphaTest:.22,side:THREE.DoubleSide,depthPacking:THREE.RGBADepthPacking}),this.forestClock);
     this.groundDetails=new GroundDetails(bedTexture);this.groundEcology=new GroundEcology(this.forestClock);this.bankLayouts=new Map();
     this.lithicBump={value:this.quality==='low'?0:1};
+    attachLithicDetail(this.groundDetails.mineral,this.groundDetails.texture,this.lithicBump,.40);
     this.rockMaterial=attachLithicDetail(new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.84,metalness:0}),this.groundDetails.texture,this.lithicBump);
-    this.groundMaterial=attachGroundDetail(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.97}),this.groundDetails.texture,this.groundDetails.bedTexture);
+    this.groundMaterial=attachGroundDetail(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.97}),this.groundDetails.texture,this.groundDetails.bedTexture,this.groundDetails.litterTexture);
     if(this.quality==='low')this.groundMaterial.bumpMap=null;
-    this.wetMaterial=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.48,metalness:0});
+    this.wetMaterial=attachLithicDetail(new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.48,metalness:0}),this.groundDetails.texture,this.lithicBump,.22);
     this.understoryMaterial=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:1,side:THREE.DoubleSide});
     this.mountains=new THREE.Group();this.mountains.name='Atmospheric mountain range';this.root.add(this.mountains);
     this.horizonRoot=new THREE.Group();this.horizonRoot.name='Continuous distant valley';this.root.add(this.horizonRoot);

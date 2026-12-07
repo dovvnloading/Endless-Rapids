@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { random } from '../game/river.js';
 import { createBedTexture } from './water-textures.js';
+import { createForestLitterTexture } from './forest-litter.js';
 
 // One shared, tileable linear-data texture, in metres: R relief, G mineral
 // aggregate, B organic cover, A fine mineral/needle flecks. No network assets.
@@ -61,17 +62,17 @@ export function createGroundDetailTexture(size=256){
 
 // Extend the existing lit PBR terrain; aerial perspective can compose after
 // this hook. Existing world-space UVs span chunk/LOD boundaries exactly.
-export function attachGroundDetail(material,texture,bedTexture=texture){
+export function attachGroundDetail(material,texture,bedTexture=texture,litterTexture=texture){
   if(material.userData.groundDetail)return material;
   material.bumpMap=texture;
   material.bumpScale=.055;
   const original=material.onBeforeCompile,key=material.customProgramCacheKey();
   material.onBeforeCompile=function(shader,renderer){
     original.call(this,shader,renderer);
-    shader.uniforms.uGroundDetail={value:texture};shader.uniforms.uGroundBed={value:bedTexture};
+    shader.uniforms.uGroundDetail={value:texture};shader.uniforms.uGroundBed={value:bedTexture};shader.uniforms.uGroundLitter={value:litterTexture};
     shader.vertexShader='attribute float bankOffset;\nattribute vec4 floorHabitat;\nvarying vec4 vFloorHabitat;\nvarying vec2 vGroundUV;\nvarying float vBankOffset;\nvarying float vGroundUp;\nvarying float vGroundElevation;\n'+shader.vertexShader;
     shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vGroundUV=uv; vBankOffset=bankOffset; vGroundUp=normal.y; vFloorHabitat=floorHabitat; vGroundElevation=position.y;');
-    shader.fragmentShader='uniform sampler2D uGroundDetail;\nuniform sampler2D uGroundBed;\nvarying vec4 vFloorHabitat;\nvarying vec2 vGroundUV;\nvarying float vBankOffset;\nvarying float vGroundUp;\nvarying float vGroundElevation;\n'+shader.fragmentShader;
+    shader.fragmentShader='uniform sampler2D uGroundDetail;\nuniform sampler2D uGroundBed;\nuniform sampler2D uGroundLitter;\nvarying vec4 vFloorHabitat;\nvarying vec2 vGroundUV;\nvarying float vBankOffset;\nvarying float vGroundUp;\nvarying float vGroundElevation;\n'+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>', [
       '#include <color_fragment>',
       'vec4 gdMacro=texture2D(uGroundDetail,vGroundUV*.137+vec2(.31,.67));',
@@ -95,7 +96,11 @@ export function attachGroundDetail(material,texture,bedTexture=texture){
       'vec3 gdTint=gdShingle*gdMineral+gdDuff*gdLitter+gdGreen*gdMoss;',
       'float gdGrain=.81+.25*gdMicro.r+.21*gdMicro.a+.12*gdOrganic.b;',
       'vec3 gdFloor=diffuseColor.rgb*gdTint*gdGrain;',
+      'vec4 gdLeaf=texture2D(uGroundLitter,vGroundUV*1.57+gdWarp*.67);',
+      'float gdSeasonZ=mod(max(0.0,vGroundUV.y/.38),4500.0);',
+      'float gdAutumn=smoothstep(2976.0,3024.0,gdSeasonZ)*(1.0-smoothstep(4476.0,4500.0,gdSeasonZ));',
       'vec3 gdExposedDuff=vec3(.115,.073,.035)*(.57+.53*gdOrganic.b+.30*gdMicro.a);',
+      'gdExposedDuff=mix(gdExposedDuff,gdLeaf.rgb*mix(vec3(1.0),vec3(1.25,1.12,.79),gdAutumn),.60+.30*gdTreeLitter);',
       'float gdDuffMask=clamp(gdTreeLitter*(.72+.28*gdOrganic.b)+gdLitter*.34*gdExposure,0.0,.93)*(1.0-gdMineral);',
       'vec3 gdEcoFloor=mix(gdFloor,gdExposedDuff,gdDuffMask);',
       'gdEcoFloor=mix(gdEcoFloor,vec3(.085,.126,.037)*(.76+.39*gdMicro.a),gdMeadow*.40*(1.0-gdMineral));',
@@ -104,7 +109,8 @@ export function attachGroundDetail(material,texture,bedTexture=texture){
       'vec3 gdBed=texture2D(uGroundBed,vGroundUV*.5).rgb;',
       'float gdSediment=gdShore*(.68+.24*gdWet);',
       'diffuseColor.rgb=mix(gdEcoFloor,gdBed*.70,gdSediment)*mix(1.0,.78,gdWet);',
-      'float gdHeight=mix(gdMicro.r*.007+gdMicro.a*.004,gdFine.r*.024+gdMicro.r*.008,gdMineral);'
+      'float gdHeight=mix(gdMicro.r*.007+gdMicro.a*.004,gdFine.r*.024+gdMicro.r*.008,gdMineral);',
+      'gdHeight=mix(gdHeight,gdLeaf.a*.006,gdDuffMask*.78);'
     ].join('\n'));
     shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(.94,mix(.47,.68,gdFine.g),gdWet); roughnessFactor=mix(roughnessFactor,.83,gdMoss*.55);');
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',[
@@ -115,7 +121,7 @@ export function attachGroundDetail(material,texture,bedTexture=texture){
       '#endif'
     ].join('\n'));
   };
-  material.customProgramCacheKey=()=>key+'|ground-detail-v3';
+  material.customProgramCacheKey=()=>key+'|ground-detail-v4';
   material.userData.groundDetail=true;
   material.needsUpdate=true;
   return material;
@@ -351,7 +357,7 @@ export function attachWoodGrain(material){
 
 export class GroundDetails{
   constructor(bedTexture=null){
-    this.texture=createGroundDetailTexture();this.ownsBedTexture=!bedTexture;this.bedTexture=bedTexture||createBedTexture();
+    this.texture=createGroundDetailTexture();this.ownsBedTexture=!bedTexture;this.bedTexture=bedTexture||createBedTexture();this.litterTexture=createForestLitterTexture();
     this.pebble=sculptedPebble(561,0);
     this.geometries={gravel:gravelGeometry(),cobble:sculptedPebble(81,1),litter:litterGeometry(),moss:mossGeometry(),wood:woodGeometry(),flowers:flowersGeometry()};
     this.mineral=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.61,metalness:0});
@@ -415,7 +421,7 @@ export class GroundDetails{
     mesh.count=count;mesh.visible=count>0;
   }
   dispose(){
-    this.texture.dispose();if(this.ownsBedTexture)this.bedTexture.dispose();this.pebble.dispose();
+    this.texture.dispose();this.litterTexture.dispose();if(this.ownsBedTexture)this.bedTexture.dispose();this.pebble.dispose();
     for(const g of Object.values(this.geometries))g.dispose();
     for(const m of this.materials)m.dispose();
   }

@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/render/ground-detail.js'
       - 'src/render/bank-ecology.js'
+      - 'src/render/forest-litter.js'
       - 'src/render/bank-geology.js'
       - 'src/render/world.js'
       - 'src/render/renderer.js'

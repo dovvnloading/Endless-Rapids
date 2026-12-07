@@ -33,6 +33,8 @@ test('ground shader extends real standard material chunks and composes with aeri
     material.onBeforeCompile(shader);
     assert.equal(shader.uniforms.uGroundDetail.value,texture);
     assert.equal(shader.uniforms.uGroundBed.value,texture);
+    assert.equal(shader.uniforms.uGroundLitter.value,texture);
+    assert.match(shader.fragmentShader,/texture2D\(uGroundLitter,vGroundUV\*1\.57/);
     assert.match(shader.vertexShader,/vFloorHabitat=floorHabitat/);
     assert.match(shader.fragmentShader,/texture2D\(uGroundBed,vGroundUV\*\.5\)/);
     assert.equal(shader.uniforms.uAerialDensity,uniforms.uAerialDensity);
@@ -43,7 +45,7 @@ test('ground shader extends real standard material chunks and composes with aeri
     assert.match(shader.fragmentShader,/mix\(gdFloor,gdExposedDuff/);
     assert.match(shader.fragmentShader,/roughnessFactor=mix/);
     assert.match(shader.fragmentShader,/applyAerial\(gl_FragColor/);
-    assert.match(material.customProgramCacheKey(),/ground-detail-v3\|aerial-v1$/);
+    assert.match(material.customProgramCacheKey(),/ground-detail-v4\|aerial-v1$/);
   }finally{texture.dispose();material.dispose();}
 });
 
@@ -155,7 +157,7 @@ test('world material and scatter stream, adhere to terrain, preserve boundary ro
       }finally{a.geometry.dispose();b.geometry.dispose();}
     }
     let disposed=0;
-    const resources=[...world.boulderGeometries,world.rockMaterial,world.groundEcology.grass,world.groundEcology.root,...world.groundEcology.materials,world.groundDetails.bedTexture,world.groundDetails.texture,world.groundDetails.pebble,...Object.values(world.groundDetails.geometries),...world.groundDetails.materials];
+    const resources=[...world.boulderGeometries,world.rockMaterial,world.groundEcology.grass,world.groundEcology.root,...world.groundEcology.materials,world.groundDetails.bedTexture,world.groundDetails.litterTexture,world.groundDetails.texture,world.groundDetails.pebble,...Object.values(world.groundDetails.geometries),...world.groundDetails.materials];
     for(const resource of resources)resource.addEventListener('dispose',()=>disposed++);
     world.dispose();
     assert.equal(disposed,resources.length);
@@ -203,6 +205,8 @@ test('rock and wood material hooks compose with atmospheric perspective',()=>{
       if(material===rock){
         assert.equal(shader.uniforms.uLithicMap.value,texture);
         assert.equal(shader.uniforms.uLithicBump,bump);
+        assert.equal(shader.uniforms.uLithicRelief.value,1);
+        assert.match(shader.fragmentShader,/lithicLichen/);
         assert.match(shader.vertexShader,/instanceMatrix\*lithicPosition/);
         assert.match(shader.fragmentShader,/lithicGrad/);
       }else{

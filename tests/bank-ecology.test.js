@@ -5,6 +5,7 @@ import { forestFloorAnchors, floorHabitat, meadowSignal, meadowCandidates, ecolo
 import { sampleBankSurface, GroundDetails } from '../src/render/ground-detail.js';
 import { RiverWorld, CHUNK, shoreline, bankDetailLayout, insideEncounterClearing } from '../src/render/world.js';
 import { createBedTexture } from '../src/render/water-textures.js';
+import { createForestLitterTexture } from '../src/render/forest-litter.js';
 import { attachAerialPerspective, createAerialUniforms } from '../src/render/aerial-perspective.js';
 
 test('habitat follows real trees and remains continuous at chunk and biome boundaries',()=>{
@@ -132,4 +133,32 @@ test('streamed ecology is rooted, clearance-safe, rank-stable and bounded',()=>{
     world.update(CHUNK*50);assert.ok(world.bankLayouts.size<=world.chunks.size+2);
   }finally{world.dispose();}
   assert.equal(scene.children.length,0);assert.equal(world.bankLayouts.size,0);
+});
+
+test('forest litter is deterministic wrapped linear reflectance with genuine relief and warm organic colors',()=>{
+  const a=createForestLitterTexture(256),b=createForestLitterTexture(256);
+  try{
+    const data=a.image.data;
+    assert.deepEqual(data,b.image.data);
+    assert.equal(data.length,256*256*4);
+    assert.equal(a.colorSpace,THREE.NoColorSpace);assert.equal(a.wrapS,THREE.RepeatWrapping);assert.equal(a.wrapT,THREE.RepeatWrapping);
+    assert.equal(a.generateMipmaps,true);
+    let litter=0,soil=0,warm=0;
+    for(let i=0;i<data.length;i+=4){
+      if(data[i+3]>90)litter++;if(data[i+3]<68)soil++;
+      if(data[i]>data[i+1]&&data[i+1]>data[i+2])warm++;
+    }
+    const pixels=data.length/4;
+    assert.ok(litter>pixels*.13&&litter<pixels*.85,'leaf/needle coverage '+litter/pixels);
+    assert.ok(soil>pixels*.12,'humus must remain visible');
+    assert.ok(warm>pixels*.9);
+    for(let c=0;c<4;c++)assert.ok(new Set(Array.from({length:pixels},(_,i)=>data[i*4+c])).size>15);
+    const diff=(x,y)=>Math.abs(data[x*4]-data[y*4]);let seam=0,internal=0;
+    for(let i=0;i<256;i++){
+      seam+=diff(i*256,i*256+255)+diff(i,255*256+i);
+      internal+=diff(i*256+127,i*256+128)+diff(127*256+i,128*256+i);
+    }
+    assert.ok(seam<internal*2.5+400,'periodic stamp boundary should not create a hard seam');
+  }finally{a.dispose();b.dispose();}
+  assert.throws(()=>createForestLitterTexture(300),RangeError);
 });

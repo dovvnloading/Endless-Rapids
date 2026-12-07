@@ -8,7 +8,7 @@ import { join } from 'node:path';
 const waterReview=process.argv.includes('--water');
 const horizonReview=process.argv.includes('--horizon');
 const groundReview=process.argv.includes('--ground');
-const review=groundReview?'ground':horizonReview?'horizon':waterReview?'water':'forest',views=groundReview?['alpine','rock','shore','forest','meadow','roots','gorge','amber','balanced','low','seam']:horizonReview?['alpine','gorge','amber','balanced','low','depth','transmittance','clear','motion']:waterReview?['calm','rapids','breaker','shallows','shore','eddy','turn','balanced','low']:['gallery','river','amber'];
+const review=groundReview?'ground':horizonReview?'horizon':waterReview?'water':'forest',views=groundReview?['alpine','rock','shore','forest','meadow','roots','litter','gorge','amber','balanced','low','seam']:horizonReview?['alpine','gorge','amber','balanced','low','depth','transmittance','clear','motion']:waterReview?['calm','rapids','breaker','shallows','shore','eddy','turn','balanced','low']:['gallery','river','amber'];
 const output=review+'-review-output',page='/tools/'+review+'-review.html',readyKey=groundReview?'__groundReview':horizonReview?'__horizonReview':waterReview?'__waterReview':'__forestReview';
 const port=4176,profile=await mkdtemp(join(tmpdir(),'rapids-'+review+'-'));
 const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:['ignore','pipe','pipe']});
