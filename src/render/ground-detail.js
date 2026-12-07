@@ -91,7 +91,9 @@ export function attachGroundDetail(material,texture){
       'vec3 gdGreen=mix(vec3(.58,.78,.42),vec3(1.12,1.42,.72),gdOrganic.b*.55+gdMicro.b*.45);',
       'vec3 gdTint=gdShingle*gdMineral+gdDuff*gdLitter+gdGreen*gdMoss;',
       'float gdGrain=.81+.25*gdMicro.r+.21*gdMicro.a+.12*gdOrganic.b;',
-      'diffuseColor.rgb*=gdTint*gdGrain*mix(1.0,.70,gdWet);',
+      'vec3 gdFloor=diffuseColor.rgb*gdTint*gdGrain;',
+      'vec3 gdExposedDuff=vec3(.115,.073,.035)*(.73+.48*gdOrganic.b+.24*gdMicro.a);',
+      'diffuseColor.rgb=mix(gdFloor,gdExposedDuff,gdLitter*.30*gdExposure)*mix(1.0,.70,gdWet);',
       'float gdHeight=mix(gdMicro.r*.007+gdMicro.a*.004,gdFine.r*.024+gdMicro.r*.008,gdMineral);'
     ].join('\n'));
     shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(.94,mix(.47,.68,gdFine.g),gdWet); roughnessFactor=mix(roughnessFactor,.83,gdMoss*.55);');
@@ -141,8 +143,9 @@ function sculptedPebble(seed,detail=0){
     const wave=Math.sin(x*9.1+z*4.7+seed)*Math.cos(z*7.2-y*3.1+seed);
     const r=1+.13*wave+.065*Math.sin(y*11+x*5+seed);
     p.setXYZ(i,x*.56*r,.13+y*.32*r,z*.48*r);
-    const band=.86+.12*Math.sin(y*11+x*2+z*3+seed)+.08*wave;
-    colors.push(band*.98,band,band*.97);
+    const band=.82+.12*Math.sin(y*11+x*2+z*3+seed)+.08*wave;
+    const buried=.73+.27*smooth(-.85,.38,y),oxide=.5+.5*Math.sin(x*7+z*4+seed);
+    colors.push(band*buried*(.94+.10*oxide),band*buried,band*buried*(1.04-.09*oxide));
   }
   g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   g.computeVertexNormals();g.computeBoundingSphere();g.name='Water-worn angular pebble';

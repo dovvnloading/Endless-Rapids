@@ -88,13 +88,16 @@ export function attachLithicDetail(material,texture,bump={value:1}){
       'vec4 lithicGrain=texture2D(uLithicMap,lithicP.yz)*lithicW.x+texture2D(uLithicMap,lithicP.xz)*lithicW.y+texture2D(uLithicMap,lithicP.xy)*lithicW.z;',
       'float lithicBed=sin(vLithicWorld.y*36.0+vLithicWorld.x*2.7+vLithicWorld.z*1.1+4.0*lithicGrain.b);',
       'float lithicVein=smoothstep(.91,.995,lithicBed)*smoothstep(.38,.66,lithicGrain.b);',
-      'float lithicSpeck=clamp(.72+.36*lithicGrain.r+.19*lithicGrain.a+.10*lithicGrain.b,.65,1.28);',
-      'diffuseColor.rgb*=lithicSpeck*mix(vec3(.94,.97,1.02),vec3(1.42,1.31,1.13),lithicVein*.65);'
+      'vec3 lithicMacroP=vLithicWorld*.31+vec3(.29,.61,.17);',
+      'float lithicMottle=texture2D(uLithicMap,lithicMacroP.yz).b*lithicW.x+texture2D(uLithicMap,lithicMacroP.xz).b*lithicW.y+texture2D(uLithicMap,lithicMacroP.xy).b*lithicW.z;',
+      'float lithicSpeck=clamp(.66+.38*lithicMottle+.13*lithicGrain.b+.12*lithicGrain.a,.65,1.22);',
+      'vec3 lithicTint=mix(vec3(.82,.91,1.02),vec3(1.13,1.05,.89),smoothstep(.27,.72,lithicMottle));',
+      'diffuseColor.rgb*=lithicSpeck*lithicTint*mix(vec3(1.0),vec3(1.42,1.31,1.13),lithicVein*.52);'
     ].join('\n'));
-    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(.73,.94,lithicGrain.b);');
+    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(.83,.96,lithicMottle);');
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',[
       '#include <normal_fragment_maps>',
-      'float lithicHeight=(lithicGrain.r*.7+lithicGrain.a*.3+lithicVein*.18)*.022*uLithicBump;',
+      'float lithicHeight=(lithicGrain.b*.55+lithicGrain.a*.25+lithicVein*.20)*.0055*uLithicBump;',
       'vec3 lithicQx=dFdx(-vViewPosition),lithicQy=dFdy(-vViewPosition);',
       'vec3 lithicR1=cross(lithicQy,normal),lithicR2=cross(normal,lithicQx);',
       'float lithicDet=dot(lithicQx,lithicR1);',
@@ -102,7 +105,7 @@ export function attachLithicDetail(material,texture,bump={value:1}){
       'if(abs(lithicDet)>1e-10)normal=normalize(abs(lithicDet)*normal-lithicGrad);'
     ].join('\n'));
   };
-  material.customProgramCacheKey=()=>key+'|lithic-v1';
+  material.customProgramCacheKey=()=>key+'|lithic-v2';
   material.userData.lithicDetail=true;material.needsUpdate=true;
   return material;
 }
