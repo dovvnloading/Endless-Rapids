@@ -38,7 +38,7 @@ test('ground shader extends real standard material chunks and composes with aeri
     assert.match(shader.fragmentShader,/diffuseColor\.rgb\*=gdTint/);
     assert.match(shader.fragmentShader,/roughnessFactor=mix/);
     assert.match(shader.fragmentShader,/applyAerial\(gl_FragColor/);
-    assert.match(material.customProgramCacheKey(),/ground-detail-v1\|aerial-v1$/);
+    assert.match(material.customProgramCacheKey(),/ground-detail-v2\|aerial-v1$/);
   }finally{texture.dispose();material.dispose();}
 });
 

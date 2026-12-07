@@ -74,24 +74,36 @@ export function attachGroundDetail(material,texture){
     shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>', [
       '#include <color_fragment>',
       'vec4 gdMacro=texture2D(uGroundDetail,vGroundUV*.137+vec2(.31,.67));',
-      'vec4 gdFine=texture2D(uGroundDetail,vGroundUV);',
+      'vec2 gdWarp=(gdMacro.rg-.4)*.18;',
+      'vec4 gdFine=texture2D(uGroundDetail,vGroundUV+gdWarp);',
+      'vec4 gdMicro=texture2D(uGroundDetail,vGroundUV*3.71+vec2(.19,.43)+gdWarp);',
+      'vec4 gdOrganic=texture2D(uGroundDetail,vGroundUV*.61+vec2(.53,.21));',
       // Smooth lateral ecotones: wet mineral margin, exposed slopes, moss
       // colonies and dry organic litter. All RGB multipliers are linear.
       'float gdWet=1.0-smoothstep(.5,3.2,vBankOffset+(gdMacro.b-.5)*2.0);',
       'float gdSlope=1.0-smoothstep(.70,.94,vGroundUp);',
-      'float gdMineral=clamp(max(gdWet,gdSlope*.8)+(1.0-smoothstep(2.0,7.0,vBankOffset))*.35,0.0,1.0);',
-      'float gdMoss=smoothstep(.39,.67,gdMacro.b+.16*(gdFine.b-.5))*(1.0-gdMineral);',
+      'float gdExposure=smoothstep(.42,.74,gdOrganic.b+gdSlope*.20);',
+      'float gdMineral=clamp(max(gdWet,gdSlope*gdExposure*.63)+(1.0-smoothstep(2.0,7.0,vBankOffset))*.30,0.0,1.0);',
+      'float gdMoss=smoothstep(.36,.68,gdMacro.b*.63+gdOrganic.b*.37+.10*(gdMicro.b-.5))*(1.0-gdMineral);',
       'float gdLitter=max(0.0,1.0-gdMoss-gdMineral);',
-      'vec3 gdShingle=mix(vec3(.72,.76,.77),vec3(1.36,1.33,1.24),gdFine.g);',
-      'vec3 gdDuff=mix(vec3(.82,.69,.53),vec3(1.30,1.12,.79),gdFine.b);',
-      'vec3 gdGreen=mix(vec3(.70,.84,.55),vec3(1.20,1.43,.83),gdFine.b);',
+      'vec3 gdShingle=mix(vec3(.63,.69,.69),vec3(1.40,1.36,1.26),gdFine.g*.78+gdMicro.a*.22);',
+      'vec3 gdDuff=mix(vec3(.68,.49,.31),vec3(1.31,1.13,.71),gdOrganic.b*.61+gdMicro.a*.39);',
+      'vec3 gdGreen=mix(vec3(.58,.78,.42),vec3(1.12,1.42,.72),gdOrganic.b*.55+gdMicro.b*.45);',
       'vec3 gdTint=gdShingle*gdMineral+gdDuff*gdLitter+gdGreen*gdMoss;',
-      'float gdGrain=.87+.23*gdFine.r+.16*gdFine.a;',
-      'diffuseColor.rgb*=gdTint*gdGrain*mix(1.0,.63,gdWet);'
+      'float gdGrain=.81+.25*gdMicro.r+.21*gdMicro.a+.12*gdOrganic.b;',
+      'diffuseColor.rgb*=gdTint*gdGrain*mix(1.0,.70,gdWet);',
+      'float gdHeight=mix(gdMicro.r*.007+gdMicro.a*.004,gdFine.r*.024+gdMicro.r*.008,gdMineral);'
     ].join('\n'));
     shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(.94,mix(.47,.68,gdFine.g),gdWet); roughnessFactor=mix(roughnessFactor,.83,gdMoss*.55);');
+    shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',[
+      '#ifdef USE_BUMPMAP',
+      'normal=perturbNormalArb(-vViewPosition,normal,vec2(dFdx(gdHeight),dFdy(gdHeight)),faceDirection);',
+      '#else',
+      '#include <normal_fragment_maps>',
+      '#endif'
+    ].join('\n'));
   };
-  material.customProgramCacheKey=()=>key+'|ground-detail-v1';
+  material.customProgramCacheKey=()=>key+'|ground-detail-v2';
   material.userData.groundDetail=true;
   material.needsUpdate=true;
   return material;

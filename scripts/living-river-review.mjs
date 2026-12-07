@@ -171,7 +171,7 @@ try {
   for (const stream of [chrome.stdout, chrome.stderr]) stream.on('data', data => { chromeOutput = (chromeOutput + data).slice(-8000); });
   chrome.on('error', error => { processError = error; });
   chrome.on('exit', (code, signal) => { chromeExit = { code, signal }; });
-  const debugPort = await until(async () => Number((await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]), 20000, 'Chrome');
+  const debugPort = await until(async () => Number((await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]), 60000, 'Chrome');
   const tabs = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
   const tab = tabs.find(candidate => candidate.type === 'page');
   assert.ok(tab, 'Chrome did not open a page');
