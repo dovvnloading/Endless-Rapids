@@ -68,26 +68,42 @@ export function ecologyDensity(quality,delta,kind){
   const q=quality==='low'?.20:quality==='balanced'?.57:1;
   return q*(delta<=1?1:delta===2?.55:delta===3?.24:0);
 }
-export function buildMeadowGeometry(seed=71893){
+export function meadowGeometryTier(quality,delta){
+  return quality==='low'||delta>=3?'far':quality==='balanced'||delta>=2?'mid':'near';
+}
+export function buildMeadowGeometry(seed=71893,detail='near'){
   const rng=random(seed),p=[],c=[];
   const tri=(a,b,d,shade,tint)=>{p.push(...a,...b,...d);for(const v of shade)c.push(v*tint[0],v*tint[1],v*tint[2]);};
-  // Narrow curved leaves; dark bases and warm backlit tips. A sparse seed
-  // head breaks the repeated silhouette without alpha cards or extra draws.
-  for(let i=0;i<14;i++){
-    const a=i*2.399+rng()*.83,dx=Math.cos(a),dz=Math.sin(a),r=Math.sqrt(rng())*.27;
-    const x=Math.cos(a+.8)*r,z=Math.sin(a+.8)*r,h=.17+rng()*.34,w=.010+rng()*.022,bend=.055+rng()*.16;
-    const at=(t,sign,width)=>[x+dx*bend*t*t-dz*sign*width,h*(t-.12*t*t),z+dz*bend*t*t+dx*sign*width];
-    const a0=at(0,-1,w*.7),a1=at(0,1,w*.7),b0=at(.55,-1,w),b1=at(.55,1,w),tip=at(1,0,0);
-    const shade=.75+rng()*.31,tint=i%5===0?[1.13,1.04,.63]:[.85,1,.68];
-    tri(a0,a1,b0,[.39*shade,.43*shade,.84*shade],tint);
-    tri(a1,b1,b0,[.43*shade,.88*shade,.84*shade],tint);
-    tri(b0,b1,tip,[.84*shade,.88*shade,1.17*shade],tint);
-    if(i%7===0){
-      const sx=tip[0],sy=tip[1],sz=tip[2],s=.017;
-      tri([sx-dz*s,sy-.04,sz+dx*s],[sx+dz*s,sy-.04,sz-dx*s],[sx,sy+.055,sz],[.86,.91,1.12],[1.24,1.07,.69]);
+  const bladeCount=detail==='near'?18:detail==='mid'?14:8,segments=detail==='near'?4:detail==='mid'?3:2;
+  // Keep the same seeded blade skeleton across LODs. Narrower, folded,
+  // arching blades and a few tall seed stalks avoid the flat paper silhouette.
+  for(let i=0;i<18;i++){
+    const a=i*2.399+rng()*.69,dx=Math.cos(a),dz=Math.sin(a),r=Math.sqrt(rng())*.24;
+    const x=Math.cos(a+.8)*r,z=Math.sin(a+.8)*r;
+    const seedHead=i%7===0,h=(seedHead?.27:.12)+rng()*(seedHead?.16:.23);
+    const w=seedHead?.005+rng()*.003:.0045+rng()*.0105,bend=.065+rng()*.17;
+    const shade=.75+rng()*.31,tint=i%5===0?[1.12,1.04,.68]:[.87,1,.73];
+    if(i>=bladeCount)continue;
+    const at=(t,sign)=>{
+      const width=w*(.48+.52*Math.sin(t*Math.PI*.90))*Math.pow(Math.max(0,1-t),.54);
+      // Slight longitudinal curl and a changing ribbon orientation.
+      const twist=.24*Math.sin(t*2.1+a),sx=-dz*Math.cos(twist)+dx*Math.sin(twist),sz=dx*Math.cos(twist)+dz*Math.sin(twist);
+      return [x+dx*bend*t*t+sx*sign*width,h*(t-.16*t*t)+sign*width*.14,z+dz*bend*t*t+sz*sign*width];
+    };
+    const tone=t=>shade*(.40+.72*Math.pow(t,.72));
+    for(let j=0;j<segments-1;j++){
+      const t0=j/segments,t1=(j+1)/segments,l0=at(t0,-1),r0=at(t0,1),l1=at(t1,-1),r1=at(t1,1);
+      tri(l0,r0,l1,[tone(t0)*.87,tone(t0),tone(t1)*.95],tint);
+      tri(r0,r1,l1,[tone(t0),tone(t1)*1.08,tone(t1)*.95],tint);
+    }
+    const t=(segments-1)/segments,tip=at(1,0);
+    tri(at(t,-1),at(t,1),tip,[tone(t)*.95,tone(t),tone(1)],tint);
+    if(seedHead&&detail!=='far'){
+      const sx=tip[0],sy=tip[1],sz=tip[2],s=.009;
+      tri([sx-dz*s,sy-.025,sz+dx*s],[sx+dz*s,sy-.025,sz-dx*s],[sx,sy+.037,sz],[.86,.91,1.12],[1.24,1.07,.69]);
     }
   }
-  const g=new THREE.BufferGeometry();g.name='Riparian meadow / curved blades and seed heads';
+  const g=new THREE.BufferGeometry();g.name='Riparian meadow / '+detail+' blades';
   g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('color',new THREE.Float32BufferAttribute(c,3));
   g.computeVertexNormals();g.computeBoundingSphere();return g;
 }
@@ -114,10 +130,10 @@ export function attachMeadowWind(material,clock){
   material.userData.meadowWind=true;material.needsUpdate=true;return material;
 }
 const GRASS=['#7b9450','#77977c','#a69a57'];
-const ROOT=['#66503a','#615445','#786043'];
+const ROOT=['#554936','#514b3c','#695337'];
 export class GroundEcology{
   constructor(clock){
-    this.grass=buildMeadowGeometry();
+    this.grassGeometries=Object.fromEntries(['near','mid','far'].map(tier=>[tier,buildMeadowGeometry(71893,tier)]));this.grass=this.grassGeometries.near;
     this.root=new THREE.CylinderGeometry(.67,1,1,6,1,false).translate(0,.5,0);
     this.root.name='Exposed tapering roots';
     const p=this.root.attributes.position,col=[];
@@ -151,14 +167,14 @@ export class GroundEcology{
         for(let r=0;r<4;r++){
           const angle=tree.rotation+r*TAU/4+(rng()-.5)*.75,len=Math.min(2.25,.72+tree.height*.059+rng()*.60);
           const width=Math.min(.20,.055+tree.trunk*.25)*(.8+rng()*.3),bend=(rng()-.5)*.52,points=[];
-          const tones=Array.from({length:3},()=>.83+rng()*.25);
-          for(let j=0;j<=3;j++){
-            const t=j/3,d=.10+len*t,a=angle+bend*t;
+          const tones=Array.from({length:4},()=>.83+rng()*.25);
+          for(let j=0;j<=4;j++){
+            const t=j/4,d=.10+len*t,a=angle+bend*t;
             const x=tree.x+Math.cos(a)*d,z=tree.z+Math.sin(a)*d,zz=z-start;
             const sample=zz>=0&&zz<=chunkSize?sampleBankSurface(geometry,columns,side,x,zz):null;
             if(!sample||clearing(x,z,side,.2)||blocked(x,z,side,.02,true)){points.length=0;break;}
             const radius=width*(1-.83*t);
-            points.push({x,y:sample.y+radius*(.34-.72*t)+(.075*(1-t)),zz,radius});
+            points.push({x,y:sample.y+radius*(.12-.80*t)+(.045*(1-t)),zz,radius});
           }
           for(let j=0;j<points.length-1;j++){
             const a=points[j],b=points[j+1];roots.push({a,b,rank,variation:tones[j]});
@@ -167,7 +183,7 @@ export class GroundEcology{
       }
     }
     const up=new THREE.Vector3(0,1,0),pos=new THREE.Vector3(),scale=new THREE.Vector3(),q=new THREE.Quaternion(),yaw=new THREE.Quaternion(),axis=new THREE.Vector3(),normal=new THREE.Vector3(),matrix=new THREE.Matrix4(),color=new THREE.Color(),shadeColor=new THREE.Color('#4c693d');
-    for(const [kind,list,g,mat,hex] of [['grass',grass,this.grass,this.grassMaterial,GRASS[biome]],['roots',roots,this.root,this.rootMaterial,ROOT[biome]]]){
+    for(const [kind,list,g,mat,hex] of [['grass',grass,this.grassGeometries[meadowGeometryTier(quality,0)],this.grassMaterial,GRASS[biome]],['roots',roots,this.root,this.rootMaterial,ROOT[biome]]]){
       if(!list.length)continue;
       list.sort((a,b)=>a.rank-b.rank);
       const mesh=new THREE.InstancedMesh(g,mat,list.length);
@@ -199,6 +215,10 @@ export class GroundEcology{
     let count=0;
     while(limit>0&&count<ranks.length&&ranks[count]<=limit)count++;
     mesh.count=count;mesh.visible=count>0;
+    if(kind==='grass'){
+      const geometry=this.grassGeometries[meadowGeometryTier(quality,delta)];
+      if(mesh.geometry!==geometry){mesh.geometry=geometry;mesh.count=ranks.length;mesh.computeBoundingSphere();mesh.boundingSphere.radius+=.16;mesh.count=count;}
+    }
   }
-  dispose(){this.grass.dispose();this.root.dispose();for(const material of this.materials)material.dispose();}
+  dispose(){for(const geometry of Object.values(this.grassGeometries))geometry.dispose();this.root.dispose();for(const material of this.materials)material.dispose();}
 }

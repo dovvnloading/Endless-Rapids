@@ -106,11 +106,13 @@ export function attachGroundDetail(material,texture,bedTexture=texture,litterTex
       'gdEcoFloor=mix(gdEcoFloor,vec3(.085,.126,.037)*(.76+.39*gdMicro.a),gdMeadow*.40*(1.0-gdMineral));',
       'gdEcoFloor*=mix(1.0,.76,gdCanopy*.48+gdRoot*.52);',
       // Sample the exact same linear sediment texture, scale and world coordinates as the water bed.
-      'vec3 gdBed=texture2D(uGroundBed,vGroundUV*.5).rgb;',
+      'vec4 gdBedSample=texture2D(uGroundBed,vGroundUV*.5);',
+      'vec3 gdBed=gdBedSample.rgb;',
       'float gdSediment=gdShore*(.68+.24*gdWet);',
       'diffuseColor.rgb=mix(gdEcoFloor,gdBed*.70,gdSediment)*mix(1.0,.78,gdWet);',
       'float gdHeight=mix(gdMicro.r*.007+gdMicro.a*.004,gdFine.r*.024+gdMicro.r*.008,gdMineral);',
-      'gdHeight=mix(gdHeight,gdLeaf.a*.006,gdDuffMask*.78);'
+      'gdHeight=mix(gdHeight,gdLeaf.a*.006,gdDuffMask*.78);',
+      'gdHeight=mix(gdHeight,gdBedSample.a*.010+gdMicro.r*.003,gdSediment*.88);'
     ].join('\n'));
     shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(.94,mix(.47,.68,gdFine.g),gdWet); roughnessFactor=mix(roughnessFactor,.83,gdMoss*.55);');
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',[

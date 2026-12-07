@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { forestFloorAnchors, floorHabitat, meadowSignal, meadowCandidates, ecologyDensity, buildMeadowGeometry, attachMeadowWind } from '../src/render/bank-ecology.js';
+import { forestFloorAnchors, floorHabitat, meadowSignal, meadowCandidates, ecologyDensity, meadowGeometryTier, buildMeadowGeometry, attachMeadowWind } from '../src/render/bank-ecology.js';
 import { sampleBankSurface, GroundDetails } from '../src/render/ground-detail.js';
 import { RiverWorld, CHUNK, shoreline, bankDetailLayout, insideEncounterClearing } from '../src/render/world.js';
 import { createBedTexture } from '../src/render/water-textures.js';
@@ -44,7 +44,13 @@ test('meadow geometry has dark grounded bases, finite normals and small wind dis
   const g=buildMeadowGeometry(),duplicate=buildMeadowGeometry();
   try{
     assert.deepEqual(g.attributes.position.array,duplicate.attributes.position.array);
-    assert.equal(g.attributes.position.count/3,44);
+    assert.equal(g.attributes.position.count/3,129);
+    const mid=buildMeadowGeometry(71893,'mid'),far=buildMeadowGeometry(71893,'far');
+    try{
+      assert.ok(mid.attributes.position.count<g.attributes.position.count&&far.attributes.position.count<mid.attributes.position.count);
+      assert.equal(meadowGeometryTier('high',0),'near');assert.equal(meadowGeometryTier('high',2),'mid');
+      assert.equal(meadowGeometryTier('high',3),'far');assert.equal(meadowGeometryTier('balanced',0),'mid');assert.equal(meadowGeometryTier('low',0),'far');
+    }finally{mid.dispose();far.dispose();}
     assert.ok(g.attributes.position.array.every(Number.isFinite));
     assert.ok(g.attributes.normal.array.every(Number.isFinite));
     assert.ok(g.boundingSphere.radius<.8);
@@ -94,7 +100,7 @@ test('streamed ecology is rooted, clearance-safe, rank-stable and bounded',()=>{
   try{
     const group=world.chunks.get(0),prior=snapshot(group);
     assert.ok(prior.grass.length>90&&prior.grass.length<=960);
-    assert.ok(prior.roots.length>0&&prior.roots.length<=216);
+    assert.ok(prior.roots.length>0&&prior.roots.length<=288);
     for(const mesh of batches(group)){
       assert.ok(mesh.isInstancedMesh&&mesh.receiveShadow&&!mesh.castShadow);
       assert.ok(mesh.material.userData.aerialPerspective);
@@ -110,9 +116,9 @@ test('streamed ecology is rooted, clearance-safe, rank-stable and bounded',()=>{
       }
     }
     const far=world.chunks.get(4),grass=batches(far).find(m=>m.userData.ecologyKind==='grass');
-    assert.equal(grass.count,0);const matrices=grass.instanceMatrix.array.slice();
+    assert.equal(grass.count,0);assert.equal(grass.geometry,world.groundEcology.grassGeometries.far);const matrices=grass.instanceMatrix.array.slice();
     world.update(CHUNK*4,2);
-    assert.ok(grass.count>0);assert.deepEqual(grass.instanceMatrix.array,matrices);
+    assert.ok(grass.count>0);assert.equal(grass.geometry,world.groundEcology.grassGeometries.near);assert.deepEqual(grass.instanceMatrix.array,matrices);assert.ok(grass.boundingSphere.radius>0);
     world.update(0,3);
     assert.ok(world.bankLayouts.size<=world.chunks.size+2);
     const before=snapshot(world.chunks.get(0)),side=1,z=18,site={id:'ecology-clear',kind:'cabin',side,z,x:shoreline(z,side)+side*9};

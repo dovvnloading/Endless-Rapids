@@ -157,7 +157,7 @@ test('world material and scatter stream, adhere to terrain, preserve boundary ro
       }finally{a.geometry.dispose();b.geometry.dispose();}
     }
     let disposed=0;
-    const resources=[...world.boulderGeometries,world.rockMaterial,world.groundEcology.grass,world.groundEcology.root,...world.groundEcology.materials,world.groundDetails.bedTexture,world.groundDetails.litterTexture,world.groundDetails.texture,world.groundDetails.pebble,...Object.values(world.groundDetails.geometries),...world.groundDetails.materials];
+    const resources=[...world.boulderGeometries,world.rockMaterial,...Object.values(world.groundEcology.grassGeometries),world.groundEcology.root,...world.groundEcology.materials,world.groundDetails.bedTexture,world.groundDetails.litterTexture,world.groundDetails.texture,world.groundDetails.pebble,...Object.values(world.groundDetails.geometries),...world.groundDetails.materials];
     for(const resource of resources)resource.addEventListener('dispose',()=>disposed++);
     world.dispose();
     assert.equal(disposed,resources.length);

@@ -58,7 +58,7 @@ try{
     if(!result.ready||errors.length)throw Error(view+': '+JSON.stringify({result,errors}));
     if(!Number.isFinite(result.triangles)||result.triangles<=0)throw Error(view+' rendered no triangles');
     if(groundReview){
-      if(!result.sharedBed||result.grassCount<1||result.grassTriangles>42240||result.rootTriangles>5200||(view==='low'&&result.rootCount!==0)||(view!=='low'&&result.rootCount<1))throw Error('Ecology material/geometry invariant failed: '+JSON.stringify(result));
+      if(!result.sharedBed||result.grassCount<1||result.grassTriangles>123840||result.rootTriangles>6912||(view==='low'&&result.rootCount!==0)||(view!=='low'&&result.rootCount<1))throw Error('Ecology material/geometry invariant failed: '+JSON.stringify(result));
       if(result.boulderCount<1||result.boulderCount>8||result.boulderTriangles>2100)throw Error('Boulder geometry budget exceeded: '+JSON.stringify(result));
       if(result.bump!==(view!=='low'))throw Error('Incorrect ground bump quality: '+JSON.stringify(result));
       if(result.scatterBatches<3||result.scatterBatches>6||result.scatterInstances<=0||result.scatterTriangles>50000)throw Error('Ground detail budget/coverage failed: '+JSON.stringify(result));
