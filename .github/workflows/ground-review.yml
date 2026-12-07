@@ -3,20 +3,21 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'src/render/ground-detail.js'
-      - 'src/render/bank-ecology.js'
-      - 'src/render/forest-litter.js'
-      - 'src/render/bank-geology.js'
-      - 'src/render/world.js'
-      - 'src/render/renderer.js'
+      - 'package*.json'
+      - 'vite.config.js'
+      - 'src/render/**'
       - 'tools/ground-review.html'
       - 'scripts/forest-review.mjs'
+      - 'scripts/review-browser.mjs'
       - 'tests/ground-detail.test.js'
       - 'tests/bank-ecology.test.js'
       - '.github/workflows/ground-review.yml'
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ground-review-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   render:
     runs-on: ubuntu-latest
@@ -36,5 +37,5 @@ jobs:
         if: always()
         with:
           name: ground-visual-review
-          path: ground-review-output/*.png
+          path: ground-review-output/
           if-no-files-found: warn

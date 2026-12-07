@@ -11,9 +11,14 @@ on:
       - 'tests/background-art.test.js'
       - 'tools/horizon-review.html'
       - 'scripts/forest-review.mjs'
+      - 'scripts/review-browser.mjs'
       - '.github/workflows/horizon-review.yml'
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: horizon-review-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   render:
     runs-on: ubuntu-latest
@@ -34,5 +39,5 @@ jobs:
         if: always()
         with:
           name: horizon-visual-review
-          path: horizon-review-output/*.png
+          path: horizon-review-output/
           if-no-files-found: warn

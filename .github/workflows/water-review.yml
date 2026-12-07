@@ -3,17 +3,19 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'src/render/water*.js'
-      - 'src/render/hydraulics-texture.js'
-      - 'src/render/whitewater-crests.js'
-      - 'src/render/foam-ribbons.js'
-      - 'src/render/particles.js'
-      - 'src/render/renderer.js'
+      - 'package*.json'
+      - 'vite.config.js'
+      - 'src/render/**'
       - 'tools/water-review.html'
       - 'scripts/forest-review.mjs'
+      - 'scripts/review-browser.mjs'
       - '.github/workflows/water-review.yml'
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: water-review-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   render:
     runs-on: ubuntu-latest
@@ -32,5 +34,5 @@ jobs:
         if: always()
         with:
           name: water-visual-review
-          path: water-review-output/*.png
+          path: water-review-output/
           if-no-files-found: warn

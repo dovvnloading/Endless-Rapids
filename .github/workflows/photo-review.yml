@@ -6,11 +6,15 @@ on:
       - 'src/**'
       - 'tests/photo-mode.test.js'
       - 'scripts/living-river-review.mjs'
+      - 'scripts/review-browser.mjs'
       - '.github/workflows/photo-review.yml'
       - 'package*.json'
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: photo-review-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   photography:
     runs-on: ubuntu-latest
