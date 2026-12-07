@@ -2,9 +2,10 @@
 // No browser automation package or external runtime asset service is required.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, writeFile, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { findReviewBrowser, readReviewDebugPort } from './review-browser.mjs';
 
 const photoOnly = process.argv.includes('--photo-only');
 const routesOnly = process.argv.includes('--routes-only');
@@ -167,12 +168,18 @@ async function journalState(expectedScreen = 'paused') {
 try {
   await mkdir(output, { recursive: true });
   await until(async () => (await fetch(origin + '/tools/living-river-review.html', { signal: AbortSignal.timeout(5000) })).ok, 20000, 'Vite');
-  chrome = spawn(process.env.CHROME_BIN || 'google-chrome', ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--no-first-run', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const browser = await findReviewBrowser();
+  console.log('REVIEW_BROWSER ' + browser);
+  chrome = spawn(browser, ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--no-first-run', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { stdio: ['ignore', 'pipe', 'pipe'] });
   for (const stream of [chrome.stdout, chrome.stderr]) stream.on('data', data => { chromeOutput = (chromeOutput + data).slice(-8000); });
   chrome.on('error', error => { processError = error; });
   chrome.on('exit', (code, signal) => { chromeExit = { code, signal }; });
-  const debugPort = await until(async () => Number((await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]), 60000, 'Chrome');
-  const tabs = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
+  const debugPort = await until(() => readReviewDebugPort(profile), 60000, 'Chrome');
+  const tabs = await until(async () => {
+    const r = await fetch(`http://127.0.0.1:${debugPort}/json/list`, { signal: AbortSignal.timeout(5000) });
+    if (!r.ok) return null;
+    const tabs = await r.json(); return tabs.some(candidate => candidate.type === 'page') ? tabs : null;
+  }, 15000, 'Chrome page target');
   const tab = tabs.find(candidate => candidate.type === 'page');
   assert.ok(tab, 'Chrome did not open a page');
   ws = new WebSocket(tab.webSocketDebuggerUrl);

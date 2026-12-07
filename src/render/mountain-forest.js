@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { random } from '../game/river.js';
-import { MASSIF_X_STEP, MASSIF_Z_STEP, MOUNTAIN_REGION } from './mountain-landforms.js';
+import { MASSIF_X_STEP, MASSIF_Z_STEP, MASSIF_INNER, MASSIF_OUTER, MOUNTAIN_REGION } from './mountain-landforms.js';
 
 // Opaque evergreen silhouettes rather than expensive full trees or cards.
 // Six-sided, three-tier crowns provide recognizable scale in the distance.
@@ -19,7 +19,7 @@ export function buildAlpineGroveGeometry(){
 }
 export function sampleMassif(geometry,x,z){
   const p=geometry.attributes.position,n=geometry.attributes.normal,m=geometry.attributes.massifSurface;
-  const x0=p.getX(0),z0=p.getZ(0),cols=111,rows=p.count/cols;
+  const x0=p.getX(0),z0=p.getZ(0),cols=(MASSIF_OUTER-MASSIF_INNER)/MASSIF_X_STEP+1,rows=p.count/cols;
   const u=(x-x0)/MASSIF_X_STEP,v=(z-z0)/MASSIF_Z_STEP;
   const i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j;
   if(i<0||i>=cols-1||j<0||j>=rows-1)return null;
