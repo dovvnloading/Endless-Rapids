@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Endless Rapids | Ground art review</title>
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#334b50;color:white;font:14px system-ui,sans-serif}canvas{display:block;width:100%;height:100%}header{position:absolute;top:16px;left:20px;right:20px;display:flex;justify-content:space-between;text-shadow:0 1px 7px #000;pointer-events:none}header strong{letter-spacing:.14em;text-transform:uppercase}nav{position:absolute;bottom:15px;left:18px;display:flex;gap:7px;flex-wrap:wrap}nav a{color:white;background:#102b29df;text-decoration:none;padding:7px 12px;border-radius:3px}
+</style></head><body><canvas></canvas>
+<header><strong>Endless Rapids / Ground art review</strong><span id="mode"></span></header>
+<nav><a href="?view=alpine">Alpine / kayak</a><a href="?view=rock">Fractured rock</a><a href="?view=shore">Wet shingle</a><a href="?view=forest">Forest floor</a><a href="?view=meadow">Meadow</a><a href="?view=roots">Exposed roots</a><a href="?view=litter">Forest litter macro</a><a href="?view=gorge">Granite gorge</a><a href="?view=amber">Amber wilds</a><a href="?view=balanced">Balanced</a><a href="?view=low">Low</a><a href="?view=seam">Biome transition</a></nav>
+<script type="module">
+import * as THREE from 'three';
+import { GameRenderer } from '../src/render/renderer.js';
+import { riverCenter } from '../src/game/river.js';
+import { CHUNK, shoreline, landHeight } from '../src/render/world.js';
+const view=new URLSearchParams(location.search).get('view')||'alpine',quality=view==='low'?'low':view==='balanced'?'balanced':'high';
+try{
+  const z=view==='gorge'?1720:view==='amber'?3270:view==='seam'?1507:224;
+  const x=riverCenter(z),renderer=new GameRenderer(document.querySelector('canvas'),{quality,shake:false});
+  renderer.transition=1;renderer.time=8.1;
+  renderer.camera.position.set(x,5.2,z-10.5);
+  renderer.lookTarget.set(riverCenter(z+20),.4,z+20);
+  const state={x,z,steer:0,speed:12.5,boosting:false,biomeIndex:Math.floor(z/1500)%3};
+  renderer.update(1/60,state,[],'playing',1/60);
+  const world=renderer.world,chunk=world.chunks.get(Math.floor(z/CHUNK));
+  if(view!=='alpine'){
+    // Fixed ground-level cameras on the actual scene, not a separate asset
+    // mockup. Preserve the game lighting, atmosphere and post-processing.
+    const rocks=[],trees=[],matrix=new THREE.Matrix4(),pos=new THREE.Vector3(),rot=new THREE.Quaternion(),scale=new THREE.Vector3();
+    for(const group of world.chunks.values()){
+      if(Math.abs(group.position.z-z)>75)continue;
+      for(const mesh of group.children){
+        if(!mesh.isInstancedMesh||!(mesh.material===world.rockMaterial||mesh.userData.treeBatch))continue;
+        for(let i=0;i<mesh.count;i++){
+          mesh.getMatrixAt(i,matrix);matrix.decompose(pos,rot,scale);
+          const item={x:pos.x,y:pos.y,z:pos.z+group.position.z,r:Math.max(scale.x,scale.z)};
+          if(mesh.material===world.rockMaterial)rocks.push(item);
+          else trees.push({...item,r:Math.max(1.0,item.r*.24)});
+        }
+      }
+    }
+    const side=1,forest=view==='forest'||view==='amber';
+    const clearance=(x,z)=>{
+      let score=20;
+      for(const rock of rocks)score=Math.min(score,Math.hypot(x-rock.x,z-rock.z)-rock.r);
+      for(const tree of trees)score=Math.min(score,Math.hypot(x-tree.x,z-tree.z)-tree.r);
+      return score;
+    };
+    if(view==='rock'){
+      const candidates=rocks.filter(r=>r.x>shoreline(r.z,side)&&Math.abs(r.z-z)<22);
+      const choices=candidates.map(rock=>{
+        const cz=rock.z-3.2,cx=rock.x-rock.r-2.2;
+        return {rock,cx,cz,score:clearance(cx,cz)-Math.abs(rock.z-z)*.04};
+      }).sort((a,b)=>b.score-a.score);
+      if(!choices.length)throw Error('Missing close-up boulder');
+      const {rock,cx,cz}=choices[0],d=Math.max(0,cx-shoreline(cz,side));
+      renderer.camera.position.set(cx,Math.max(1.15,landHeight(d,cz,side)+1.3,rock.y+.65),cz);
+      renderer.camera.lookAt(rock.x,rock.y+rock.r*.35,rock.z);
+    }else if(view==='meadow'||view==='roots'||view==='litter'){
+      const kind=view==='meadow'?'grass':'roots',mesh=chunk.children.find(m=>m.userData.ecologyKind===kind);
+      if(!mesh?.count)throw Error('Missing '+kind+' review assets');
+      const candidates=[];
+      for(let i=0;i<mesh.count;i++){
+        mesh.getMatrixAt(i,matrix);matrix.decompose(pos,rot,scale);
+        const wz=pos.z+chunk.position.z;
+        if(pos.x>shoreline(wz,side))candidates.push({x:pos.x,y:pos.y,z:wz});
+      }
+      let best=null;
+      for(const target of candidates){
+        const n=candidates.filter(a=>Math.hypot(a.x-target.x,a.z-target.z)<2.6).length;
+        for(const angle of [-2.45,-1.6,-.80,2.45]){
+          const radius=view==='litter'?1.45:2.65;
+          const cx=target.x+Math.cos(angle)*radius,cz=target.z+Math.sin(angle)*radius,d=cx-shoreline(cz,side);
+          if(d<.65||d>23)continue;
+          const c=clearance(cx,cz),score=c*1.5+n*.28-Math.abs(target.z-z)*.04;
+          if(c<.35)continue;
+          if(!best||score>best.score)best={target,cx,cz,d,score};
+        }
+      }
+      if(!best)throw Error('No clear ecology camera');
+      renderer.camera.position.set(best.cx,landHeight(best.d,best.cz,side)+(view==='litter'?.58:view==='roots'?.90:1.12),best.cz);
+      renderer.camera.lookAt(best.target.x,best.target.y+(view==='litter'?.045:.18),best.target.z);
+    }else{
+      const offset=forest?7.6:1.6;
+      let best=null;
+      for(let dz=-12;dz<=12;dz+=1.5)for(const d of [offset-.55,offset,offset+.65]){
+        const cz=z+dz,cx=shoreline(cz,side)+side*d;
+        const targetZ=cz+7.5,targetOffset=d+(forest?.8:2.1);
+        const tx=shoreline(targetZ,side)+side*targetOffset;
+        const score=clearance(cx,cz)*1.4+clearance((cx+tx)*.5,(cz+targetZ)*.5)*.55-Math.abs(dz)*.10;
+        if(!best||score>best.score)best={cx,cz,d,targetZ,targetOffset,tx,score};
+      }
+      const {cx,cz,d,targetZ,targetOffset,tx}=best;
+      renderer.camera.position.set(cx,landHeight(d,cz,side)+(forest?1.65:1.35),cz);
+      renderer.camera.lookAt(tx,landHeight(targetOffset,targetZ,side)+.15,targetZ);
+    }
+    renderer.camera.fov=58;renderer.camera.updateProjectionMatrix();renderer.camera.updateMatrixWorld(true);
+    renderer.water.reflectionBudget.invalidate();
+    renderer.water.update(renderer.time,state,[],renderer.camera);
+    renderer.atmosphere.update(z,renderer.time,renderer.camera);
+    renderer.renderer.info.reset();renderer.composer.render();
+  }
+  document.getElementById('mode').textContent=view+' / '+quality+' / live terrain';
+  const boulders=chunk.children.filter(m=>m.material===world.rockMaterial);
+  const scatter=chunk.children.filter(m=>m.userData.groundScatter),visible=scatter.filter(m=>m.visible);
+  const meadow=chunk.children.find(m=>m.userData.ecologyKind==='grass'),roots=chunk.children.find(m=>m.userData.ecologyKind==='roots');
+  window.__groundReview={ready:true,view,quality,z,bump:Boolean(world.groundMaterial.bumpMap),boulderCount:boulders.reduce((s,m)=>s+m.count,0),boulderTriangles:boulders.reduce((s,m)=>s+m.count*m.geometry.attributes.position.count/3,0),grassCount:meadow?.count||0,grassTriangles:(meadow?.count||0)*(meadow?.geometry.attributes.position.count||0)/3,rootCount:roots?.count||0,rootTriangles:(roots?.count||0)*(roots?.geometry.index.count||0)/3,sharedBed:world.groundDetails.bedTexture===renderer.water.bed,scatterBatches:visible.length,scatterInstances:visible.reduce((s,m)=>s+m.count,0),scatterTriangles:visible.reduce((s,m)=>s+m.count*m.geometry.attributes.position.count/3,0),...renderer.getStats()};
+}catch(e){window.__groundReview={ready:false,view,error:String(e.stack||e)};throw e;}
+</script></body></html>

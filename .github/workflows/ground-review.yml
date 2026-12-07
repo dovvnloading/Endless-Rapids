@@ -1,0 +1,40 @@
+name: Ground surface visual review
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/render/ground-detail.js'
+      - 'src/render/bank-ecology.js'
+      - 'src/render/forest-litter.js'
+      - 'src/render/bank-geology.js'
+      - 'src/render/world.js'
+      - 'src/render/renderer.js'
+      - 'tools/ground-review.html'
+      - 'scripts/forest-review.mjs'
+      - 'tests/ground-detail.test.js'
+      - 'tests/bank-ecology.test.js'
+      - '.github/workflows/ground-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node --test tests/ground-detail.test.js tests/bank-ecology.test.js
+      - name: Render actual game and ground-level art review
+        run: node scripts/forest-review.mjs --ground
+      - name: Upload ground visual review
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ground-visual-review
+          path: ground-review-output/*.png
+          if-no-files-found: warn

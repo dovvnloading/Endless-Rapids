@@ -200,3 +200,41 @@ Save PNG downloads to the device; the gallery is not a persistent database.
 viewfinder, continued movement, aiming, PNG readback and gallery, mobile
 layout, restoring normal speed, pause and trial lockout in Chrome. CI
 publishes the exported photos alongside UI screenshots.
+
+## Ground-surface art pass
+
+The existing glacial terrain and established bank-boulder locations are preserved. The ground material now combines the biome's broad vertex palette with a shared 256×256, four-channel procedural texture (linear relief, mineral aggregate, organic cover, micro flecks). World-space UVs, analytic bank offsets and matching vertex rows make the material continuous through chunk and horizon LOD seams; a 48m palette blend avoids a hard ground-colour change at biome boundaries. The near wet margin is darker and smoother, while elevated forest soil carries warm organic litter and subdued moss. Standard PBR bump mapping is enabled on high/balanced and disabled on low; the albedo and roughness layering remains on all tiers.
+
+Six instanced, shared ground assets add sculpted cobble clusters, low moss/leaf rosettes, fallen needles and leaves, broken driftwood and tiny wildflowers. Legacy wet gravel uses sculpted angular pebbles rather than boxes. Placement uses independent deterministic seeds and the actual triangulated bank surface. A fixed random rank controls density (high 100%, balanced 65%, low 30% before distance thinning); the nearest chunks retain the most detail and fine scatter is culled by the fifth forward chunk. These are render-only objects, with no collision or simulation changes. Encounter clearings remove candidates without redistributing others. No new shadow-casting batches or external art downloads; materials, textures and shared geometries are disposed with the world.
+
+Review: run `npm test` and `npm run build`. With Vite running, open `/tools/ground-review.html` for actual kayak and ground-level cameras across the biomes, quality tiers and a transition. With Chrome installed, `node scripts/forest-review.mjs --ground` captures PNGs to `ground-review-output/` and checks shader errors, active scatter and the per-chunk triangle budget. Hardware frame-rate and subjective visual approval still require an actual device playtest.
+
+
+### Ground-surface refinement
+
+Visual review identified repeated relief on organic soil and oversized column-shaped boulders. The second pass replaces the bank-only voxel columns with four deterministic closed fractured-stone shells (252 triangles per boulder; at most eight per high-quality chunk). Their irregular fracture benches, asymmetrical bevels, vertex-coloured moss and base darkening preserve the geology's stylized silhouette. Legacy random-stream consumption is retained so the opposite bank's established gravel and boulder locations remain unchanged. Triplanar mineral grain and restrained quartz veining run in world space, with a quality-controlled derivative normal perturbation. River collision objects are unchanged.
+
+The terrain shader now uses domain-warped, multiple-frequency texture samples and separate mineral and organic relief amplitudes instead of applying identical stone-shaped relief to the whole forest floor. Moss patches include narrow grass blades, and driftwood has filtered local-space bark ridges and end grain. The review adds a focused rock close-up and selects bank cameras by clearance from actual boulders and trees. The per-chunk review checks both boulder and ground-scatter triangle budgets.
+
+Mineral close-ups also use broader cool/warm mottling and very shallow microrelief to avoid glittery, over-bumped stone in direct sun; organic floor tint includes muted exposed duff rather than uniformly green soil. The same mipmapped texture is shared throughout.
+
+
+### Ground ecology and material integration
+
+The third pass derives a continuous four-channel habitat field from the actual seeded forest stands (canopy cover, organic litter, root contact, meadow suitability). Neighbouring anchors overlap a one-chunk halo; identical world-space boundary rows evaluate identical values across the biome and terrain LOD transitions. Canopy cover drives brown forest duff, root-contact darkening and understory distribution. The field describes the undisturbed ground, so authored encounter clearing does not recolour or reshape terrain.
+
+A stratified deterministic meadow grid grows curved grass blades and seed heads in moisture- and canopy-dependent colonies. Shared, lightweight geometry is animated with a rooted wind shader; low and balanced quality select fixed random ranks and distance limits cap the active batches. Exposed roots start at real tree bases and follow the rendered terrain using short tapered segments, disappearing into the soil. No new shadow-casting vegetation batches. All new and existing scatter tests reject boulder/trunk intersections against stable canonical footprints, including neighbouring chunks. Wet gravel and boulders now use the original high-quality layout at every tier, with fixed low-quality subsets. This intentionally changes the old low-only layout while preserving the established high-quality locations. Fallen wood is rejected when its endpoints cannot follow the ground.
+
+The water and terrain now share the same linear sediment texture object and world-space projection. The wet margin uses terrain elevation as well as bank offset, blending exposed shingle into the submerged bed. The standalone world owns its fallback bed texture, while the game renderer borrows the water's texture without double-disposing. Regression tests cover habitat seams, exact trapezoid barycentrics, shared texture ownership, rank stability, roots, wind, boulder avoidance, clearing invariance and bounded cache lifetime. The live ground review adds meadow and root close-ups and measures both additional instance batches. No collision or simulation changes.
+
+
+### Macro-scale surface craft
+
+A deterministic, periodic 512² organic material rasterizes overlapping broadleaf fragments, conifer needles, woody splinters and exposed humus, including folded leaf shading, midribs, contact-edge darkening and shallow relief. World-space projection and slow domain warping break up repeated patches; the canopy field controls visibility and the amber biome warms the litter. The texture is linear data with mipmaps and no external assets.
+
+Large stone shells use more asymmetric fracture outlines, coherent vertex moss, and crease-aware blended bevel normals. Triplanar mineral mottling and filtered lichen are shared with smaller cobbles and wet pebbles; roughness remains material-specific and microrelief amplitude is scaled down on the small stones. The high-quality anchor positions, triangle counts and collision behavior do not change. A forest-litter macro camera examines the real game terrain near its roots.
+
+
+### Close-up meadow LOD refinement
+
+The rendered meadow review revealed overly broad, flat blades. A shared three-tier blade skeleton now uses narrower grass blades, additional bend segments and a handful of fine seed stalks at near quality. The near, mid and far meshes reuse the same deterministic blade skeleton and instance transforms; quality and chunk distance select the geometry without reallocating the placements. Animated bounds cover the full stored instance capacity, including an initially hidden batch that later becomes visible. Roots follow four shorter, more deeply embedded segments instead of three longer exposed cylinders. Wet gravel normal relief now derives predominantly from the shared riverbed mask near the waterline, reducing warped cell patterns.
