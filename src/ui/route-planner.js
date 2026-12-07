@@ -9,6 +9,7 @@ export function routeDialogMarkup(closeIcon) {
     '<p class="dialog-intro" id="routes-intro"></p>',
     '<form class="route-form" novalidate>',
     '<div class="route-daily"><div><span class="route-label">DAILY ROUTE · UTC</span><strong data-route="day"></strong><small>One course, wherever you paddle.</small></div><button type="button" class="secondary-button" data-route="daily">Use daily route</button></div>',
+    '<div class="route-recent" hidden><label class="route-label" for="route-recent">RECENT EXPEDITIONS</label><select id="route-recent" class="route-input"><option value="">Revisit a course</option></select></div>',
     '<label class="route-label" for="route-code">ROUTE CODE</label>',
     '<input id="route-code" class="route-input route-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="route-code-help route-error" placeholder="ER1-00000000">',
     '<p id="route-code-help" class="route-help">Enter a code to recreate its gates, hazards and encounters.</p>',
@@ -17,10 +18,11 @@ export function routeDialogMarkup(closeIcon) {
     '<svg viewBox="0 0 360 104" aria-hidden="true" class="route-chart"><rect x="12" y="12" width="336" height="80" rx="5" class="route-water"/><path d="M12 12H348M12 92H348" class="route-bank"/><path d="M12 52H348" class="route-current"/><g data-route="marks"></g></svg>',
     '<div class="route-preview-footer"><span>START</span><span data-route="summary" role="status" aria-live="polite"></span><span>330 M</span></div>',
     '<div class="route-legend"><span><i class="route-key gate"></i>Gate</span><span><i class="route-key hazard"></i>Hazard</span><span><i class="route-key energy"></i>Energy</span></div></div>',
+    '<section class="route-record-card" aria-label="Your course record"><div class="route-record-heading"><span class="route-label">YOUR COURSE BESTS</span><span data-route="attempts"></span></div><div class="route-record-stats" hidden><div><small>DISTANCE</small><strong data-route="best-distance"></strong></div><div><small>SCORE</small><strong data-route="best-score"></strong></div><div><small>GATES</small><strong data-route="best-gates"></strong></div></div><p class="route-help" data-route="record-empty">No scored expedition on this course yet.</p></section>',
+    '<div class="route-launch"><button type="submit" class="primary-button" data-route="expedition" value="expedition">PADDLE THIS ROUTE</button><button type="submit" class="secondary-button" data-route="zen" value="zen">Free paddle this route</button></div>',
     '<label class="route-label" for="route-link">SHARE THIS COURSE</label>',
     '<div class="route-share"><input id="route-link" class="route-input" type="text" readonly aria-describedby="route-copy-status"><button type="button" class="secondary-button" data-route="copy">Copy link</button></div>',
     '<p id="route-copy-status" class="route-help" role="status" aria-live="polite"></p>',
-    '<div class="route-launch"><button type="submit" class="primary-button" data-route="expedition" value="expedition">PADDLE THIS ROUTE</button><button type="submit" class="secondary-button" data-route="zen" value="zen">Free paddle this route</button></div>',
     '</form></dialog>',
   ].join('');
 }
@@ -47,6 +49,15 @@ export class RoutePlanner {
     this.day = part('day');
     this.copy = part('copy');
     this.launch = query('.route-launch');
+    this.recent = query('#route-recent');
+    this.recentRow = query('.route-recent');
+    this.recordStats = query('.route-record-stats');
+    this.recordEmpty = part('record-empty');
+    this.attempts = part('attempts');
+    this.bestDistance = part('best-distance');
+    this.bestScore = part('best-score');
+    this.bestGates = part('best-gates');
+    this.history = [];
     this.startButtons = [part('expedition'), part('zen')];
     this.incoming = readRouteLink(location.href);
     this.menuDraft = this.incoming.status === 'valid' ? formatRouteCode(this.incoming.seed) :
@@ -62,6 +73,12 @@ export class RoutePlanner {
       const route = dailyRoute();
       this.day.textContent = route.day;
       this.code.value = this.menuDraft = formatRouteCode(route.seed);
+      this.refresh();
+    });
+    this.recent.addEventListener('change', () => {
+      const seed = parseRouteCode(this.recent.value);
+      if (seed === null || this.sharing) return;
+      this.code.value = this.menuDraft = formatRouteCode(seed);
       this.refresh();
     });
     this.copy.addEventListener('click', () => void this.copyLink());
@@ -96,6 +113,7 @@ export class RoutePlanner {
     this.dialog.querySelector('.route-daily').hidden = this.sharing;
     this.launch.hidden = this.sharing;
     this.code.readOnly = this.sharing;
+    this.refreshHistory();
     this.dialog.querySelector('#routes-title').textContent = this.sharing ? 'Pass on the river.' : 'Chart your course.';
     this.dialog.querySelector('#routes-intro').textContent = this.sharing ?
       'Share the exact course from this outing. Your score and personal data are not included.' :
@@ -115,6 +133,34 @@ export class RoutePlanner {
     this.startButtons.forEach(button => button.disabled = !valid);
     this.status.textContent = '';
     this.drawPreview(seed);
+    this.renderRecord(seed);
+  }
+
+  refreshHistory() {
+    this.history = this.ui.callbacks.getRouteRecords?.() ?? [];
+    this.recent.replaceChildren(new Option('Revisit a course', ''));
+    for (const entry of this.history) {
+      const code = formatRouteCode(entry.seed);
+      this.recent.add(new Option(code + ' · ' + this.distanceLabel(entry.bestDistance), code));
+    }
+    this.recentRow.hidden = this.sharing || !this.history.length;
+  }
+
+  distanceLabel(distance) {
+    return distance >= 1000 ? (distance / 1000).toFixed(2) + ' km' : Math.floor(distance) + ' m';
+  }
+
+  renderRecord(seed) {
+    const entry = this.history.find(item => item.seed === seed);
+    this.recent.value = entry ? formatRouteCode(seed) : '';
+    this.recordStats.hidden = !entry;
+    this.recordEmpty.hidden = Boolean(entry);
+    this.attempts.textContent = entry ? entry.attempts.toLocaleString('en-US') + (entry.attempts === 1 ? ' outing' : ' outings') : '';
+    this.recordEmpty.textContent = seed === null ? 'Enter a valid route to see its course records.' : 'No scored expedition on this course yet.';
+    if (!entry) return;
+    this.bestDistance.textContent = this.distanceLabel(entry.bestDistance);
+    this.bestScore.textContent = entry.bestScore.toLocaleString('en-US');
+    this.bestGates.textContent = entry.bestGates.toLocaleString('en-US');
   }
 
   drawPreview(seed) {

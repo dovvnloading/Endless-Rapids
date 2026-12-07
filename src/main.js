@@ -8,7 +8,7 @@ import { Simulation } from './game/simulation.js';
 import { ControllerInput, pollGamepads, mergePaddlingInput } from './game/controller.js';
 import { RiverAudio } from './game/audio.js';
 import { RiverEncounters } from './game/encounters.js';
-import { loadSettings, saveSettings, loadRecords, recordRun, loadJournal, recordSighting } from './game/persistence.js';
+import { loadSettings, saveSettings, loadRecords, recordRun, loadJournal, recordSighting, loadRouteRecords, recordRouteRun } from './game/persistence.js';
 import { clamp, riverCenter } from './game/river.js';
 
 const canvas = document.getElementById('world');
@@ -26,6 +26,7 @@ let screen = 'menu';
 let ready = false;
 let running = true;
 let runSaved = false;
+let runOutcome = null;
 let frameId = 0;
 let previousTime = performance.now();
 let hudClock = 0;
@@ -48,6 +49,7 @@ if (!hasSavedSettings) {
 const ui = new Interface({
   onStart: (mode, seed) => startRun(mode, seed),
   getRouteSeed: () => simulation?.state.seed,
+  getRouteRecords: () => loadRouteRecords(),
   onPause: () => pause(),
   onResume: () => resume(),
   onRestart: () => restart(),
@@ -78,6 +80,9 @@ function setScreen(next) {
   screen = next;
   ui.setScreen(next);
   document.body.dataset.mode = next;
+  // Closing a planner can otherwise leave keyboard focus on its hidden text input.
+  // Return control to the river synchronously for keyboard, touch and gamepad launches.
+  if (next === 'playing') canvas.focus({ preventScroll: true });
 }
 
 async function activateAudio(cue) {
@@ -94,7 +99,10 @@ function saveCurrentRun() {
   if (!simulation || runSaved) return;
   runSaved = true;
   if (simulation.state.distance <= 1) return;
+  const previousRecords = loadRecords();
+  const route = recordRouteRun(simulation.state);
   records = recordRun(simulation.state);
+  runOutcome = { previousRecords, route };
   ui.setRecords(records);
 }
 
@@ -106,6 +114,7 @@ function startRun(mode = 'expedition', seed = freshSeed()) {
   simulation.state.sightings = 0;
   ui.setRunSightings(0);
   runSaved = false;
+  runOutcome = null;
   renderer.reset();
   previousTime = performance.now();
   hudClock = 0;
@@ -147,7 +156,7 @@ function finishRun() {
   saveCurrentRun();
   screen = 'results';
   clearInput();
-  ui.showResults(simulation.state, records);
+  ui.showResults(simulation.state, records, runOutcome);
   document.body.dataset.mode = screen;
 }
 
@@ -266,7 +275,7 @@ window.addEventListener('pageshow', event => {
     // that completed outing rather than letting an already-counted run resume.
     if (simulation && runSaved && screen !== 'menu' && simulation.state.distance > 1) {
       screen = 'results';
-      ui.showResults(simulation.state, records);
+      ui.showResults(simulation.state, records, runOutcome);
       document.body.dataset.mode = screen;
     } else if (screen === 'playing') pause();
   }
@@ -410,6 +419,7 @@ Object.defineProperty(window, '__ENDLESS_RAPIDS__', {
     getStats: () => renderer ? { ...renderer.getStats(), fps: Math.round(averageFPS), quality: settings.quality } : null,
     getEncounters: () => (screen === 'menu' ? menuEncounters : encounters)?.sites.map(site => ({ ...site })) ?? [],
     getJournal: () => loadJournal(),
+    getRouteRecords: () => loadRouteRecords(),
     getControllerActive: () => Boolean(controller.owner),
   }),
 });

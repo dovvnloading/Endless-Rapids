@@ -674,3 +674,19 @@ h2 { font-family: 'Barlow Condensed', sans-serif; font-size: 76px; line-height: 
   .route-preview-footer { font-size: 9px; }
   .route-preview-footer > span:nth-child(2) { font-size: 11px; }
 }
+
+/* Course records are local instrument readings, not a competing leaderboard. */
+.route-recent { display: flex; flex-direction: column; gap: 6px; }
+.route-recent select { padding: 10px 12px; }
+.route-record-card { padding: 12px 13px; border: 1px solid var(--line); background: rgba(3,19,21,.25); }
+.route-record-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.route-record-heading > span:last-child { color: rgba(244,245,236,.75); font-size: 11px; }
+.route-record-card .route-help { margin-top: 7px; }
+.route-record-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin-top: 10px; gap: 7px; }
+.route-record-stats > div { display: grid; gap: 4px; min-width: 0; }
+.route-record-stats small { font-size: 10px; letter-spacing: .09em; color: rgba(244,245,236,.72); }
+.route-record-stats strong { color: var(--lime); font: 600 clamp(18px,4vw,26px)/1.1 'Barlow Condensed',sans-serif; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.route-launch { margin: 2px 0 8px; }
+.result-course-record { display: grid; gap: 6px; border: 1px solid var(--line); text-align: left; padding: 12px 14px; margin-bottom: 12px; }
+.result-course-record strong { font-size: 14px; color: var(--lime); font-weight: 600; }
+.result-course-record small { color: rgba(244,245,236,.78); font-size: 12px; line-height: 1.5; }

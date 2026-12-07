@@ -5,6 +5,7 @@ export const STORAGE_KEYS = Object.freeze({
   settings: 'endless-rapids.settings.v1',
   records: 'endless-rapids.records.v1',
   journal: 'endless-rapids.journal.v1',
+  routeRecords: 'endless-rapids.route-records.er1.v1',
 });
 
 export const DEFAULT_SETTINGS = Object.freeze({
@@ -16,6 +17,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
 
 const DEFAULT_RECORDS = Object.freeze({ bestDistance: 0, bestScore: 0, runs: 0, bestGates: 0 });
 const DEFAULT_JOURNAL = Object.freeze({ entries: Object.freeze({}) });
+export const MAX_ROUTE_RECORDS = 32;
+const DEFAULT_ROUTE_RECORDS = Object.freeze({ entries: Object.freeze([]) });
+const validRouteSeed = seed => Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff;
 const encounterKinds = new Set(ENCOUNTER_CATALOG.map(entry => entry.id));
 const unavailable = Symbol('storage unavailable');
 const unwrittenKeys = Symbol('unwritten keys');
@@ -145,6 +149,50 @@ export function recordRun(state, storage = browserStorage()) {
   }
   write(storage, STORAGE_KEYS.records, records);
   return { ...records };
+}
+
+function normalizeRouteRecords(value) {
+  const entries = [];
+  const seen = new Set();
+  // Newest completed outings come first. Bound even malformed storage input.
+  const source = Array.isArray(value?.entries) ? value.entries.slice(0, MAX_ROUTE_RECORDS * 2) : [];
+  for (const item of source) {
+    if (!isObject(item) || !validRouteSeed(item.seed) || seen.has(item.seed)) continue;
+    const attempts = finiteNumber(item.attempts, 0, 0, 1e9, true);
+    const bestDistance = finiteNumber(item.bestDistance, 0, 0, 1e9);
+    if (!attempts || bestDistance <= 1) continue;
+    entries.push({
+      seed: item.seed, attempts, bestDistance,
+      bestScore: finiteNumber(item.bestScore, 0, 0, 1e12, true),
+      bestGates: finiteNumber(item.bestGates, 0, 0, 1e7, true),
+    });
+    seen.add(item.seed);
+    if (entries.length === MAX_ROUTE_RECORDS) break;
+  }
+  return { entries };
+}
+
+/** Local, recency-bounded expedition history; no network or personal identity. */
+export function loadRouteRecords(storage = browserStorage()) {
+  return normalizeRouteRecords(load(storage, STORAGE_KEYS.routeRecords, normalizeRouteRecords, DEFAULT_ROUTE_RECORDS)).entries;
+}
+
+/** Called once from the existing outing-finalization path, not on pause/resume. */
+export function recordRouteRun(state, storage = browserStorage()) {
+  if (!isObject(state) || state.mode !== 'expedition' || !validRouteSeed(state.seed)
+      || !Number.isFinite(state.distance) || state.distance <= 1) return null;
+  const entries = loadRouteRecords(storage);
+  const previous = entries.find(entry => entry.seed === state.seed) ?? null;
+  const current = {
+    seed: state.seed,
+    attempts: Math.min(1e9, (previous?.attempts ?? 0) + 1),
+    bestDistance: Math.max(previous?.bestDistance ?? 0, finiteNumber(state.distance, 0, 0, 1e9)),
+    bestScore: Math.max(previous?.bestScore ?? 0, finiteNumber(state.score, 0, 0, 1e12, true)),
+    bestGates: Math.max(previous?.bestGates ?? 0, finiteNumber(state.gates, 0, 0, 1e7, true)),
+  };
+  const next = [current, ...entries.filter(entry => entry.seed !== state.seed)].slice(0, MAX_ROUTE_RECORDS);
+  write(storage, STORAGE_KEYS.routeRecords, { entries: next });
+  return { previous: previous && { ...previous }, current: { ...current } };
 }
 
 /** Observations persist in either game mode without changing river records. */

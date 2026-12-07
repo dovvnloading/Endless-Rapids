@@ -89,6 +89,16 @@ manually. Retry keeps the current seed. Route codes are versioned
 (`ER1` identifies this course-generation contract); daily routes are
 not a separate leaderboard.
 
+The planner also remembers your **32 most recently completed expedition
+courses** (including randomized courses). Revisit one from the recent-course
+selector and compare independent best distance, score and gate count. Results
+recognize strictly improved course records; ties do not set new records.
+Free paddle never changes course records, and pauses do not count as outings.
+As with global records, an expedition is counted once when it ends, is retried,
+returns to basecamp, or leaves the page, provided it travels more than one metre.
+Course history is local to this browser, with the existing session-only fallback
+if storage is blocked. A course link still contains only its seed.
+
 ## Graphics and sound
 
 Open **Settings** for landscape detail, soundscape volume, mute, and camera motion.

@@ -118,7 +118,7 @@ export class Interface {
       <div class="pause-panel"><span class="eyebrow">TAKE A BREATH</span><h2 id="pause-title">The river<br>can wait.</h2><p>Your next line is right where you left it.</p><div class="panel-actions"><button class="primary-button" data-action="resume">RESUME EXPEDITION <kbd data-value="resume-key">ESC</kbd></button><button class="secondary-button" data-action="restart">Retry this course</button><button class="secondary-button" data-action="routes">Share this route</button><div class="panel-action-row"><button class="text-button" data-action="settings">Settings</button><button class="text-button" data-action="guide">Field guide</button><button class="text-button" data-action="journal">Field journal</button><button class="text-button" data-action="menu">Basecamp</button></div></div></div>
     </section>
     <section class="screen overlay-screen results-screen" data-screen="results" hidden aria-labelledby="results-title">
-      <div class="results-panel"><span class="eyebrow" data-value="result-eyebrow">EVERY RIVER HAS A STORY</span><h2 id="results-title">What a<br>way to go.</h2><div class="result-distance" data-value="result-distance">0<span>m</span></div><span class="result-distance-label">OF WILD WATER BEHIND YOU</span><div class="result-stats"><div><span>SCORE</span><strong data-value="result-score">0</strong></div><div><span>GATES</span><strong data-value="result-gates">0</strong></div><div><span>NEAR MISSES</span><strong data-value="result-misses">0</strong></div></div><div class="result-record">${icons.trophy}<span data-value="result-record">Your story starts here.</span></div><button class="result-journal" data-action="journal">${icons.journal}<span><strong data-value="result-sightings">0</strong> sightings this outing</span><span class="result-journal-link">View journal</span></button><div class="panel-actions"><button class="primary-button" data-action="restart">PADDLE THIS COURSE AGAIN <kbd data-value="retry-key">ENTER</kbd></button><div class="panel-action-row"><button class="text-button" data-action="routes">Share this route</button><button class="text-button" data-action="menu">Back to basecamp</button></div></div></div>
+      <div class="results-panel"><span class="eyebrow" data-value="result-eyebrow">EVERY RIVER HAS A STORY</span><h2 id="results-title">What a<br>way to go.</h2><div class="result-distance" data-value="result-distance">0<span>m</span></div><span class="result-distance-label">OF WILD WATER BEHIND YOU</span><div class="result-stats"><div><span>SCORE</span><strong data-value="result-score">0</strong></div><div><span>GATES</span><strong data-value="result-gates">0</strong></div><div><span>NEAR MISSES</span><strong data-value="result-misses">0</strong></div></div><div class="result-record">${icons.trophy}<span data-value="result-record">Your story starts here.</span></div><div class="result-course-record" data-value="result-course-record" hidden><span class="route-label">COURSE BESTS</span><strong data-value="result-course-message"></strong><small data-value="result-course-stats"></small></div><button class="result-journal" data-action="journal">${icons.journal}<span><strong data-value="result-sightings">0</strong> sightings this outing</span><span class="result-journal-link">View journal</span></button><div class="panel-actions"><button class="primary-button" data-action="restart">PADDLE THIS COURSE AGAIN <kbd data-value="retry-key">ENTER</kbd></button><div class="panel-action-row"><button class="text-button" data-action="routes">Share this route</button><button class="text-button" data-action="menu">Back to basecamp</button></div></div></div>
     </section>
     <div class="loading-screen" role="status" aria-live="polite"><div class="loading-mark">${icons.waves}</div><span class="eyebrow">ENDLESS RAPIDS</span><div class="loading-track"><div data-value="loading-progress"></div></div><span class="loading-caption" data-value="loading-label">Finding the river…</span></div>
     ${this.dialogs()}
@@ -429,16 +429,33 @@ export class Interface {
     }, entry.rarity === 'legendary' ? 6200 : 4200);
   }
 
-  showResults(state, records = this.records) {
+  showResults(state, records = this.records, outcome = null) {
     this.setRecords(records);
     this.setRunSightings(state.sightings ?? this.runSightings);
     this.cache['result-distance'].innerHTML = formatDistance(state.distance);
     this.cache['result-score'].textContent = formatScore(state.score);
     this.cache['result-gates'].textContent = state.gates || 0;
     this.cache['result-misses'].textContent = state.nearMisses || 0;
-    const isBest = state.distance > 0 && state.distance >= (records.bestDistance || 0);
+    const competitive = state.mode === 'expedition';
+    const isBest = competitive && outcome && state.distance > outcome.previousRecords.bestDistance;
     this.cache['result-eyebrow'].textContent = isBest ? 'A NEW HORIZON. A NEW PERSONAL BEST.' : 'EVERY RIVER HAS A STORY';
-    this.cache['result-record'].textContent = isBest ? 'Your longest expedition yet.' : `Personal best: ${(Math.max(0, records.bestDistance || 0) / 1000).toFixed(2)} km`;
+    this.cache['result-record'].textContent = !competitive ? 'Free paddle · competitive records unchanged' :
+      isBest ? 'Your longest expedition yet.' : 'Personal best: ' + distanceLabel(records.bestDistance || 0);
+    const route = outcome?.route;
+    this.cache['result-course-record'].hidden = !route;
+    if (route) {
+      const { previous, current } = route;
+      const improvements = previous ? [
+        current.bestDistance > previous.bestDistance ? 'distance' : '',
+        current.bestScore > previous.bestScore ? 'score' : '',
+        current.bestGates > previous.bestGates ? 'gates' : '',
+      ].filter(Boolean) : [];
+      this.cache['result-course-message'].textContent = !previous ? 'Your first expedition on this course' :
+        improvements.length ? 'New course best · ' + improvements.join(' / ') : 'Your course record stands';
+      this.cache['result-course-stats'].textContent = distanceLabel(current.bestDistance) + ' · ' +
+        formatScore(current.bestScore) + ' points · ' + formatScore(current.bestGates) + ' gates · ' +
+        formatScore(current.attempts) + (current.attempts === 1 ? ' outing' : ' outings');
+    }
     this.setScreen('results');
   }
 
