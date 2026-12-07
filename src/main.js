@@ -5,6 +5,7 @@ import '@fontsource/inter/latin-500.css';
 import '@fontsource/inter/latin-600.css';
 import { Interface } from './ui/interface.js';
 import { Simulation } from './game/simulation.js';
+import { ControllerInput, pollGamepads, mergePaddlingInput } from './game/controller.js';
 import { RiverAudio } from './game/audio.js';
 import { RiverEncounters } from './game/encounters.js';
 import { loadSettings, saveSettings, loadRecords, recordRun, loadJournal, recordSighting } from './game/persistence.js';
@@ -13,6 +14,7 @@ import { clamp, riverCenter } from './game/river.js';
 const canvas = document.getElementById('world');
 const audio = new RiverAudio();
 const keys = new Set();
+const controller = new ControllerInput();
 const menuSimulation = new Simulation({ seed: 21765, mode: 'zen' });
 const menuEncounters = new RiverEncounters({ seed: 21765 });
 let settings = loadSettings();
@@ -67,6 +69,7 @@ function freshSeed() {
 function clearInput() {
   keys.clear();
   ui.resetTouch();
+  controller.reset();
 }
 
 function setScreen(next) {
@@ -288,6 +291,36 @@ function toggleStats() {
   statsClock = 1;
 }
 
+function handleController() {
+  const input = controller.poll(pollGamepads(navigator));
+  ui.setControllerActive(input.active);
+  if (input.lost) {
+    if (screen === 'playing') {
+      pause();
+      ui.notify('Controller disconnected. Resume when you are ready.');
+    }
+    return input;
+  }
+  const actions = input.actions;
+  if (!actions.length) return input;
+  if (ui.isDialogOpen) {
+    if (actions.includes('back') || actions.includes('pause')) ui.closeDialog();
+    else ui.navigateController(actions);
+    return input;
+  }
+  if (screen === 'playing') {
+    if (actions.includes('pause') || actions.includes('back')) pause();
+    else if (actions.includes('journal')) ui.openJournal();
+  } else if (screen === 'paused' && (actions.includes('pause') || actions.includes('back'))) {
+    resume();
+  } else if (actions.includes('journal')) {
+    ui.openJournal();
+  } else {
+    ui.navigateController(actions);
+  }
+  return input;
+}
+
 function stepFrame(now) {
   if (!running) return;
   frameId = requestAnimationFrame(stepFrame);
@@ -295,6 +328,11 @@ function stepFrame(now) {
   const dt = Math.min(realDt, 0.075);
   previousTime = now;
   if (document.hidden) return;
+  // Poll even while paused or in menus; never process input from an unfocused tab.
+  const priorScreen = screen;
+  const padInput = document.hasFocus() ? handleController() : { steer: 0, boost: false, brake: false };
+  // The action which launches/resumes must never also surge or steer the boat.
+  const paddlingInput = screen === priorScreen ? padInput : { steer: 0, boost: false, brake: false };
   averageFrameTime += (Math.min(realDt, .5) - averageFrameTime) * .04;
   averageFPS = 1 / Math.max(averageFrameTime, 1 / 240);
 
@@ -313,14 +351,8 @@ function stepFrame(now) {
     if (screen === 'playing') {
       // Looking along +Z reverses world X on screen. A and a leftward drag
       // therefore add world X, while D and rightward drag subtract world X.
-      const left = keys.has('KeyA') || keys.has('ArrowLeft');
-      const right = keys.has('KeyD') || keys.has('ArrowRight');
-      simulation.step(dt, {
-        steer: clamp(Number(left) - Number(right) - ui.touchInputs.steer, -1, 1),
-        boost: keys.has('Space') || keys.has('ShiftLeft') || keys.has('ShiftRight') || ui.touchInputs.boost,
-        brake: keys.has('KeyS') || keys.has('ArrowDown') || ui.touchInputs.brake,
-      });
-      encounters.update(simulation.state, dt);
+      simulation.step(screen === priorScreen ? dt : 0, mergePaddlingInput(keys, ui.touchInputs, paddlingInput));
+      encounters.update(simulation.state, screen === priorScreen ? dt : 0);
       handleSightings();
       handleEvents();
       hudClock += dt;
@@ -377,6 +409,7 @@ Object.defineProperty(window, '__ENDLESS_RAPIDS__', {
     getStats: () => renderer ? { ...renderer.getStats(), fps: Math.round(averageFPS), quality: settings.quality } : null,
     getEncounters: () => (screen === 'menu' ? menuEncounters : encounters)?.sites.map(site => ({ ...site })) ?? [],
     getJournal: () => loadJournal(),
+    getControllerActive: () => Boolean(controller.owner),
   }),
 });
 
