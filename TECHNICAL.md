@@ -200,3 +200,11 @@ Save PNG downloads to the device; the gallery is not a persistent database.
 viewfinder, continued movement, aiming, PNG readback and gallery, mobile
 layout, restoring normal speed, pause and trial lockout in Chrome. CI
 publishes the exported photos alongside UI screenshots.
+
+## Ground-surface art pass
+
+The existing glacial terrain and voxel boulders are preserved. The ground material now combines the biome's broad vertex palette with a shared 256×256, four-channel procedural texture (linear relief, mineral aggregate, organic cover, micro flecks). World-space UVs, analytic bank offsets and matching vertex rows make the material continuous through chunk and horizon LOD seams; a 48m palette blend avoids a hard ground-colour change at biome boundaries. The near wet margin is darker and smoother, while elevated forest soil carries warm organic litter and subdued moss. Standard PBR bump mapping is enabled on high/balanced and disabled on low; the albedo and roughness layering remains on all tiers.
+
+Six instanced, shared ground assets add sculpted cobble clusters, low moss/leaf rosettes, fallen needles and leaves, broken driftwood and tiny wildflowers. Legacy wet gravel uses sculpted angular pebbles rather than boxes. Placement uses independent deterministic seeds and the actual triangulated bank surface. A fixed random rank controls density (high 100%, balanced 65%, low 30% before distance thinning); the nearest chunks retain the most detail and fine scatter is culled by the fifth forward chunk. These are render-only objects, with no collision or simulation changes. Encounter clearings remove candidates without redistributing others. No new shadow-casting batches or external art downloads; materials, textures and shared geometries are disposed with the world.
+
+Review: run `npm test` and `npm run build`. With Vite running, open `/tools/ground-review.html` for actual kayak and ground-level cameras across the biomes, quality tiers and a transition. With Chrome installed, `node scripts/forest-review.mjs --ground` captures PNGs to `ground-review-output/` and checks shader errors, active scatter and the per-chunk triangle budget. Hardware frame-rate and subjective visual approval still require an actual device playtest.

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Endless Rapids | Ground art review</title>
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#334b50;color:white;font:14px system-ui,sans-serif}canvas{display:block;width:100%;height:100%}header{position:absolute;top:16px;left:20px;right:20px;display:flex;justify-content:space-between;text-shadow:0 1px 7px #000;pointer-events:none}header strong{letter-spacing:.14em;text-transform:uppercase}nav{position:absolute;bottom:15px;left:18px;display:flex;gap:7px;flex-wrap:wrap}nav a{color:white;background:#102b29df;text-decoration:none;padding:7px 12px;border-radius:3px}
+</style></head><body><canvas></canvas>
+<header><strong>Endless Rapids / Ground art review</strong><span id="mode"></span></header>
+<nav><a href="?view=alpine">Alpine / kayak</a><a href="?view=shore">Wet shingle</a><a href="?view=forest">Forest floor</a><a href="?view=gorge">Granite gorge</a><a href="?view=amber">Amber wilds</a><a href="?view=balanced">Balanced</a><a href="?view=low">Low</a><a href="?view=seam">Biome transition</a></nav>
+<script type="module">
+import { GameRenderer } from '../src/render/renderer.js';
+import { riverCenter } from '../src/game/river.js';
+import { CHUNK, shoreline, landHeight } from '../src/render/world.js';
+const view=new URLSearchParams(location.search).get('view')||'alpine',quality=view==='low'?'low':view==='balanced'?'balanced':'high';
+try{
+  const z=view==='gorge'?1720:view==='amber'?3270:view==='seam'?1507:224;
+  const x=riverCenter(z),renderer=new GameRenderer(document.querySelector('canvas'),{quality,shake:false});
+  renderer.transition=1;renderer.time=8.1;
+  renderer.camera.position.set(x,5.2,z-10.5);
+  renderer.lookTarget.set(riverCenter(z+20),.4,z+20);
+  const state={x,z,steer:0,speed:12.5,boosting:false,biomeIndex:Math.floor(z/1500)%3};
+  renderer.update(1/60,state,[],'playing',1/60);
+  if(view!=='alpine'){
+    // Fixed ground-level cameras on the actual scene, not a separate asset
+    // mockup. Preserve the game lighting, atmosphere and post-processing.
+    const side=1,offset=view==='forest'||view==='amber'?7.6:2.2;
+    const targetZ=z+8,targetOffset=offset+(offset>5?1.2:2.5);
+    renderer.camera.position.set(shoreline(z,side)+side*offset,landHeight(offset,z,side)+1.9,z);
+    renderer.camera.lookAt(shoreline(targetZ,side)+side*targetOffset,landHeight(targetOffset,targetZ,side)+.20,targetZ);
+    renderer.camera.fov=58;renderer.camera.updateProjectionMatrix();renderer.camera.updateMatrixWorld(true);
+    renderer.water.reflectionBudget.invalidate();
+    renderer.water.update(renderer.time,state,[],renderer.camera);
+    renderer.atmosphere.update(z,renderer.time,renderer.camera);
+    renderer.renderer.info.reset();renderer.composer.render();
+  }
+  document.getElementById('mode').textContent=view+' / '+quality+' / live terrain';
+  const world=renderer.world,chunk=world.chunks.get(Math.floor(z/CHUNK));
+  const scatter=chunk.children.filter(m=>m.userData.groundScatter),visible=scatter.filter(m=>m.visible);
+  window.__groundReview={ready:true,view,quality,z,bump:Boolean(world.groundMaterial.bumpMap),scatterBatches:visible.length,scatterInstances:visible.reduce((s,m)=>s+m.count,0),scatterTriangles:visible.reduce((s,m)=>s+m.count*m.geometry.attributes.position.count/3,0),...renderer.getStats()};
+}catch(e){window.__groundReview={ready:false,view,error:String(e.stack||e)};throw e;}
+</script></body></html>

@@ -7,8 +7,9 @@ import { join } from 'node:path';
 
 const waterReview=process.argv.includes('--water');
 const horizonReview=process.argv.includes('--horizon');
-const review=horizonReview?'horizon':waterReview?'water':'forest',views=horizonReview?['alpine','gorge','amber','balanced','low','depth','transmittance','clear','motion']:waterReview?['calm','rapids','breaker','shallows','shore','eddy','turn','balanced','low']:['gallery','river','amber'];
-const output=review+'-review-output',page='/tools/'+review+'-review.html',readyKey=horizonReview?'__horizonReview':waterReview?'__waterReview':'__forestReview';
+const groundReview=process.argv.includes('--ground');
+const review=groundReview?'ground':horizonReview?'horizon':waterReview?'water':'forest',views=groundReview?['alpine','shore','forest','gorge','amber','balanced','low','seam']:horizonReview?['alpine','gorge','amber','balanced','low','depth','transmittance','clear','motion']:waterReview?['calm','rapids','breaker','shallows','shore','eddy','turn','balanced','low']:['gallery','river','amber'];
+const output=review+'-review-output',page='/tools/'+review+'-review.html',readyKey=groundReview?'__groundReview':horizonReview?'__horizonReview':waterReview?'__waterReview':'__forestReview';
 const port=4176,profile=await mkdtemp(join(tmpdir(),'rapids-'+review+'-'));
 const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:['ignore','pipe','pipe']});
 let chrome,ws,chromeOutput='',serverOutput='';
@@ -56,6 +57,10 @@ try{
     },90000,view+' render');
     if(!result.ready||errors.length)throw Error(view+': '+JSON.stringify({result,errors}));
     if(!Number.isFinite(result.triangles)||result.triangles<=0)throw Error(view+' rendered no triangles');
+    if(groundReview){
+      if(result.bump!==(view!=='low'))throw Error('Incorrect ground bump quality: '+JSON.stringify(result));
+      if(result.scatterBatches<3||result.scatterBatches>6||result.scatterInstances<=0||result.scatterTriangles>50000)throw Error('Ground detail budget/coverage failed: '+JSON.stringify(result));
+    }
     if(waterReview){
       if(result.reflection!==(view==='low'?0:1))throw Error('Unexpected reflection mode: '+JSON.stringify(result));
       if(!Number.isInteger(result.crestCount)||result.crestCount<=0)throw Error('Missing 3D whitewater in '+view);
