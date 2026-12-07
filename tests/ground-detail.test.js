@@ -36,7 +36,8 @@ test('ground shader extends real standard material chunks and composes with aeri
     assert.equal(material.bumpMap,texture);
     assert.match(shader.vertexShader,/vGroundUV=uv/);
     assert.match(shader.vertexShader,/vBankOffset=bankOffset/);
-    assert.match(shader.fragmentShader,/diffuseColor\.rgb\*=gdTint/);
+    assert.match(shader.fragmentShader,/vec3 gdFloor=diffuseColor\.rgb\*gdTint\*gdGrain/);
+    assert.match(shader.fragmentShader,/mix\(gdFloor,gdExposedDuff/);
     assert.match(shader.fragmentShader,/roughnessFactor=mix/);
     assert.match(shader.fragmentShader,/applyAerial\(gl_FragColor/);
     assert.match(material.customProgramCacheKey(),/ground-detail-v2\|aerial-v1$/);
