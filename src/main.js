@@ -44,7 +44,8 @@ if (!hasSavedSettings) {
 }
 
 const ui = new Interface({
-  onStart: mode => startRun(mode),
+  onStart: (mode, seed) => startRun(mode, seed),
+  getRouteSeed: () => simulation?.state.seed,
   onPause: () => pause(),
   onResume: () => resume(),
   onRestart: () => restart(),

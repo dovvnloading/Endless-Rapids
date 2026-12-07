@@ -1,0 +1,172 @@
+import { dailyRoute, formatRouteCode, parseRouteCode, PREVIEW_DISTANCE, previewRoute, readRouteLink, routeLink } from '../game/routes.js';
+
+export function routeDialogMarkup(closeIcon) {
+  return [
+    '<dialog class="game-dialog route-dialog" id="routes-dialog" aria-labelledby="routes-title" aria-describedby="routes-intro">',
+    '<button type="button" class="icon-button dialog-close" data-action="close" aria-label="Close route planner">' + closeIcon + '</button>',
+    '<span class="eyebrow">THE RIVER IS YOURS TO CHART</span>',
+    '<h2 id="routes-title">Chart your course.</h2>',
+    '<p class="dialog-intro" id="routes-intro"></p>',
+    '<form class="route-form" novalidate>',
+    '<div class="route-daily"><div><span class="route-label">DAILY ROUTE · UTC</span><strong data-route="day"></strong><small>One course, wherever you paddle.</small></div><button type="button" class="secondary-button" data-route="daily">Use daily route</button></div>',
+    '<label class="route-label" for="route-code">ROUTE CODE</label>',
+    '<input id="route-code" class="route-input route-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="route-code-help route-error" autofocus placeholder="ER1-00000000">',
+    '<p id="route-code-help" class="route-help">Enter a code to recreate its gates, hazards and encounters.</p>',
+    '<p id="route-error" class="route-error" role="status" aria-live="polite"></p>',
+    '<div class="route-preview"><div class="route-preview-header"><span class="route-label">FIRST 330 M</span><span>STRAIGHTENED SCHEMATIC</span></div>',
+    '<svg viewBox="0 0 360 104" aria-hidden="true" class="route-chart"><rect x="12" y="12" width="336" height="80" rx="5" class="route-water"/><path d="M12 12H348M12 92H348" class="route-bank"/><path d="M12 52H348" class="route-current"/><g data-route="marks"></g></svg>',
+    '<div class="route-preview-footer"><span>START</span><span data-route="summary" role="status" aria-live="polite"></span><span>330 M</span></div>',
+    '<div class="route-legend"><span><i class="route-key gate"></i>Gate</span><span><i class="route-key hazard"></i>Hazard</span><span><i class="route-key energy"></i>Energy</span></div></div>',
+    '<label class="route-label" for="route-link">SHARE THIS COURSE</label>',
+    '<div class="route-share"><input id="route-link" class="route-input" type="text" readonly aria-describedby="route-copy-status"><button type="button" class="secondary-button" data-route="copy">Copy link</button></div>',
+    '<p id="route-copy-status" class="route-help" role="status" aria-live="polite"></p>',
+    '<div class="route-launch"><button type="submit" class="primary-button" data-route="expedition" value="expedition">PADDLE THIS ROUTE</button><button type="submit" class="secondary-button" data-route="zen" value="zen">Free paddle this route</button></div>',
+    '</form></dialog>',
+  ].join('');
+}
+
+function marker(tag, attributes) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
+  return node;
+}
+
+export class RoutePlanner {
+  constructor(ui) {
+    this.ui = ui;
+    this.dialog = ui.element.querySelector('#routes-dialog');
+    const query = selector => this.dialog.querySelector(selector);
+    const part = name => query('[data-route="' + name + '"]');
+    this.code = query('#route-code');
+    this.link = query('#route-link');
+    this.error = query('#route-error');
+    this.status = query('#route-copy-status');
+    this.marks = part('marks');
+    this.summary = part('summary');
+    this.daily = part('daily');
+    this.day = part('day');
+    this.copy = part('copy');
+    this.launch = query('.route-launch');
+    this.startButtons = [part('expedition'), part('zen')];
+    this.incoming = readRouteLink(location.href);
+    this.menuDraft = this.incoming.status === 'valid' ? formatRouteCode(this.incoming.seed) :
+      this.incoming.status === 'invalid' ? '' : null;
+    this.generation = 0;
+    this.previewSeed = null;
+
+    this.code.addEventListener('input', () => {
+      if (!this.sharing) this.menuDraft = this.code.value;
+      this.refresh();
+    });
+    this.daily.addEventListener('click', () => {
+      const route = dailyRoute();
+      this.day.textContent = route.day;
+      this.code.value = this.menuDraft = formatRouteCode(route.seed);
+      this.refresh();
+    });
+    this.copy.addEventListener('click', () => void this.copyLink());
+    query('form').addEventListener('submit', event => {
+      event.preventDefault();
+      if (this.sharing || this.ui.screen !== 'menu' || !this.ui.ready) return;
+      const seed = parseRouteCode(this.code.value);
+      if (seed === null) { this.refresh(); this.code.focus(); return; }
+      this.menuDraft = formatRouteCode(seed);
+      this.ui.callbacks.onStart?.(event.submitter?.value === 'zen' ? 'zen' : 'expedition', seed);
+    });
+  }
+
+  openIncoming() {
+    if (this.incoming.status === 'missing' || this.ui.screen !== 'menu') return;
+    this.open();
+    this.ui.previousFocus = this.ui.element.querySelector('.menu-screen [data-action="routes"]');
+    if (this.incoming.status === 'invalid') {
+      this.error.textContent = 'This link has an invalid or unsupported route code. Try the daily route or enter a valid ER1 code.';
+    }
+    this.incoming = { status: 'missing' };
+  }
+
+  open() {
+    if (!this.ui.ready || !['menu', 'paused', 'results'].includes(this.ui.screen)) return;
+    this.sharing = this.ui.screen !== 'menu';
+    const seed = this.sharing ? this.ui.callbacks.getRouteSeed?.() : null;
+    if (this.sharing && !Number.isInteger(seed)) return;
+    const today = dailyRoute();
+    this.generation++;
+    this.day.textContent = today.day;
+    this.dialog.querySelector('.route-daily').hidden = this.sharing;
+    this.launch.hidden = this.sharing;
+    this.code.readOnly = this.sharing;
+    this.dialog.querySelector('#routes-title').textContent = this.sharing ? 'Pass on the river.' : 'Chart your course.';
+    this.dialog.querySelector('#routes-intro').textContent = this.sharing ?
+      'Share the exact course from this outing. Your score and personal data are not included.' :
+      'Choose today’s route or enter a shared code. The same code recreates the same course.';
+    this.code.value = this.sharing ? formatRouteCode(seed) : this.menuDraft ?? formatRouteCode(today.seed);
+    this.refresh();
+    this.ui.openDialog('routes');
+  }
+
+  refresh() {
+    const seed = parseRouteCode(this.code.value);
+    const valid = seed !== null;
+    this.code.setAttribute('aria-invalid', String(!valid));
+    this.error.textContent = valid ? '' : 'Enter ER1 followed by eight hexadecimal digits (0–9, A–F).';
+    this.link.value = valid ? routeLink(location.href, seed) : '';
+    this.copy.disabled = !valid;
+    this.startButtons.forEach(button => button.disabled = !valid);
+    this.status.textContent = '';
+    this.drawPreview(seed);
+  }
+
+  drawPreview(seed) {
+    if (seed === this.previewSeed && this.summary.textContent) return;
+    this.previewSeed = seed;
+    this.marks.replaceChildren();
+    if (seed === null) {
+      this.summary.textContent = 'Enter a valid code to preview';
+      return;
+    }
+    const objects = previewRoute(seed);
+    let gates = 0, hazards = 0, energy = 0;
+    const y = lane => 52 - lane * 40;
+    for (const object of objects) {
+      const x = 12 + 336 * object.distance / PREVIEW_DISTANCE;
+      const cy = y(object.lane);
+      if (object.type === 'gate') {
+        gates++;
+        const top = y(object.lane + object.gateHalfWidth);
+        const bottom = y(object.lane - object.gateHalfWidth);
+        this.marks.append(marker('line', { x1: x, x2: x, y1: top, y2: bottom, class: 'route-gate-line' }),
+          marker('circle', { cx: x, cy: top, r: 3, class: 'route-gate-dot' }),
+          marker('circle', { cx: x, cy: bottom, r: 3, class: 'route-gate-dot' }));
+      } else if (object.type === 'energy') {
+        energy++;
+        this.marks.append(marker('rect', { x: x - 3, y: cy - 3, width: 6, height: 6, transform: 'rotate(45 ' + x + ' ' + cy + ')', class: 'route-energy-mark' }));
+      } else {
+        hazards++;
+        this.marks.append(marker('circle', { cx: x, cy, r: 3.7, class: 'route-hazard-mark' }));
+      }
+    }
+    this.summary.textContent = gates + ' gates · ' + hazards + ' hazards · ' + energy + ' energy';
+  }
+
+  async copyLink() {
+    const value = this.link.value;
+    if (!value) return;
+    const generation = this.generation;
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+        copied = true;
+      }
+    } catch { /* The link remains selectable without clipboard permission. */ }
+    if (!this.dialog.open || generation !== this.generation || value !== this.link.value) return;
+    if (copied) {
+      this.status.textContent = 'Course link copied.';
+    } else {
+      this.link.focus();
+      this.link.select();
+      this.status.textContent = 'Link selected. Use your device’s Copy command to share it.';
+    }
+  }
+}

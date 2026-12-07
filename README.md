@@ -53,6 +53,26 @@ Each run seed reproduces its scenery as well as its course. Encounters use small
 bank clearings, biome-weighted variety, and approach reactions. Every graphics
 preset retains the same characters and discoveries.
 
+## Route planner
+
+Open **Route planner** from basecamp to paddle the daily route (the same UTC
+date everywhere), enter a shared code such as `ER1-00000000`, or preview
+the first three sectors. The schematic shows the actual gate, hazard and
+energy positions in a straightened river, not a recommended racing line.
+
+Choose Expedition or Free paddle for that course. Both modes generate the
+same route; their existing speed, damage and record rules remain unchanged.
+The normal **Begin expedition** and **Free paddle** buttons still choose
+fresh random courses.
+
+Use **Share this route** from pause or results to copy a link containing only
+the course code, not your score or personal records. Opening a shared link
+shows the planner; it never launches a run without a player action.
+If clipboard permission is denied, the link can be selected and copied
+manually. Retry keeps the current seed. Route codes are versioned
+(`ER1` identifies this course-generation contract); daily routes are
+not a separate leaderboard.
+
 ## Graphics and sound
 
 Open **Settings** for landscape detail, soundscape volume, mute, and camera motion.

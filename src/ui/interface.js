@@ -1,5 +1,6 @@
 import './style.css';
 import { ENCOUNTER_CATALOG } from '../game/encounters.js';
+import { RoutePlanner, routeDialogMarkup } from './route-planner.js';
 
 const icons = {
   waves: '<svg viewBox="0 0 40 32" fill="none" aria-hidden="true"><path d="M3 7c5-5 9-5 14 0s9 5 14 0l6-4M3 16c5-5 9-5 14 0s9 5 14 0l6-4M3 25c5-5 9-5 14 0s9 5 14 0l6-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
@@ -49,6 +50,7 @@ export class Interface {
     this.element.innerHTML = this.template();
     this.cache = {};
     this.element.querySelectorAll('[data-value]').forEach(node => this.cache[node.dataset.value] = node);
+    this.routePlanner = new RoutePlanner(this);
     this.bind();
     this.setSettings(this.settings);
     this.setJournal(this.journal);
@@ -75,7 +77,7 @@ export class Interface {
           <p class="menu-description">Find your line.<br>Lose yourself in the wild.</p>
           <div class="launch-actions">
             <button class="primary-button launch-button" data-action="start" disabled><span class="button-icon">${icons.waves}</span><span>BEGIN EXPEDITION</span><kbd>ENTER</kbd></button>
-            <button class="free-paddle-button" data-action="zen" disabled>${icons.leaf}<span>Free paddle</span><span class="free-paddle-note">Just you & the river</span></button>
+            <div class="menu-route-options"><button class="free-paddle-button" data-action="zen" disabled>${icons.leaf}<span>Free paddle</span></button><button class="text-button route-menu-button" data-action="routes" disabled>${icons.compass}<span>Route planner</span></button></div>
           </div>
         </section>
         <aside class="route-card" aria-label="Current river">
@@ -112,13 +114,14 @@ export class Interface {
       <div class="touch-controls"><button class="touch-button brake-button" data-touch="brake" aria-label="Hold to brace and slow">${icons.waves}<span>BRACE</span></button><span class="drag-hint">DRAG TO STEER</span><button class="touch-button surge-button" data-touch="boost" aria-label="Hold to surge">${icons.bolt}<span>SURGE</span></button></div>
     </div>
     <section class="screen overlay-screen paused-screen" data-screen="paused" hidden aria-labelledby="pause-title">
-      <div class="pause-panel"><span class="eyebrow">TAKE A BREATH</span><h2 id="pause-title">The river<br>can wait.</h2><p>Your next line is right where you left it.</p><div class="panel-actions"><button class="primary-button" data-action="resume">RESUME EXPEDITION <kbd>ESC</kbd></button><button class="secondary-button" data-action="restart">Start a fresh run</button><div class="panel-action-row"><button class="text-button" data-action="settings">Settings</button><button class="text-button" data-action="guide">Field guide</button><button class="text-button" data-action="journal">Field journal</button><button class="text-button" data-action="menu">Basecamp</button></div></div></div>
+      <div class="pause-panel"><span class="eyebrow">TAKE A BREATH</span><h2 id="pause-title">The river<br>can wait.</h2><p>Your next line is right where you left it.</p><div class="panel-actions"><button class="primary-button" data-action="resume">RESUME EXPEDITION <kbd>ESC</kbd></button><button class="secondary-button" data-action="restart">Retry this course</button><button class="secondary-button" data-action="routes">Share this route</button><div class="panel-action-row"><button class="text-button" data-action="settings">Settings</button><button class="text-button" data-action="guide">Field guide</button><button class="text-button" data-action="journal">Field journal</button><button class="text-button" data-action="menu">Basecamp</button></div></div></div>
     </section>
     <section class="screen overlay-screen results-screen" data-screen="results" hidden aria-labelledby="results-title">
-      <div class="results-panel"><span class="eyebrow" data-value="result-eyebrow">EVERY RIVER HAS A STORY</span><h2 id="results-title">What a<br>way to go.</h2><div class="result-distance" data-value="result-distance">0<span>m</span></div><span class="result-distance-label">OF WILD WATER BEHIND YOU</span><div class="result-stats"><div><span>SCORE</span><strong data-value="result-score">0</strong></div><div><span>GATES</span><strong data-value="result-gates">0</strong></div><div><span>NEAR MISSES</span><strong data-value="result-misses">0</strong></div></div><div class="result-record">${icons.trophy}<span data-value="result-record">Your story starts here.</span></div><button class="result-journal" data-action="journal">${icons.journal}<span><strong data-value="result-sightings">0</strong> sightings this outing</span><span class="result-journal-link">View journal</span></button><div class="panel-actions"><button class="primary-button" data-action="restart">CHASE THE NEXT HORIZON <kbd>ENTER</kbd></button><button class="text-button" data-action="menu">Back to basecamp</button></div></div>
+      <div class="results-panel"><span class="eyebrow" data-value="result-eyebrow">EVERY RIVER HAS A STORY</span><h2 id="results-title">What a<br>way to go.</h2><div class="result-distance" data-value="result-distance">0<span>m</span></div><span class="result-distance-label">OF WILD WATER BEHIND YOU</span><div class="result-stats"><div><span>SCORE</span><strong data-value="result-score">0</strong></div><div><span>GATES</span><strong data-value="result-gates">0</strong></div><div><span>NEAR MISSES</span><strong data-value="result-misses">0</strong></div></div><div class="result-record">${icons.trophy}<span data-value="result-record">Your story starts here.</span></div><button class="result-journal" data-action="journal">${icons.journal}<span><strong data-value="result-sightings">0</strong> sightings this outing</span><span class="result-journal-link">View journal</span></button><div class="panel-actions"><button class="primary-button" data-action="restart">PADDLE THIS COURSE AGAIN <kbd>ENTER</kbd></button><div class="panel-action-row"><button class="text-button" data-action="routes">Share this route</button><button class="text-button" data-action="menu">Back to basecamp</button></div></div></div>
     </section>
     <div class="loading-screen" role="status" aria-live="polite"><div class="loading-mark">${icons.waves}</div><span class="eyebrow">ENDLESS RAPIDS</span><div class="loading-track"><div data-value="loading-progress"></div></div><span class="loading-caption" data-value="loading-label">Finding the river…</span></div>
     ${this.dialogs()}
+    ${routeDialogMarkup(icons.close)}
     <div class="error-screen" hidden role="alert"><div class="error-panel">${icons.waves}<span class="eyebrow">A MOMENT ASHORE</span><h2>The river is<br>out of reach.</h2><p data-value="error-message"></p><button class="primary-button" data-action="reload">TRY AGAIN</button></div></div>
     <div class="toast" role="status" aria-live="polite"></div><div class="damage-flash" aria-hidden="true"></div>
   `; }
@@ -143,6 +146,7 @@ export class Interface {
       if (action === 'mute') this.callbacks.onMute?.();
       if (action === 'guide' || action === 'settings') this.openDialog(action);
       if (action === 'journal') this.openJournal();
+      if (action === 'routes') this.routePlanner.open();
       if (action === 'close') this.closeDialog();
       if (action === 'reload') location.reload();
     });
@@ -411,6 +415,7 @@ export class Interface {
       this.element.querySelectorAll('.launch-actions button').forEach(button => button.disabled = false);
       el(this.element, '.loading-screen').classList.add('loaded');
       setTimeout(() => { el(this.element, '.loading-screen').hidden = true; }, 600);
+      this.routePlanner.openIncoming();
     }
   }
 
