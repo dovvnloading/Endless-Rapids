@@ -5,6 +5,7 @@ import { MOUNTAIN_REGION, MASSIF_INNER, MASSIF_OUTER, mountainPeaks, mountainRel
 import { createWeatherTexture, createWeatherUniforms, cloudCoordinates, weatherQuality, weatherGLSL } from '../src/render/sky-weather.js';
 import { attachAerialPerspective, createAerialUniforms } from '../src/render/aerial-perspective.js';
 import { RiverWorld } from '../src/render/world.js';
+import { ALPINE_GROVE_CAP, buildAlpineGroveGeometry, sampleMassif, alpineGroveLayout, alpineGroveCount } from '../src/render/mountain-forest.js';
 import { RiverWater } from '../src/render/water.js';
 import { Atmosphere } from '../src/render/atmosphere.js';
 
@@ -107,7 +108,8 @@ test('massif geometry has real snow, timberline and scree masks; bounded topolog
 });
 test('massif PBR hook composes with aerial state and uses shared quality and texture',()=>{
   const tex=createMassifTexture(32),quality={value:2},uniforms=createAerialUniforms();
-  const material=attachAerialPerspective(attachMassifDetail(new THREE.MeshStandardMaterial({vertexColors:true}),tex,quality),uniforms);
+  const weather=createWeatherUniforms(tex);
+  const material=attachAerialPerspective(attachMassifDetail(new THREE.MeshStandardMaterial({vertexColors:true}),tex,quality,weather,uniforms.uAerialSun),uniforms);
   try{
     const shader={uniforms:{},vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};
     material.onBeforeCompile(shader);
@@ -116,7 +118,9 @@ test('massif PBR hook composes with aerial state and uses shared quality and tex
     assert.match(shader.vertexShader,/vMassifSurface=massifSurface/);
     assert.match(shader.fragmentShader,/mfSnow/);assert.match(shader.fragmentShader,/mfCrack/);
     assert.match(shader.fragmentShader,/applyAerial\(gl_FragColor/);
-    assert.match(material.customProgramCacheKey(),/massif-material-v1\|aerial-v1$/);
+    assert.equal(shader.uniforms.uWeatherMap,weather.uWeatherMap);assert.equal(shader.uniforms.uWeatherTime,weather.uWeatherTime);
+    assert.equal(shader.uniforms.uMassifSun,uniforms.uAerialSun);assert.match(shader.fragmentShader,/mfShade/);
+    assert.match(material.customProgramCacheKey(),/massif-material-v2\|aerial-v1$/);
   }finally{tex.dispose();material.dispose();}
 });
 test('weather texture and clock are shared by sky and analytic river reflection, and owned once',()=>{
@@ -149,9 +153,36 @@ test('streaming preserves mountain material resources and geometry through quali
     world.update(345,8);assert.equal(world.mountainRegions.get(1),anchor);
     assert.deepEqual(anchor.children[0].geometry.attributes.position.array.slice(0,12),p);
     assert.equal(world.mountainRegions.size,10);
-    assert.ok([...world.mountainRegions.values()].every(group=>group.children.every(m=>m.material===world.mountainMaterial)));
+    assert.ok([...world.mountainRegions.values()].every(group=>group.children.every(m=>m.material===(m.userData.alpineGrove?world.alpineGroveMaterial:world.mountainMaterial))));
     assert.ok(world.mountainMaterial.userData.aerialPerspective);
     assert.equal(disposed,0);
   }finally{world.dispose();}
   assert.equal(disposed,1);assert.equal(scene.children.length,0);
+});
+
+test('mountain timberline groves are deterministic, rooted and bounded across quality tiers',()=>{
+  const geo=buildAlpineGroveGeometry();
+  assert.ok(geo.index.count/3<=96);assert.ok(geo.attributes.position.array.every(Number.isFinite));
+  let count=0;
+  try{
+    for(const index of [0,1,3])for(const side of [-1,1]){
+      const mountain=mountainRegionGeometry(index,side);
+      try{
+        const list=alpineGroveLayout(index,side,mountain);
+        assert.deepEqual(list,alpineGroveLayout(index,side,mountain));assert.ok(list.length<=ALPINE_GROVE_CAP);
+        count+=list.length;
+        for(const a of list){
+          const sample=sampleMassif(mountain,a.x,a.z);
+          assert.ok(Math.abs(sample.y-a.y-.11)<1e-6);
+          assert.ok(sample.forest>=.24&&sample.snow<=.28);
+          assert.ok(a.z>=index*MOUNTAIN_REGION&&a.z<(index+1)*MOUNTAIN_REGION);
+        }
+        assert.equal(alpineGroveLayout(index,side,mountain,()=>1e6).length,0);
+      }finally{mountain.dispose();}
+    }
+    assert.ok(count>0);
+    assert.ok(alpineGroveCount(72,'low',0)<alpineGroveCount(72,'balanced',0));
+    assert.ok(alpineGroveCount(72,'balanced',0)<alpineGroveCount(72,'high',0));
+    assert.ok(alpineGroveCount(72,'high',6)<alpineGroveCount(72,'high',0));
+  }finally{geo.dispose();}
 });

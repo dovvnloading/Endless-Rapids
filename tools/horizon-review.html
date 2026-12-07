@@ -69,7 +69,9 @@ try{
   const near=Math.max(...world.chunks.keys()),far=Math.min(...world.horizonChunks.keys()),end=Math.max(...world.horizonChunks.keys());
   const contiguous=far===near+1&&world.horizonChunks.size===end-far+1&&(end+1)*CHUNK-z>=HORIZON_DISTANCE;
   const anchored=world.mountains.position.z===0&&(view!=='motion'||Boolean(anchor)&&world.mountainRegions.get(1)===anchor&&initial.every((v,i)=>anchorPosition.array[i]===v));
-  const massifs=[...world.mountainRegions.values()].flatMap(group=>group.children);
+  const mountainObjects=[...world.mountainRegions.values()].flatMap(group=>group.children);
+  const massifs=mountainObjects.filter(mesh=>mesh.userData.massifTerrain),groves=mountainObjects.filter(mesh=>mesh.userData.alpineGrove);
+  const groveCount=groves.reduce((sum,mesh)=>sum+mesh.count,0);
   let mountainTriangles=0,snowVertices=0,forestVertices=0,peakHeight=-Infinity;
   for(const mesh of massifs){
     mountainTriangles+=mesh.geometry.index.count/3;
@@ -80,7 +82,7 @@ try{
       peakHeight=Math.max(peakHeight,position.getY(i));
     }
   }
-  window.__horizonReview={ready:true,view,quality,mode,z,mountainTriangles,snowVertices,forestVertices,peakHeight,weatherShift,weatherQuality:weather.uWeatherQuality.value,massifQuality:world.massifQuality.value,weatherShared:renderer.water.mesh.material.uniforms.uWeatherMap===weather.uWeatherMap&&renderer.water.mesh.material.uniforms.uWeatherTime===weather.uWeatherTime&&renderer.atmosphere.sky.material.uniforms.uWeatherMap===weather.uWeatherMap,horizonChunks:world.horizonChunks.size,mountainRegions:world.mountainRegions.size,contiguous,anchored,crossings,...renderer.getStats()};
+  window.__horizonReview={ready:true,view,quality,mode,z,mountainTriangles,groveCount,snowVertices,forestVertices,peakHeight,weatherShift,weatherQuality:weather.uWeatherQuality.value,massifQuality:world.massifQuality.value,weatherShared:renderer.water.mesh.material.uniforms.uWeatherMap===weather.uWeatherMap&&renderer.water.mesh.material.uniforms.uWeatherTime===weather.uWeatherTime&&renderer.atmosphere.sky.material.uniforms.uWeatherMap===weather.uWeatherMap,horizonChunks:world.horizonChunks.size,mountainRegions:world.mountainRegions.size,contiguous,anchored,crossings,...renderer.getStats()};
   if(params.has('motion')){
     let previous=performance.now();
     const step=now=>{

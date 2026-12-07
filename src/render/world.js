@@ -7,6 +7,7 @@ import { BOULDER_VARIANTS, buildBoulderGeometry, attachLithicDetail } from './ba
 import { GroundEcology, forestFloorAnchors, floorHabitat } from './bank-ecology.js';
 import { attachAerialPerspective, createAerialUniforms, HORIZON_DISTANCE } from './aerial-perspective.js';
 import { MOUNTAIN_REGION, mountainRegionGeometry, createMassifTexture, attachMassifDetail } from './mountain-landforms.js';
+import { buildAlpineGroveGeometry, createAlpineGrove, alpineGroveCount } from './mountain-forest.js';
 
 export const CHUNK = 36;
 export { MOUNTAIN_REGION, mountainRegionGeometry } from './mountain-landforms.js';
@@ -82,7 +83,7 @@ function makeInstances(geometry,material,list,name,shadows=true){
 
 /** Smooth glacial landform, fine mineral voxels and instanced alpine forest assets. */
 export class RiverWorld {
-  constructor(scene,{quality='high',aerialUniforms=createAerialUniforms(),bedTexture=null}={}){
+  constructor(scene,{quality='high',aerialUniforms=createAerialUniforms(),bedTexture=null,weatherUniforms=undefined}={}){
     this.scene=scene;this.aerialUniforms=aerialUniforms;this.horizonChunks=new Map();this.mountainRegions=new Map();this.quality=quality==='medium'?'balanced':quality;this.chunks=new Map();this.encounterSites=[];this.encounterKey='';this.root=new THREE.Group();this.root.name='Endless alpine river';scene.add(this.root);
     this.boulderGeometries=Array.from({length:BOULDER_VARIANTS},(_,i)=>buildBoulderGeometry(i));this.fern=buildFernGeometry(8175);this.sedge=buildSedgeGeometry(45832);this.forestClock={value:0};
     this.treeAtlas=createTreeAtlas();
@@ -100,7 +101,8 @@ export class RiverWorld {
     this.mountains=new THREE.Group();this.mountains.name='Atmospheric mountain range';this.root.add(this.mountains);
     this.horizonRoot=new THREE.Group();this.horizonRoot.name='Continuous distant valley';this.root.add(this.horizonRoot);
     this.massifTexture=createMassifTexture();this.massifQuality={value:this.quality==='low'?0:this.quality==='balanced'?1:2};
-    this.mountainMaterial=attachMassifDetail(new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0}),this.massifTexture,this.massifQuality);
+    this.mountainMaterial=attachMassifDetail(new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0}),this.massifTexture,this.massifQuality,weatherUniforms,aerialUniforms.uAerialSun);
+    this.alpineGroveGeometry=buildAlpineGroveGeometry();this.alpineGroveMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0});
     // Opaque, multi-tier crowns avoid distant alpha-card shimmer and remain
     // inexpensive to instance. Their roots, height and seed match forestLayout.
     this.horizonTrees=[
@@ -108,7 +110,7 @@ export class RiverWorld {
       new THREE.LatheGeometry([[0,0],[.028,0],[.03,.34],[.19,.34],[.245,.52],[.21,.72],[.12,.9],[0,1]].map(([x,y])=>new THREE.Vector2(x,y)),7),
     ];
     this.horizonTreeMaterial=new THREE.MeshStandardMaterial({roughness:1});
-    for(const material of [this.treeMaterial,this.rockMaterial,this.groundMaterial,this.wetMaterial,this.understoryMaterial,this.mountainMaterial,this.horizonTreeMaterial,...this.groundDetails.materials,...this.groundEcology.materials])
+    for(const material of [this.treeMaterial,this.rockMaterial,this.groundMaterial,this.wetMaterial,this.understoryMaterial,this.mountainMaterial,this.alpineGroveMaterial,this.horizonTreeMaterial,...this.groundDetails.materials,...this.groundEcology.materials])
       attachAerialPerspective(material,this.aerialUniforms);
     this.lastZ=0;this.update(0,0);
   }
@@ -185,16 +187,22 @@ export class RiverWorld {
   updateMountains(z){
     const current=Math.floor(z/MOUNTAIN_REGION),first=current-2,last=current+7;
     for(const [index,group] of this.mountainRegions)if(index<first||index>last){
-      this.mountains.remove(group);group.traverse(mesh=>mesh.geometry?.dispose());this.mountainRegions.delete(index);
+      this.mountains.remove(group);group.traverse(mesh=>{if(mesh.isInstancedMesh)mesh.dispose();else if(mesh.userData.massifTerrain)mesh.geometry.dispose();});this.mountainRegions.delete(index);
     }
     for(let index=first;index<=last;index++){
       if(this.mountainRegions.has(index))continue;
       const group=new THREE.Group();group.name='Anchored massif '+index;
       for(const side of [-1,1]){
         const mesh=new THREE.Mesh(mountainRegionGeometry(index,side),this.mountainMaterial);
-        mesh.name='Continuous eroded alpine ridgeline';group.add(mesh);
+        mesh.name='Continuous eroded alpine ridgeline';mesh.userData.massifTerrain=true;group.add(mesh);
+        const grove=createAlpineGrove(index,side,mesh.geometry,this.alpineGroveGeometry,this.alpineGroveMaterial,(x,z)=>landHeight(Math.max(0,side*(x-shoreline(z,side))),z,side));
+        if(grove)group.add(grove);
       }
       this.mountains.add(group);this.mountainRegions.set(index,group);
+    }
+    if(this.massifGroveRegion!==current||this.massifGroveQuality!==this.quality){
+      for(const [index,group] of this.mountainRegions)for(const mesh of group.children)if(mesh.userData.alpineGrove){mesh.count=alpineGroveCount(mesh.userData.capacity,this.quality,index-current);mesh.visible=mesh.count>0;}
+      this.massifGroveRegion=current;this.massifGroveQuality=this.quality;
     }
   }
   bankLayout(index){if(!this.bankLayouts.has(index))this.bankLayouts.set(index,bankDetailLayout(index));return this.bankLayouts.get(index);}
@@ -315,6 +323,6 @@ export class RiverWorld {
   dispose(){
     this.scene.remove(this.root);for(const group of this.horizonChunks.values())this.releaseHorizonChunk(group);this.horizonChunks.clear();for(const g of this.horizonTrees)g.dispose();this.horizonTreeMaterial.dispose();for(const group of this.chunks.values())this.releaseChunk(group);this.chunks.clear();for(const geometry of this.boulderGeometries)geometry.dispose();this.fern.dispose();this.sedge.dispose();this.groundDetails.dispose();this.groundEcology.dispose();this.bankLayouts.clear();this.treeAtlas.dispose();this.treeDepth.dispose();
     for(const geometries of Object.values(this.treeGeometries))for(const geometry of geometries)geometry.dispose();
-    for(const material of[this.rockMaterial,this.groundMaterial,this.wetMaterial,this.understoryMaterial,this.treeMaterial])material.dispose();this.mountains.traverse(object=>object.geometry?.dispose());this.mountainRegions.clear();this.mountainMaterial.dispose();this.massifTexture.dispose();
+    for(const material of[this.rockMaterial,this.groundMaterial,this.wetMaterial,this.understoryMaterial,this.treeMaterial])material.dispose();this.mountains.traverse(object=>{if(object.isInstancedMesh)object.dispose();else if(object.userData.massifTerrain)object.geometry.dispose();});this.mountainRegions.clear();this.alpineGroveGeometry.dispose();this.alpineGroveMaterial.dispose();this.mountainMaterial.dispose();this.massifTexture.dispose();
   }
 }

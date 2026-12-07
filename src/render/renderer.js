@@ -37,7 +37,7 @@ export class GameRenderer {
     this.scene.add(new THREE.AmbientLight(0xbcd7d0,.2));
     this.aerialUniforms=createAerialUniforms(this.sunDirection);
     this.atmosphere=new Atmosphere(this.scene,this.sunDirection,this.aerialUniforms);this.createEnvironment();
-    this.water=new RiverWater(this.scene,this.sunDirection,quality,this.aerialUniforms,this.atmosphere.weatherUniforms);this.world=new RiverWorld(this.scene,{quality,aerialUniforms:this.aerialUniforms,bedTexture:this.water.bed});
+    this.water=new RiverWater(this.scene,this.sunDirection,quality,this.aerialUniforms,this.atmosphere.weatherUniforms);this.world=new RiverWorld(this.scene,{quality,aerialUniforms:this.aerialUniforms,bedTexture:this.water.bed,weatherUniforms:this.atmosphere.weatherUniforms});
     this.props=new RiverProps(this.scene,this.aerialUniforms);this.kayak=createKayak();attachAerialToObject(this.kayak.group,this.aerialUniforms);this.scene.add(this.kayak.group);
     this.particles=new RiverParticles(this.scene,this.aerialUniforms);
     this.riverLife=new RiverLife(this.scene,{quality,aerialUniforms:this.aerialUniforms});

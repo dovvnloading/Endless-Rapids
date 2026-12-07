@@ -78,7 +78,7 @@ try{
     if(horizonReview){
       if(!Number.isInteger(result.horizonChunks)||result.horizonChunks<30||result.horizonChunks>42)throw Error('Invalid horizon coverage: '+JSON.stringify(result));
       if(!result.weatherShared||result.weatherQuality!==(view==='low'?0:view==='balanced'?1:2)||result.massifQuality!==result.weatherQuality)throw Error('Shared weather/quality invariant failed: '+JSON.stringify(result));
-      if(result.mountainTriangles>180000||result.snowVertices<100||result.forestVertices<100||result.peakHeight<220)throw Error('Mountain geometry/material coverage invariant failed: '+JSON.stringify(result));
+      if(result.groveCount>1440||result.groveCount<1||result.mountainTriangles>180000||result.snowVertices<100||result.forestVertices<100||result.peakHeight<220)throw Error('Mountain geometry/material coverage invariant failed: '+JSON.stringify(result));
       if(view==='weather'&&result.weatherShift<.025)throw Error('Weather did not advect: '+JSON.stringify(result));
       if(result.mountainRegions!==10||!result.contiguous||!result.anchored)throw Error('Horizon streaming invariant failed: '+JSON.stringify(result));
       if(result.mode!==(['depth','transmittance','clear'].includes(view)?view:'beauty'))throw Error('Unexpected diagnostic mode');

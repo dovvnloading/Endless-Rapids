@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { riverCenter, random } from '../game/river.js';
+import { createWeatherUniforms, weatherGLSL } from './sky-weather.js';
 
 export const MOUNTAIN_REGION=320;
 export const MASSIF_X_STEP=10, MASSIF_Z_STEP=8, MASSIF_INNER=50, MASSIF_OUTER=1150;
@@ -165,15 +166,16 @@ export function createMassifTexture(size=256){
   texture.wrapS=texture.wrapT=THREE.RepeatWrapping;texture.magFilter=THREE.LinearFilter;texture.minFilter=THREE.LinearMipmapLinearFilter;
   texture.generateMipmaps=true;texture.anisotropy=4;texture.needsUpdate=true;return texture;
 }
-export function attachMassifDetail(material,texture,quality={value:2}){
+export function attachMassifDetail(material,texture,quality={value:2},weatherUniforms=createWeatherUniforms(),sunDirection={value:new THREE.Vector3(-.4,.38,.835).normalize()}){
   if(material.userData.massifDetail)return material;
   const original=material.onBeforeCompile,key=material.customProgramCacheKey();
   material.onBeforeCompile=function(shader,renderer){
     original.call(this,shader,renderer);
     shader.uniforms.uMassifMap={value:texture};shader.uniforms.uMassifQuality=quality;
+    Object.assign(shader.uniforms,weatherUniforms);shader.uniforms.uMassifSun=sunDirection;
     shader.vertexShader='attribute vec4 massifSurface;\nvarying vec4 vMassifSurface;\nvarying vec3 vMassifPosition;\n'+shader.vertexShader;
     shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vMassifSurface=massifSurface; vMassifPosition=(modelMatrix*vec4(position,1.0)).xyz;');
-    shader.fragmentShader='uniform sampler2D uMassifMap;\nuniform float uMassifQuality;\nvarying vec4 vMassifSurface;\nvarying vec3 vMassifPosition;\n'+shader.fragmentShader;
+    shader.fragmentShader='uniform sampler2D uMassifMap;\nuniform float uMassifQuality;\nuniform vec3 uMassifSun;\nvarying vec4 vMassifSurface;\nvarying vec3 vMassifPosition;\n'+weatherGLSL+'\n'+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',[
       '#include <color_fragment>',
       'vec3 mfP=vMassifPosition;',
@@ -192,7 +194,13 @@ export function attachMassifDetail(material,texture,quality={value:2}){
       'vec3 mfTint=mfStone*mfRock+mfIce*mfSnow+mfTrees*mfForest;',
       'diffuseColor.rgb*=mix(vec3(1.0),mfTint,.80);',
       'diffuseColor.rgb*=mix(1.0,.86+.28*mfFine.r,mfScree*.40);',
-      'float mfRelief=(mfFine.g*.70+mfBand*.30)*mfRock*.75+mfFine.b*mfSnow*.14+mfFine.a*mfForest*.38;'
+      'float mfRelief=(mfFine.g*.70+mfBand*.30)*mfRock*.75+mfFine.b*mfSnow*.14+mfFine.a*mfForest*.38;',
+      'if(uWeatherEnabled>.5&&uMassifQuality>.5){',
+      ' vec4 mfCloud=texture2D(uWeatherMap,weatherCoordinates(uMassifSun,mfP,false));',
+      ' float mfShade=weatherOpacity(weatherBody(mfCloud))*.18;',
+      ' diffuseColor.rgb*=mix(vec3(1.0),vec3(.83,.91,1.04),mfShade);',
+      ' diffuseColor.rgb*=1.0-mfShade;',
+      '}'
     ].join('\n'));
     shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(.95,.78,mfSnow*.55);');
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',[
@@ -206,5 +214,5 @@ export function attachMassifDetail(material,texture,quality={value:2}){
       '}'
     ].join('\n'));
   };
-  material.customProgramCacheKey=()=>key+'|massif-material-v1';material.userData.massifDetail=true;material.needsUpdate=true;return material;
+  material.customProgramCacheKey=()=>key+'|massif-material-v2';material.userData.massifDetail=true;material.needsUpdate=true;return material;
 }
