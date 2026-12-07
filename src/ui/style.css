@@ -725,3 +725,18 @@ h2 { font-family: 'Barlow Condensed', sans-serif; font-size: 76px; line-height: 
   .route-dialog h2 { font-size: 40px; }
   .route-launch { padding-top: 8px; padding-bottom: 8px; }
 }
+
+/* The cool-blue instrument distinguishes replay from live gate feedback. */
+.ghost-hud { display: grid; gap: 3px; margin-top: 8px; width: max-content; max-width: 100%; padding: 6px 9px; border-left: 2px solid #92d9ec; background: rgba(7,29,34,.62); }
+.ghost-hud-label { display: flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 600; letter-spacing: .12em; color: #b6e8f2; }
+.ghost-hud-label i { flex: 0 0 6px; width: 6px; height: 6px; border: 1px solid #b6e8f2; transform: rotate(45deg); }
+.ghost-hud strong { font: 600 16px/1.1 'Barlow Condensed',sans-serif; color: #d4f5fb; font-variant-numeric: tabular-nums; }
+.ghost-hud[data-pace="ended"] strong { color: var(--paper); }
+.route-ghost { padding: 10px 12px; border: 1px solid rgba(146,217,236,.26); background: rgba(146,217,236,.045); }
+.route-ghost p { font-size: 12px; line-height: 1.45; margin: 6px 0 0; color: rgba(244,245,236,.8); }
+.ghost-result { color: #b6e8f2 !important; }
+@media (max-width: 600px), (max-height: 450px) {
+  .ghost-hud { margin-top: 5px; padding: 4px 6px; gap: 2px; }
+  .ghost-hud strong { font-size: 14px; }
+  .ghost-hud-label { font-size: 9px; }
+}

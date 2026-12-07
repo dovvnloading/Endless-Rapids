@@ -5,10 +5,11 @@ import '@fontsource/inter/latin-500.css';
 import '@fontsource/inter/latin-600.css';
 import { Interface } from './ui/interface.js';
 import { Simulation } from './game/simulation.js';
+import { GhostRecorder, ghostRace } from './game/ghost.js';
 import { ControllerInput, pollGamepads, mergePaddlingInput } from './game/controller.js';
 import { RiverAudio } from './game/audio.js';
 import { RiverEncounters } from './game/encounters.js';
-import { loadSettings, saveSettings, loadRecords, recordRun, loadJournal, recordSighting, loadRouteRecords, recordRouteRun } from './game/persistence.js';
+import { loadSettings, saveSettings, loadRecords, recordRun, loadJournal, recordSighting, loadRouteRecords, recordRouteRun, loadGhost, loadGhostSummaries, recordGhost } from './game/persistence.js';
 import { clamp, riverCenter } from './game/river.js';
 
 const canvas = document.getElementById('world');
@@ -27,6 +28,8 @@ let ready = false;
 let running = true;
 let runSaved = false;
 let runOutcome = null;
+let ghostRecorder = null;
+let ghostTrace = null;
 let frameId = 0;
 let previousTime = performance.now();
 let hudClock = 0;
@@ -50,6 +53,7 @@ const ui = new Interface({
   onStart: (mode, seed) => startRun(mode, seed),
   getRouteSeed: () => simulation?.state.seed,
   getRouteRecords: () => loadRouteRecords(),
+  getGhostSummaries: () => loadGhostSummaries(),
   onPause: () => pause(),
   onResume: () => resume(),
   onRestart: () => restart(),
@@ -101,8 +105,9 @@ function saveCurrentRun() {
   if (simulation.state.distance <= 1) return;
   const previousRecords = loadRecords();
   const route = recordRouteRun(simulation.state);
+  const ghostSaved = ghostRecorder ? recordGhost(ghostRecorder.finish(simulation.state)) : false;
   records = recordRun(simulation.state);
-  runOutcome = { previousRecords, route };
+  runOutcome = { previousRecords, route, ghostSaved };
   ui.setRecords(records);
 }
 
@@ -110,6 +115,8 @@ function startRun(mode = 'expedition', seed = freshSeed()) {
   if (!ready) return;
   saveCurrentRun();
   simulation = new Simulation({ mode, seed });
+  ghostTrace = simulation.state.mode === 'expedition' ? loadGhost(simulation.state.seed) : null;
+  ghostRecorder = simulation.state.mode === 'expedition' ? new GhostRecorder(simulation.state.seed, simulation.state) : null;
   encounters = new RiverEncounters({ seed });
   simulation.state.sightings = 0;
   ui.setRunSightings(0);
@@ -120,6 +127,7 @@ function startRun(mode = 'expedition', seed = freshSeed()) {
   hudClock = 0;
   setScreen('playing');
   ui.update(simulation.state);
+  ui.updateGhost(settings.ghost ? ghostRace(ghostTrace, simulation.state) : null);
   void activateAudio('launch');
   ui.notify(mode === 'zen' ? 'The river is yours.' : 'Find your line.', 'info');
 }
@@ -165,6 +173,10 @@ function applySettings(patch) {
   settings = saveSettings({ ...settings, ...patch });
   if (renderer && settings.quality !== previousQuality) renderer.setQuality(settings.quality);
   renderer?.setShake(settings.shake);
+  if ('ghost' in patch) {
+    renderer?.invalidate();
+    ui.updateGhost(settings.ghost && simulation ? ghostRace(ghostTrace, simulation.state) : null);
+  }
   audio.setVolume(settings.volume);
   audio.setMuted(settings.muted);
   ui.setSettings(settings);
@@ -362,18 +374,24 @@ function stepFrame(now) {
       // Looking along +Z reverses world X on screen. A and a leftward drag
       // therefore add world X, while D and rightward drag subtract world X.
       simulation.step(screen === priorScreen ? dt : 0, mergePaddlingInput(keys, ui.touchInputs, paddlingInput));
+      ghostRecorder?.observe(simulation.state);
       encounters.update(simulation.state, screen === priorScreen ? dt : 0);
       handleSightings();
       handleEvents();
       hudClock += dt;
-      if (hudClock >= 1 / 16) { ui.update(simulation.state); hudClock = 0; }
+      if (hudClock >= 1 / 16) {
+        ui.update(simulation.state);
+        ui.updateGhost(settings.ghost ? ghostRace(ghostTrace, simulation.state) : null);
+        hudClock = 0;
+      }
     }
     visibleState = simulation.state;
     objects = simulation.objects;
     visibleEncounters = encounters.sites;
   }
 
-  renderer.update(screen === 'paused' || screen === 'results' ? 0 : dt, visibleState, objects, screen, realDt, visibleEncounters);
+  const rival = settings.ghost && (screen === 'playing' || screen === 'paused') ? ghostRace(ghostTrace, visibleState) : null;
+  renderer.update(screen === 'paused' || screen === 'results' ? 0 : dt, visibleState, objects, screen, realDt, visibleEncounters, rival?.pose ?? null);
   audio.update({ ...visibleState, mode: screen === 'menu' ? 'menu' : visibleState.mode, paused: screen === 'paused' || screen === 'results' }, dt);
   if (statsPanel && !statsPanel.hidden) {
     statsClock += dt;
@@ -420,6 +438,8 @@ Object.defineProperty(window, '__ENDLESS_RAPIDS__', {
     getEncounters: () => (screen === 'menu' ? menuEncounters : encounters)?.sites.map(site => ({ ...site })) ?? [],
     getJournal: () => loadJournal(),
     getRouteRecords: () => loadRouteRecords(),
+    getGhostSummaries: () => loadGhostSummaries(),
+    getGhost: () => !['playing', 'paused'].includes(screen) || !simulation || !settings.ghost ? null : ghostRace(ghostTrace, simulation.state),
     getControllerActive: () => Boolean(controller.owner),
   }),
 });

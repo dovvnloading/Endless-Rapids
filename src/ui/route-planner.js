@@ -20,7 +20,7 @@ export function routeDialogMarkup(closeIcon) {
     '<svg viewBox="0 0 360 104" aria-hidden="true" class="route-chart"><rect x="12" y="12" width="336" height="80" rx="5" class="route-water"/><path d="M12 12H348M12 92H348" class="route-bank"/><path d="M12 52H348" class="route-current"/><g data-route="marks"></g></svg>',
     '<div class="route-preview-footer"><span>START</span><span data-route="summary" role="status" aria-live="polite"></span><span>330 M</span></div>',
     '<div class="route-legend"><span><i class="route-key gate"></i>Gate</span><span><i class="route-key hazard"></i>Hazard</span><span><i class="route-key energy"></i>Energy</span></div></div>',
-    '<section class="route-record-card" aria-label="Your course record"><div class="route-record-heading"><span class="route-label">YOUR COURSE BESTS</span><span data-route="attempts"></span></div><div class="route-record-stats" hidden><div><small>DISTANCE</small><strong data-route="best-distance"></strong></div><div><small>SCORE</small><strong data-route="best-score"></strong></div><div><small>GATES</small><strong data-route="best-gates"></strong></div></div><p class="route-help" data-route="record-empty">No scored expedition on this course yet.</p></section></div>',
+    '<section class="route-record-card" aria-label="Your course record"><div class="route-record-heading"><span class="route-label">YOUR COURSE BESTS</span><span data-route="attempts"></span></div><div class="route-record-stats" hidden><div><small>DISTANCE</small><strong data-route="best-distance"></strong></div><div><small>SCORE</small><strong data-route="best-score"></strong></div><div><small>GATES</small><strong data-route="best-gates"></strong></div></div><p class="route-help" data-route="record-empty">No scored expedition on this course yet.</p></section><div class="route-ghost" data-route="ghost-card"><span class="ghost-hud-label"><i aria-hidden="true"></i> PERSONAL GHOST</span><p data-route="ghost-summary"></p></div></div>',
     '<div class="route-sharing"><label class="route-label" for="route-link">SHARE THIS COURSE</label>',
     '<div class="route-share"><input id="route-link" class="route-input" type="text" readonly aria-describedby="route-copy-status"><button type="button" class="secondary-button" data-route="copy">Copy link</button></div>',
     '<p id="route-copy-status" class="route-help" role="status" aria-live="polite"></p></div>',
@@ -61,6 +61,9 @@ export class RoutePlanner {
     this.bestScore = part('best-score');
     this.bestGates = part('best-gates');
     this.history = [];
+    this.ghosts = [];
+    this.ghostCard = part('ghost-card');
+    this.ghostSummary = part('ghost-summary');
     this.startButtons = [part('expedition'), part('zen')];
     this.incoming = readRouteLink(location.href);
     this.menuDraft = this.incoming.status === 'valid' ? formatRouteCode(this.incoming.seed) :
@@ -139,10 +142,12 @@ export class RoutePlanner {
     this.status.textContent = '';
     this.drawPreview(seed);
     this.renderRecord(seed);
+    this.renderGhost(seed);
   }
 
   refreshHistory() {
     this.history = this.ui.callbacks.getRouteRecords?.() ?? [];
+    this.ghosts = this.ui.callbacks.getGhostSummaries?.() ?? [];
     this.recent.replaceChildren(new Option('Revisit a course', ''));
     for (const entry of this.history) {
       const code = formatRouteCode(entry.seed);
@@ -166,6 +171,19 @@ export class RoutePlanner {
     this.bestDistance.textContent = this.distanceLabel(entry.bestDistance);
     this.bestScore.textContent = entry.bestScore.toLocaleString('en-US');
     this.bestGates.textContent = entry.bestGates.toLocaleString('en-US');
+  }
+
+  renderGhost(seed) {
+    this.ghostCard.hidden = seed === null || this.sharing;
+    if (this.ghostCard.hidden) return;
+    const ghost = this.ghosts.find(item => item.seed === seed);
+    if (!ghost) {
+      this.ghostSummary.textContent = 'Paddle an expedition of at least 20 m to establish your ghost.';
+      return;
+    }
+    const availability = this.ui.settings.ghost ? 'Ready to race' : 'Hidden in Settings';
+    this.ghostSummary.textContent = availability + ' · ' + this.distanceLabel(ghost.recordedDistance) +
+      ' recorded' + (ghost.truncated ? ' (first 5 min)' : '') + '.';
   }
 
   drawPreview(seed) {

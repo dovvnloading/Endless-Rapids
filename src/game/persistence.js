@@ -1,4 +1,5 @@
 import { ENCOUNTER_CATALOG } from './encounters.js';
+import { normalizeGhostTrace, ghostSummary, MAX_GHOSTS, MAX_GHOST_STORAGE_CHARS } from './ghost.js';
 
 export const PERSISTENCE_VERSION = 1;
 export const STORAGE_KEYS = Object.freeze({
@@ -6,6 +7,7 @@ export const STORAGE_KEYS = Object.freeze({
   records: 'endless-rapids.records.v1',
   journal: 'endless-rapids.journal.v1',
   routeRecords: 'endless-rapids.route-records.er1.v1',
+  ghosts: 'endless-rapids.ghosts.er1.v1',
 });
 
 export const DEFAULT_SETTINGS = Object.freeze({
@@ -13,6 +15,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   volume: 0.65,
   muted: false,
   shake: true,
+  ghost: true,
 });
 
 const DEFAULT_RECORDS = Object.freeze({ bestDistance: 0, bestScore: 0, runs: 0, bestGates: 0 });
@@ -51,6 +54,7 @@ function normalizeSettings(value) {
     volume: finiteNumber(settings.volume, DEFAULT_SETTINGS.volume, 0, 1),
     muted: typeof settings.muted === 'boolean' ? settings.muted : DEFAULT_SETTINGS.muted,
     shake: typeof settings.shake === 'boolean' ? settings.shake : DEFAULT_SETTINGS.shake,
+    ghost: typeof settings.ghost === 'boolean' ? settings.ghost : DEFAULT_SETTINGS.ghost,
   };
 }
 
@@ -90,7 +94,8 @@ function read(storage, key) {
     if (!storage || typeof storage.getItem !== 'function') return unavailable;
     const raw = storage.getItem(key);
     if (raw === null || raw === undefined || raw === '') return null;
-    if (typeof raw !== 'string' || raw.length > 8192) return null;
+    const maxLength = key === STORAGE_KEYS.ghosts ? MAX_GHOST_STORAGE_CHARS : 8192;
+    if (typeof raw !== 'string' || raw.length > maxLength) return null;
     const data = JSON.parse(raw);
     if (!isObject(data) || data.version !== PERSISTENCE_VERSION || !isObject(data.value)) return null;
     return data.value;
@@ -193,6 +198,44 @@ export function recordRouteRun(state, storage = browserStorage()) {
   const next = [current, ...entries.filter(entry => entry.seed !== state.seed)].slice(0, MAX_ROUTE_RECORDS);
   write(storage, STORAGE_KEYS.routeRecords, { entries: next });
   return { previous: previous && { ...previous }, current: { ...current } };
+}
+
+function normalizeGhosts(value) {
+  const entries = [], seen = new Set();
+  for (const item of Array.isArray(value?.entries) ? value.entries.slice(0, MAX_GHOSTS * 2) : []) {
+    const trace = normalizeGhostTrace(item);
+    if (!trace || seen.has(trace.seed)) continue;
+    entries.push(trace);
+    seen.add(trace.seed);
+    if (entries.length === MAX_GHOSTS) break;
+  }
+  return { entries };
+}
+
+function loadGhosts(storage) {
+  // Detach nested samples from the storage fallback cache.
+  return normalizeGhosts(load(storage, STORAGE_KEYS.ghosts, normalizeGhosts, { entries: [] })).entries;
+}
+
+export function loadGhost(seed, storage = browserStorage()) {
+  if (!validRouteSeed(seed)) return null;
+  return loadGhosts(storage).find(trace => trace.seed === seed) ?? null;
+}
+
+export function loadGhostSummaries(storage = browserStorage()) {
+  return loadGhosts(storage).map(ghostSummary);
+}
+
+/** Retain the longest recorded expedition per seed; ties never replace a ghost. */
+export function recordGhost(value, storage = browserStorage()) {
+  const trace = normalizeGhostTrace(value);
+  if (!trace) return false;
+  const entries = loadGhosts(storage);
+  const previous = entries.find(item => item.seed === trace.seed);
+  if (previous && previous.finishDistance >= trace.finishDistance) return false;
+  const next = [trace, ...entries.filter(item => item.seed !== trace.seed)].slice(0, MAX_GHOSTS);
+  write(storage, STORAGE_KEYS.ghosts, { entries: next });
+  return true;
 }
 
 /** Observations persist in either game mode without changing river records. */

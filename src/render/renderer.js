@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RiverWorld } from './world.js';
 import { createKayak } from './kayak.js';
+import { GhostKayak } from './ghost-kayak.js';
 import { RiverWater } from './water.js';
 import { kayakSurfacePose } from './water-field.js';
 import { Atmosphere } from './atmosphere.js';
@@ -73,8 +74,9 @@ export class GameRenderer {
     if(event.type==='hit'){this.hitShake=.4;this.particles.burst(event.x??this.kayak.group.position.x,event.z??this.kayak.group.position.z,'hit');}
     if(event.type==='gate'||event.type==='pickup')this.particles.burst(event.x??this.kayak.group.position.x,event.z??this.kayak.group.position.z,'gate');
   }
-  reset(){this.transition=0;this.hitShake=0;this.water?.reset();this.riverLife?.reset();this.needsRender=true;}
-  update(dt,state,objects,screen='playing',frameDt=dt,encounters=[]) {
+  invalidate(){this.needsRender=true;}
+  reset(){this.transition=0;this.hitShake=0;this.water?.reset();this.riverLife?.reset();if(this.ghost)this.ghost.group.visible=false;this.needsRender=true;}
+  update(dt,state,objects,screen='playing',frameDt=dt,encounters=[],ghostPose=null) {
     if(screen==='paused'&&this.lastScreen==='paused'&&!this.needsRender)return;
     const frameStart=performance.now();
     const menu=screen==='menu',paused=screen==='paused',animate=paused?0:dt;
@@ -86,6 +88,8 @@ export class GameRenderer {
     this.kayak.group.rotation.z=damp(this.kayak.group.rotation.z,hull.roll,6,dt);
     this.kayak.group.rotation.x=damp(this.kayak.group.rotation.x,hull.pitch,7,dt);
     this.kayak.update(t,state.steer||0,paused?0:state.speed,state.boosting);
+    if(ghostPose&&!this.ghost)this.ghost=new GhostKayak(this.scene);
+    this.ghost?.update(t,ghostPose,state);
     const center=riverCenter(state.z),aspect=this.camera.aspect,menuX=state.x+(aspect<.8?2.5:9.8)+(this.shakeEnabled?this.pointer.x*.45:0),gameX=state.x*.72+center*.28,a=this.transition;
     this.targetPosition.set(THREE.MathUtils.lerp(menuX,gameX,a),THREE.MathUtils.lerp(aspect<.8?7.3:6.1,5.2,a),state.z-THREE.MathUtils.lerp(12.0,10.5,a));
     const spring=menu?2:5;
@@ -105,8 +109,8 @@ export class GameRenderer {
     if(frameDt>.035&&screen==='playing')this.lowFrames+=Math.min(frameDt,.25);else this.lowFrames=Math.max(0,this.lowFrames-dt*.5);
     if(this.lowFrames>6&&this.dynamicScale>.72){this.dynamicScale=Math.max(.72,this.dynamicScale-.1);this.lowFrames=0;this.resize();}
   }
-  getStats(){return {drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.pixelRatio,updateMs:this.updateMs||0,renderMs:this.renderMs||0,riverLife:this.riverLife.getStats()};}
+  getStats(){return {drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.pixelRatio,updateMs:this.updateMs||0,renderMs:this.renderMs||0,riverLife:this.riverLife.getStats(),ghostVisible:Boolean(this.ghost?.group.visible)};}
   dispose(){
-    window.removeEventListener('resize',this._resize);this.world.dispose();this.riverLife.dispose();this.kayak.dispose();this.water.dispose();this.props.dispose();this.atmosphere.dispose();this.particles.dispose();this.environment.dispose();this.bloom.dispose();this.output.dispose();this.composer.dispose();this.renderer.dispose();
+    window.removeEventListener('resize',this._resize);this.world.dispose();this.riverLife.dispose();this.kayak.dispose();this.ghost?.dispose();this.water.dispose();this.props.dispose();this.atmosphere.dispose();this.particles.dispose();this.environment.dispose();this.bloom.dispose();this.output.dispose();this.composer.dispose();this.renderer.dispose();
   }
 }

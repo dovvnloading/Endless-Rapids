@@ -99,6 +99,26 @@ returns to basecamp, or leaves the page, provided it travels more than one metre
 Course history is local to this browser, with the existing session-only fallback
 if storage is blocked. A course link still contains only its seed.
 
+### Race your ghost
+
+After an Expedition of at least 20 metres, the game saves the actual kayak
+path as a personal ghost if it is the longest recorded outing on that course.
+Retry the same route to race a translucent blue kayak; the HUD compares
+your distance with the recording at the same **simulation time**, so pausing
+does not advance it. The ghost never collides, scores, collects pickups or
+changes the current. When paths overlap, its model fades to keep the live
+kayak readable. Free paddle neither displays nor records ghosts.
+
+The recorder samples at 5 Hz and interpolates between samples. It stores
+the first five minutes of a run and the full final distance; longer traces
+end with **Trace ended**, not a fabricated finish. Up to four most recently
+saved course ghosts are retained locally (with a session fallback if
+storage is blocked). Ties and shorter outings do not replace an existing
+ghost. Records established before ghost recording cannot be reconstructed.
+Disable **Personal ghost** in Settings to hide the rival and its pace HUD;
+recording continues locally so you can enable it again. Route links never
+include recordings or scores.
+
 ## Graphics and sound
 
 Open **Settings** for landscape detail, soundscape volume, mute, and camera motion.
