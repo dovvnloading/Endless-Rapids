@@ -24,6 +24,22 @@ Choose **Expedition** for an endless score chase, or **Free paddle** to explore 
 
 Touch controls provide steering, surge, and bracing. The in-game field guide explains the route markers and controls.
 
+### Controller play
+
+Connect a standard-mapped gamepad (such as an Xbox or DualShock/DualSense controller) and press a button after releasing the controls. Some browsers require a click or tap before exposing the controller or enabling sound.
+
+| Action | Controller |
+| --- | --- |
+| Steer | Left stick or D-pad left / right |
+| Surge | RT / R2 or bottom face button (A / Cross) |
+| Brace | LT / L2 or left face button (X / Square) |
+| Pause / resume | Menu / Options or right face button (B / Circle) |
+| Field journal | Top face button (Y / Triangle) |
+| Menus | D-pad to move focus, A / Cross to select, B / Circle to close dialogs |
+| Settings | D-pad up / down to move focus, left / right to change a selected option |
+
+Steering has a small drift dead zone and a progressive response for fine lines. Keyboard and touch steering still work while a controller is active. A disconnected active controller pauses an outing; reconnect and release the controls before resuming. Gamepad support depends on the browser's standard mapping; unrecognized devices are ignored safely. Fullscreen and audio may still require a native browser gesture.
+
 ### Read the river
 
 - **Green gates:** pass between the poles for points and a small hull repair. A centered pass earns more. Linking gates raises the multiplier, up to 5×.

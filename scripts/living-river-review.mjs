@@ -286,8 +286,66 @@ try {
   await click('.menu-screen [data-action="journal"]');
   await settle();
   await capture('journal-mobile-persisted', await journalState('menu'));
-  stage = 'route-planner-mobile';
+  // Exercise the actual frame loop with a synthetic standard-mapped gamepad.
+  // This verifies integration, not hardware mapping or physical latency.
+  stage = 'controller-play';
+  await setViewport(960, 600, false);
   await key('Escape', 'Escape', 27);
+  await evaluate(`(() => {
+    window.__reviewPad = { index: 0, id: 'Synthetic standard controller', mapping: 'standard', connected: true,
+      axes: [0, 0, 0, 0], buttons: Array.from({length: 17}, () => ({pressed:false, value:0})) };
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [window.__reviewPad] });
+    window.__reviewPress = (index, pressed) => {
+      window.__reviewPad.buttons[index] = {pressed, value: Number(pressed)};
+    };
+    document.querySelector('.menu-screen [data-action="start"]').focus();
+  })()`);
+  await settle();
+  await evaluate('window.__reviewPress(13, true)');
+  await until(() => evaluate("document.activeElement.dataset.action === 'zen'"), 10000, 'controller menu focus');
+  await evaluate('window.__reviewPress(13, false)');
+  await settle();
+  await evaluate('window.__reviewPress(0, true)');
+  await until(() => evaluate("window.__ENDLESS_RAPIDS__.getState().screen === 'playing'"), 10000, 'controller launches free paddle');
+  await settle();
+  assert.equal(await evaluate('window.__ENDLESS_RAPIDS__.getState().boosting'), false, 'Held confirm must not surge after launch');
+  await evaluate('window.__reviewPress(0, false)');
+  await settle();
+  await evaluate('window.__reviewPad.axes[0] = -.8; window.__reviewPress(7, true)');
+  await until(() => evaluate("(() => { const s = window.__ENDLESS_RAPIDS__.getState(); return s.steer > .1 && s.boosting; })()"), 15000, 'analog steer and trigger surge');
+  await evaluate('window.__reviewPad.axes[0] = 0; window.__reviewPress(7, false); window.__reviewPress(9, true)');
+  await until(() => evaluate("window.__ENDLESS_RAPIDS__.getState().screen === 'paused'"), 10000, 'controller pause');
+  await settle();
+  assert.equal(await evaluate("window.__ENDLESS_RAPIDS__.getState().screen"), 'paused', 'Held pause cannot resume');
+  await evaluate('window.__reviewPress(9, false)');
+  await settle();
+  await evaluate('window.__reviewPress(9, true)');
+  await until(() => evaluate("window.__ENDLESS_RAPIDS__.getState().screen === 'playing'"), 10000, 'controller resume');
+  await evaluate('window.__reviewPress(9, false)');
+  await settle();
+  await evaluate('window.__reviewPress(3, true)');
+  await until(() => evaluate("window.__ENDLESS_RAPIDS__.getState().screen === 'paused' && document.getElementById('journal-dialog').open"), 10000, 'controller journal pauses');
+  await evaluate('window.__reviewPress(3, false)');
+  await settle();
+  await evaluate('window.__reviewPress(1, true)');
+  await until(() => evaluate("!document.getElementById('journal-dialog').open"), 10000, 'controller back closes journal');
+  assert.equal(await evaluate("window.__ENDLESS_RAPIDS__.getState().screen"), 'paused');
+  await evaluate('window.__reviewPress(1, false)');
+  await settle();
+  await evaluate('window.__reviewPress(9, true)');
+  await until(() => evaluate("window.__ENDLESS_RAPIDS__.getState().screen === 'playing'"), 10000, 'resume after journal');
+  await evaluate('window.__reviewPress(9, false)');
+  await settle();
+  await evaluate('window.__reviewPad.connected = false');
+  await until(() => evaluate("window.__ENDLESS_RAPIDS__.getState().screen === 'paused' && !window.__ENDLESS_RAPIDS__.getControllerActive()"), 10000, 'disconnect pauses outing');
+  const disconnected = await evaluate('window.__ENDLESS_RAPIDS__.getState().z');
+  await settle();
+  assert.equal(await evaluate('window.__ENDLESS_RAPIDS__.getState().z'), disconnected, 'Disconnected outing stays frozen');
+  await capture('controller-disconnected', { distance: disconnected });
+  stage = 'route-planner-mobile';
+  await evaluate("delete navigator.getGamepads; delete window.__reviewPad; delete window.__reviewPress");
+  await click('.paused-screen [data-action="menu"]');
+  await setViewport(390, 844, true);
   await click('.menu-screen [data-action="routes"]');
   assert.equal(await evaluate("document.getElementById('routes-dialog').open"), true);
   assert.equal(await evaluate("document.getElementById('routes-dialog').contains(document.activeElement)"), true);

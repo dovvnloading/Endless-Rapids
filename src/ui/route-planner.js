@@ -3,14 +3,14 @@ import { dailyRoute, formatRouteCode, parseRouteCode, PREVIEW_DISTANCE, previewR
 export function routeDialogMarkup(closeIcon) {
   return [
     '<dialog class="game-dialog route-dialog" id="routes-dialog" aria-labelledby="routes-title" aria-describedby="routes-intro">',
-    '<button type="button" class="icon-button dialog-close" data-action="close" aria-label="Close route planner">' + closeIcon + '</button>',
+    '<button type="button" class="icon-button dialog-close" data-action="close" aria-label="Close route planner" autofocus>' + closeIcon + '</button>',
     '<span class="eyebrow">THE RIVER IS YOURS TO CHART</span>',
     '<h2 id="routes-title">Chart your course.</h2>',
     '<p class="dialog-intro" id="routes-intro"></p>',
     '<form class="route-form" novalidate>',
     '<div class="route-daily"><div><span class="route-label">DAILY ROUTE · UTC</span><strong data-route="day"></strong><small>One course, wherever you paddle.</small></div><button type="button" class="secondary-button" data-route="daily">Use daily route</button></div>',
     '<label class="route-label" for="route-code">ROUTE CODE</label>',
-    '<input id="route-code" class="route-input route-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="route-code-help route-error" autofocus placeholder="ER1-00000000">',
+    '<input id="route-code" class="route-input route-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="route-code-help route-error" placeholder="ER1-00000000">',
     '<p id="route-code-help" class="route-help">Enter a code to recreate its gates, hazards and encounters.</p>',
     '<p id="route-error" class="route-error" role="status" aria-live="polite"></p>',
     '<div class="route-preview"><div class="route-preview-header"><span class="route-label">FIRST 330 M</span><span>STRAIGHTENED SCHEMATIC</span></div>',
