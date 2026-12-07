@@ -4,6 +4,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 // A full-screen, linear-HDR photographic lens pass. It runs before bloom and
 // OutputPass; nothing is added to the world or to planar reflection renders.
 const shader = {
+  name: 'RiverPhotoLens',
   uniforms: {
     tDiffuse: { value: null },
     sunUV: { value: new THREE.Vector2(.5, .5) },
@@ -25,11 +26,12 @@ const shader = {
     uniform float sunVisible, aspect, glare;
     uniform vec2 texel;
     varying vec2 vUv;
-    float luminance(vec3 c) { return dot(c, vec3(.2126,.7152,.0722)); }
-    float highlight(vec2 uv) {
-      return smoothstep(1.15, 2.25, luminance(texture2D(tDiffuse, clamp(uv, 0.0, 1.0)).rgb));
+    // Prefix helper names: Three.js injects its own luminance() into GLSL.
+    float photoLuminance(vec3 c) { return dot(c, vec3(.2126,.7152,.0722)); }
+    float photoHighlight(vec2 uv) {
+      return smoothstep(1.15, 2.25, photoLuminance(texture2D(tDiffuse, clamp(uv, 0.0, 1.0)).rgb));
     }
-    vec3 ghost(vec2 uv, vec2 center, float radius, vec3 tint) {
+    vec3 photoGhost(vec2 uv, vec2 center, float radius, vec3 tint) {
       vec2 p = uv-center;
       float r = length(p);
       float angle = r > .000001 ? atan(p.y, p.x) : 0.0;
@@ -47,9 +49,9 @@ const shader = {
       float r = length(d);
       // Sample the un-bloomed HDR solar disc. A hidden sun does not paint
       // a fake flare through opaque mountains, trees or the riverbank.
-      float bright = highlight(sunUV)*.52;
-      bright += .12*(highlight(sunUV+vec2(texel.x,0.0))+highlight(sunUV-vec2(texel.x,0.0))
-                    +highlight(sunUV+vec2(0.0,texel.y))+highlight(sunUV-vec2(0.0,texel.y)));
+      float bright = photoHighlight(sunUV)*.52;
+      bright += .12*(photoHighlight(sunUV+vec2(texel.x,0.0))+photoHighlight(sunUV-vec2(texel.x,0.0))
+                    +photoHighlight(sunUV+vec2(0.0,texel.y))+photoHighlight(sunUV-vec2(0.0,texel.y)));
       float visible = bright*sunVisible*glare;
       vec3 warm = vec3(1.0,.67,.32);
       float halo = exp(-r*r*17.0)*.36 + exp(-r*r*180.0)*.45;
@@ -58,10 +60,10 @@ const shader = {
       float angle = r > .000001 ? atan(d.y,d.x) : 0.0;
       float rays = pow(abs(cos(angle*4.0)),38.0)*exp(-r*11.0)*smoothstep(.0,.025,r)*.18;
       vec3 flare = warm*(halo+core+rays)+vec3(.68,.82,1.0)*streak;
-      flare += ghost(uv,sun*.55,.055,vec3(.35,.68,.48));
-      flare += ghost(uv,-sun*.31,.035,vec3(.38,.58,1.0));
-      flare += ghost(uv,-sun*.73,.085,vec3(.93,.42,.28));
-      flare += ghost(uv,-sun*1.24,.14,vec3(.36,.65,.72));
+      flare += photoGhost(uv,sun*.55,.055,vec3(.35,.68,.48));
+      flare += photoGhost(uv,-sun*.31,.035,vec3(.38,.58,1.0));
+      flare += photoGhost(uv,-sun*.73,.085,vec3(.93,.42,.28));
+      flare += photoGhost(uv,-sun*1.24,.14,vec3(.36,.65,.72));
       // A restrained filmic grade leaves the river palette intact while
       // letting the bright lens artifacts and stronger bloom do the work.
       color = mix(color,color*vec3(1.035,1.008,.965),.65);
