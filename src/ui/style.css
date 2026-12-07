@@ -740,3 +740,53 @@ h2 { font-family: 'Barlow Condensed', sans-serif; font-size: 76px; line-height: 
   .ghost-hud strong { font-size: 14px; }
   .ghost-hud-label { font-size: 9px; }
 }
+
+/* River Trials keep the finish and objective legible without a second HUD. */
+.menu-route-options { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px; }
+.menu-route-options .free-paddle-button,.menu-route-options .route-menu-button { justify-content:center;white-space:nowrap;gap:4px;font-size:12px; }
+.menu-route-options .free-paddle-button svg,.menu-route-options .route-menu-button svg { width:16px;height:16px; }
+.trial-dialog { width:min(calc(100% - 40px),1010px);padding:36px; }
+.trial-dialog .dialog-close { width:44px;height:44px; }
+.trial-dialog .eyebrow { display:block;padding-right:42px; }
+.trial-dialog .dialog-intro { max-width:65ch;margin-bottom:16px; }
+.trial-overview { display:flex;gap:16px;align-items:center;justify-content:space-between;margin:0 0 20px;color:var(--paper);font-size:12px;font-weight:600; }
+.trial-overview-track { width:min(48%,240px);height:4px;background:var(--line); }
+.trial-overview-track span { display:block;height:100%;background:var(--lime); }
+.trial-grid { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px; }
+.trial-card { display:flex;flex-direction:column;gap:11px;min-width:0;padding:16px;border:1px solid var(--line);background:linear-gradient(155deg,rgba(244,245,236,.045),rgba(3,19,21,.26)); }
+.trial-card-top { display:flex;gap:11px;align-items:center; }
+.trial-number { font:600 35px/1 'Barlow Condensed',sans-serif;color:#aac8c5; }
+.trial-card h3 { margin:4px 0 0;color:var(--paper);font:700 25px/1 'Barlow Condensed',sans-serif; }
+.trial-distance { color:var(--paper);font:600 32px/1 'Barlow Condensed',sans-serif; }
+.trial-distance small { color:rgba(244,245,236,.7);font:500 10px/1.2 'Inter',sans-serif;letter-spacing:.06em; }
+.trial-description { margin:0;color:rgba(244,245,236,.79);font-size:12px;line-height:1.5;min-height:54px; }
+.trial-medal-goals { display:grid;gap:9px;padding:11px 0;border-block:1px solid var(--line); }
+.trial-medal-goal { display:grid;grid-template-columns:12px 45px 1fr;align-items:center;gap:7px;font-size:11px;color:rgba(244,245,236,.82); }
+.trial-medal-goal strong { font-size:11px;font-weight:600;text-align:right;overflow-wrap:anywhere; }
+.trial-medal-chip { display:inline-block;width:10px;height:10px;transform:rotate(45deg);background:#bd875b;border:1px solid #e4b58b; }
+.trial-medal-chip[data-medal="2"] { background:#a7bcc4;border-color:#e1edf1; }
+.trial-medal-chip[data-medal="3"] { background:#e6c15d;border-color:#f4dea1; }
+.trial-record { display:grid;gap:5px;margin-top:auto;min-height:61px;padding:8px 0; }
+.trial-record strong { font-size:13px;font-weight:600;color:var(--paper); }
+.trial-record[data-medal="3"] strong { color:#f4d376; }
+.trial-record small,.trial-footnote { font-size:11px;color:rgba(244,245,236,.73);line-height:1.5; }
+.trial-ghost-status { color:#b6e8f2!important; }
+.trial-card .primary-button { min-height:46px;font-size:12px;padding:10px 8px; }
+.trial-footnote { margin:16px 0 0; }
+.trial-hud { position:absolute;top:147px;left:50%;transform:translateX(-50%);width:min(310px,calc(100% - 32px));padding:9px 12px;background:rgba(7,29,34,.72);border:1px solid rgba(244,245,236,.25);border-radius:3px;color:var(--paper); }
+.trial-hud-top,.trial-hud-bottom { display:flex;align-items:center;justify-content:space-between;gap:7px;font-size:11px;line-height:1.4; }
+.trial-hud-top span { color:var(--lime);font-weight:600;letter-spacing:.06em; }
+.trial-hud-top strong { font-variant-numeric:tabular-nums;white-space:nowrap; }
+.trial-hud-bottom { color:rgba(244,245,236,.86); }
+.trial-hud-track { height:3px;background:rgba(244,245,236,.2);margin:6px 0; }
+.trial-hud-track span { display:block;width:0;height:100%;background:var(--lime); }
+.trial-result-card { display:grid;gap:8px;text-align:center;border:1px solid var(--line);background:rgba(3,19,21,.28);margin:15px 0;padding:13px; }
+.trial-result-medal { display:flex;align-items:center;justify-content:center;gap:10px;color:var(--paper); }
+.trial-medal-emblem { color:#9bb0b4;font-size:24px; }
+.trial-result-medal[data-medal="1"] .trial-medal-emblem,.trial-result-medal[data-medal="1"] strong { color:#e1ac79; }
+.trial-result-medal[data-medal="2"] .trial-medal-emblem,.trial-result-medal[data-medal="2"] strong { color:#c6dce5; }
+.trial-result-medal[data-medal="3"] .trial-medal-emblem,.trial-result-medal[data-medal="3"] strong { color:#f4d376; }
+.trial-result-card p,.trial-result-card small { margin:0;font-size:12px;line-height:1.5;color:rgba(244,245,236,.8); }
+@media (max-width:760px) { .trial-dialog { padding:26px 22px; } .trial-grid { grid-template-columns:1fr; } .trial-card { padding:14px;gap:9px; } .trial-description { min-height:0; } }
+@media (max-width:600px) { .trial-hud { top:137px;width:min(290px,calc(100% - 30px));padding:7px 10px; } .trial-hud-top,.trial-hud-bottom { font-size:10px; } .is-trial .ghost-hud { margin-top:3px; } .menu-route-options .free-paddle-button,.menu-route-options .route-menu-button { font-size:11px;gap:3px; } .menu-route-options .free-paddle-button svg,.menu-route-options .route-menu-button svg { width:14px;height:14px; } }
+@media (max-height:450px) and (orientation:landscape) { .trial-hud { top:82px;width:280px;padding:5px 9px; } .trial-dialog { padding:18px 24px; } .trial-dialog h2 { font-size:39px; } }

@@ -119,6 +119,27 @@ Disable **Personal ghost** in Settings to hide the rival and its pace HUD;
 recording continues locally so you can enable it again. Route links never
 include recordings or scores.
 
+### River Trials
+
+Select **Trials** from basecamp for three finite, fixed-seed challenges:
+
+| Trial | Finish | Bronze | Silver | Gold |
+| --- | ---: | --- | --- | --- |
+| First Descent | 330 m | Finish | 65% hull | 90% hull |
+| Thread the Needle | 550 m | 2 linked gates | 4 linked gates | 5 linked gates |
+| Race the Current | 660 m | 60 s | 46 s | 40 s |
+
+Survive the finish to qualify for a medal. The gate trial uses your longest
+unbroken gate streak (a miss or hit resets the current streak). The time
+trial compares elapsed simulation time and automatically saves its fastest
+completed run as a separate ghost; ordinary expedition ghosts do not replace
+it. All trials use the normal Expedition physics, damage and scoring.
+The finish is evaluated at the first simulation substep crossing the marked
+finish line. Wrecks count as attempts but never award medals; abandoned runs
+do not count. Trial bests and medals do not change endless-mode scores,
+course records or expedition ghosts. Field journal discoveries still count.
+Progress stays in this browser with the same session fallback.
+
 ## Graphics and sound
 
 Open **Settings** for landscape detail, soundscape volume, mute, and camera motion.

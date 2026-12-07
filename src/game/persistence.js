@@ -1,5 +1,6 @@
 import { ENCOUNTER_CATALOG } from './encounters.js';
 import { normalizeGhostTrace, ghostSummary, MAX_GHOSTS, MAX_GHOST_STORAGE_CHARS } from './ghost.js';
+import { TRIALS, TIME_TRIAL, getTrial, evaluateTrial, validTrialMetric, medalFor, betterMetric } from './trials.js';
 
 export const PERSISTENCE_VERSION = 1;
 export const STORAGE_KEYS = Object.freeze({
@@ -8,6 +9,8 @@ export const STORAGE_KEYS = Object.freeze({
   journal: 'endless-rapids.journal.v1',
   routeRecords: 'endless-rapids.route-records.er1.v1',
   ghosts: 'endless-rapids.ghosts.er1.v1',
+  trials: 'endless-rapids.trials.er1.v1',
+  trialGhost: 'endless-rapids.trial-ghost.er1.v1',
 });
 
 export const DEFAULT_SETTINGS = Object.freeze({
@@ -94,7 +97,7 @@ function read(storage, key) {
     if (!storage || typeof storage.getItem !== 'function') return unavailable;
     const raw = storage.getItem(key);
     if (raw === null || raw === undefined || raw === '') return null;
-    const maxLength = key === STORAGE_KEYS.ghosts ? MAX_GHOST_STORAGE_CHARS : 8192;
+    const maxLength = key === STORAGE_KEYS.ghosts || key === STORAGE_KEYS.trialGhost ? MAX_GHOST_STORAGE_CHARS : 8192;
     if (typeof raw !== 'string' || raw.length > maxLength) return null;
     const data = JSON.parse(raw);
     if (!isObject(data) || data.version !== PERSISTENCE_VERSION || !isObject(data.value)) return null;
@@ -235,6 +238,69 @@ export function recordGhost(value, storage = browserStorage()) {
   if (previous && previous.finishDistance >= trace.finishDistance) return false;
   const next = [trace, ...entries.filter(item => item.seed !== trace.seed)].slice(0, MAX_GHOSTS);
   write(storage, STORAGE_KEYS.ghosts, { entries: next });
+  return true;
+}
+
+function normalizeTrialRecords(value) {
+  const entries = {};
+  for (const trial of TRIALS) {
+    const item = value?.entries?.[trial.id];
+    if (!isObject(item)) continue;
+    const attempts = finiteNumber(item.attempts, 0, 0, 1e9, true);
+    if (!attempts) continue;
+    const finishes = finiteNumber(item.finishes, 0, 0, attempts, true);
+    const bestMetric = finishes && validTrialMetric(trial, item.bestMetric) ? item.bestMetric : null;
+    entries[trial.id] = { attempts, finishes, bestMetric, medal: medalFor(trial, bestMetric) };
+  }
+  return { entries };
+}
+
+export function loadTrialRecords(storage = browserStorage()) {
+  return normalizeTrialRecords(load(storage, STORAGE_KEYS.trials, normalizeTrialRecords, { entries: {} })).entries;
+}
+
+/** A terminal trial is a separate competitive result. Abandoned runs do not count. */
+export function recordTrialResult(id, state, storage = browserStorage()) {
+  const trial = getTrial(id), result = evaluateTrial(trial, state);
+  if (!result) return null;
+  const entries = loadTrialRecords(storage);
+  const previous = entries[id] ?? null;
+  const finished = result.status === 'finished';
+  const bestMetric = finished && betterMetric(trial, result.metric, previous?.bestMetric) ?
+    result.metric : previous?.bestMetric ?? null;
+  const current = {
+    attempts: Math.min(1e9, (previous?.attempts ?? 0) + 1),
+    finishes: Math.min(1e9, (previous?.finishes ?? 0) + Number(finished)),
+    bestMetric, medal: medalFor(trial, bestMetric),
+  };
+  entries[id] = current;
+  write(storage, STORAGE_KEYS.trials, { entries });
+  return { result, previous: previous && { ...previous }, current: { ...current } };
+}
+
+function normalizeTrialGhost(value) {
+  const trace = normalizeGhostTrace(value?.trace);
+  // Finish is sampled on the first crossing substep (up to 0.4 m beyond).
+  return { trace: trace && trace.seed === TIME_TRIAL.seed &&
+    trace.finishDistance >= TIME_TRIAL.distance * 100 &&
+    trace.finishDistance <= (TIME_TRIAL.distance + .4) * 100 &&
+    trace.samples.at(-1)[0] === trace.finishTime &&
+    validTrialMetric(TIME_TRIAL, trace.finishTime) ? trace : null };
+}
+
+export function loadTrialGhost(storage = browserStorage()) {
+  return normalizeTrialGhost(load(storage, STORAGE_KEYS.trialGhost, normalizeTrialGhost, { trace: null })).trace;
+}
+
+/** Unlike expedition ghosts, the trial rival is chosen by lowest finish time. */
+export function recordTrialGhost(value, state, storage = browserStorage()) {
+  const result = evaluateTrial(TIME_TRIAL, state);
+  const trace = normalizeTrialGhost({ trace: value }).trace;
+  if (result?.status !== 'finished' || !trace || result.metric !== trace.finishTime ||
+      Math.round(state.distance * 100) !== trace.finishDistance) return false;
+  const previous = loadTrialGhost(storage);
+  if (previous && previous.finishTime <= trace.finishTime) return false;
+  write(storage, STORAGE_KEYS.trialGhost, { trace });
   return true;
 }
 

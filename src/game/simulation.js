@@ -50,7 +50,7 @@ export class Simulation {
     return result;
   }
 
-  step(dt, input = {}) {
+  step(dt, input = {}, finishDistance = Infinity) {
     if (this.state.over || !Number.isFinite(dt) || dt <= 0) return this.state;
     let remaining = Math.min(dt, GAME.maxFrame);
     const safeInput = {
@@ -58,7 +58,9 @@ export class Simulation {
       boost: Boolean(input.boost),
       brake: Boolean(input.brake),
     };
-    while (remaining > 1e-8 && !this.state.over) {
+    // Trials stop at the first simulation substep crossing their finish line.
+    // Ordinary expeditions retain the unbounded default.
+    while (remaining > 1e-8 && !this.state.over && this.state.distance < finishDistance) {
       const step = Math.min(remaining, GAME.maxStep);
       this._step(step, safeInput);
       remaining -= step;

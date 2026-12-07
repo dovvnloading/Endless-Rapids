@@ -1,6 +1,8 @@
 import './style.css';
 import { ENCOUNTER_CATALOG } from '../game/encounters.js';
 import { RoutePlanner, routeDialogMarkup } from './route-planner.js';
+import { TrialSelector, trialDialogMarkup } from './trial-selector.js';
+import { MEDALS, metricLabel, trialProgress } from '../game/trials.js';
 
 const icons = {
   waves: '<svg viewBox="0 0 40 32" fill="none" aria-hidden="true"><path d="M3 7c5-5 9-5 14 0s9 5 14 0l6-4M3 16c5-5 9-5 14 0s9 5 14 0l6-4M3 25c5-5 9-5 14 0s9 5 14 0l6-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
@@ -52,6 +54,8 @@ export class Interface {
     this.cache = {};
     this.element.querySelectorAll('[data-value]').forEach(node => this.cache[node.dataset.value] = node);
     this.routePlanner = new RoutePlanner(this);
+    this.trialSelector = new TrialSelector(this);
+    this.trial = null;
     this.bind();
     this.setSettings(this.settings);
     this.setJournal(this.journal);
@@ -78,7 +82,7 @@ export class Interface {
           <p class="menu-description">Find your line.<br>Lose yourself in the wild.</p>
           <div class="launch-actions">
             <button class="primary-button launch-button" data-action="start" disabled><span class="button-icon">${icons.waves}</span><span>BEGIN EXPEDITION</span><kbd data-value="launch-key">ENTER</kbd></button>
-            <div class="menu-route-options"><button class="free-paddle-button" data-action="zen" disabled>${icons.leaf}<span>Free paddle</span></button><button class="text-button route-menu-button" data-action="routes" disabled>${icons.compass}<span>Route planner</span></button></div>
+            <div class="menu-route-options"><button class="free-paddle-button" data-action="zen" disabled>${icons.leaf}<span>Free paddle</span></button><button class="text-button route-menu-button" data-action="routes" aria-label="Route planner" disabled>${icons.compass}<span>Routes</span></button><button class="text-button route-menu-button trial-menu-button" data-action="trials" aria-label="River Trials" disabled>${icons.trophy}<span>Trials</span></button></div>
           </div>
         </section>
         <aside class="route-card" aria-label="Current river">
@@ -106,7 +110,7 @@ export class Interface {
       <div class="run-notice" data-value="run-notice" aria-live="polite"></div>
       <aside class="sighting-card" data-value="sighting-card" aria-hidden="true"><span class="sighting-icon" aria-hidden="true">${icons.journal}</span><div><span class="sighting-kicker" data-value="sighting-kicker"></span><strong data-value="sighting-name"></strong><span class="sighting-location" data-value="sighting-location"></span><span class="sighting-saved">Saved in your field journal</span></div></aside>
       <div class="sighting-announcement" data-value="sighting-announcement" role="status" aria-live="polite" aria-atomic="true"></div>
-      <div class="gate-hint" data-value="gate-hint">THREAD THE GREEN GATES</div>
+      <div class="gate-hint" data-value="gate-hint">THREAD THE GREEN GATES</div><div class="trial-hud" data-value="trial-hud" hidden><div class="trial-hud-top"><span data-value="trial-name"></span><strong data-value="trial-distance"></strong></div><div class="trial-hud-track" role="progressbar" aria-label="Trial distance" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span data-value="trial-progress"></span></div><div class="trial-hud-bottom"><span data-value="trial-metric"></span><span data-value="trial-goal"></span></div></div>
       <footer class="hud-bottom">
         <div class="speedometer"><div class="speed-scale"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div><strong data-value="speed">0</strong><span>KM/H</span></div><span class="speed-caption" data-value="flow-label">RIVER FLOW</span></div>
         <div class="stamina-display"><div class="stamina-label"><span>${icons.bolt} SURGE</span><span class="surge-key">HOLD <kbd data-value="surge-key">SPACE</kbd></span></div><div class="stamina-track"><div data-value="stamina"></div></div><span class="stamina-caption" data-value="stamina-caption">LET GO TO RECOVER</span></div>
@@ -115,14 +119,15 @@ export class Interface {
       <div class="touch-controls"><button class="touch-button brake-button" data-touch="brake" aria-label="Hold to brace and slow">${icons.waves}<span>BRACE</span></button><span class="drag-hint">DRAG TO STEER</span><button class="touch-button surge-button" data-touch="boost" aria-label="Hold to surge">${icons.bolt}<span>SURGE</span></button></div>
     </div>
     <section class="screen overlay-screen paused-screen" data-screen="paused" hidden aria-labelledby="pause-title">
-      <div class="pause-panel"><span class="eyebrow">TAKE A BREATH</span><h2 id="pause-title">The river<br>can wait.</h2><p>Your next line is right where you left it.</p><div class="panel-actions"><button class="primary-button" data-action="resume">RESUME EXPEDITION <kbd data-value="resume-key">ESC</kbd></button><button class="secondary-button" data-action="restart">Retry this course</button><button class="secondary-button" data-action="routes">Share this route</button><div class="panel-action-row"><button class="text-button" data-action="settings">Settings</button><button class="text-button" data-action="guide">Field guide</button><button class="text-button" data-action="journal">Field journal</button><button class="text-button" data-action="menu">Basecamp</button></div></div></div>
+      <div class="pause-panel"><span class="eyebrow">TAKE A BREATH</span><h2 id="pause-title">The river<br>can wait.</h2><p>Your next line is right where you left it.</p><div class="panel-actions"><button class="primary-button" data-action="resume"><span data-value="resume-label">RESUME EXPEDITION</span> <kbd data-value="resume-key">ESC</kbd></button><button class="secondary-button" data-action="restart">Retry this course</button><button class="secondary-button" data-action="routes">Share this route</button><div class="panel-action-row"><button class="text-button" data-action="settings">Settings</button><button class="text-button" data-action="guide">Field guide</button><button class="text-button" data-action="journal">Field journal</button><button class="text-button" data-action="menu">Basecamp</button></div></div></div>
     </section>
     <section class="screen overlay-screen results-screen" data-screen="results" hidden aria-labelledby="results-title">
-      <div class="results-panel"><span class="eyebrow" data-value="result-eyebrow">EVERY RIVER HAS A STORY</span><h2 id="results-title">What a<br>way to go.</h2><div class="result-distance" data-value="result-distance">0<span>m</span></div><span class="result-distance-label">OF WILD WATER BEHIND YOU</span><div class="result-stats"><div><span>SCORE</span><strong data-value="result-score">0</strong></div><div><span>GATES</span><strong data-value="result-gates">0</strong></div><div><span>NEAR MISSES</span><strong data-value="result-misses">0</strong></div></div><div class="result-record">${icons.trophy}<span data-value="result-record">Your story starts here.</span></div><div class="result-course-record" data-value="result-course-record" hidden><span class="route-label">COURSE BESTS</span><strong data-value="result-course-message"></strong><small data-value="result-course-stats"></small><small class="ghost-result" data-value="result-ghost-status" hidden>New personal ghost saved.</small></div><button class="result-journal" data-action="journal">${icons.journal}<span><strong data-value="result-sightings">0</strong> sightings this outing</span><span class="result-journal-link">View journal</span></button><div class="panel-actions"><button class="primary-button" data-action="restart">PADDLE THIS COURSE AGAIN <kbd data-value="retry-key">ENTER</kbd></button><div class="panel-action-row"><button class="text-button" data-action="routes">Share this route</button><button class="text-button" data-action="menu">Back to basecamp</button></div></div></div>
+      <div class="results-panel"><span class="eyebrow" data-value="result-eyebrow">EVERY RIVER HAS A STORY</span><h2 id="results-title" data-value="result-title">What a<br>way to go.</h2><div class="result-distance" data-value="result-distance">0<span>m</span></div><span class="result-distance-label" data-value="result-distance-label">OF WILD WATER BEHIND YOU</span><div class="result-stats"><div><span>SCORE</span><strong data-value="result-score">0</strong></div><div><span>GATES</span><strong data-value="result-gates">0</strong></div><div><span>NEAR MISSES</span><strong data-value="result-misses">0</strong></div></div><div class="result-record" data-value="result-global-record">${icons.trophy}<span data-value="result-record">Your story starts here.</span></div><div class="result-course-record" data-value="result-course-record" hidden><span class="route-label">COURSE BESTS</span><strong data-value="result-course-message"></strong><small data-value="result-course-stats"></small><small class="ghost-result" data-value="result-ghost-status" hidden>New personal ghost saved.</small></div><div class="trial-result-card" data-value="trial-result-card" hidden><div class="trial-result-medal" data-value="trial-result-medal"><span class="trial-medal-emblem" aria-hidden="true">✦</span><strong data-value="trial-result-rank"></strong></div><p data-value="trial-result-detail"></p><small data-value="trial-result-best"></small><small class="ghost-result" data-value="trial-result-ghost" hidden>Fastest-run ghost saved.</small></div><button class="result-journal" data-action="journal">${icons.journal}<span><strong data-value="result-sightings">0</strong> sightings this outing</span><span class="result-journal-link">View journal</span></button><div class="panel-actions"><button class="primary-button" data-action="restart"><span data-value="result-retry-label">PADDLE THIS COURSE AGAIN</span> <kbd data-value="retry-key">ENTER</kbd></button><div class="panel-action-row"><button class="text-button" data-action="routes">Share this route</button><button class="text-button" data-action="trials" hidden>All trials</button><button class="text-button" data-action="menu">Back to basecamp</button></div></div></div>
     </section>
     <div class="loading-screen" role="status" aria-live="polite"><div class="loading-mark">${icons.waves}</div><span class="eyebrow">ENDLESS RAPIDS</span><div class="loading-track"><div data-value="loading-progress"></div></div><span class="loading-caption" data-value="loading-label">Finding the river…</span></div>
     ${this.dialogs()}
     ${routeDialogMarkup(icons.close)}
+    ${trialDialogMarkup(icons.close)}
     <div class="error-screen" hidden role="alert"><div class="error-panel">${icons.waves}<span class="eyebrow">A MOMENT ASHORE</span><h2>The river is<br>out of reach.</h2><p data-value="error-message"></p><button class="primary-button" data-action="reload">TRY AGAIN</button></div></div>
     <div class="toast" role="status" aria-live="polite"></div><div class="damage-flash" aria-hidden="true"></div>
   `; }
@@ -148,6 +153,7 @@ export class Interface {
       if (action === 'guide' || action === 'settings') this.openDialog(action);
       if (action === 'journal') this.openJournal();
       if (action === 'routes') this.routePlanner.open();
+      if (action === 'trials') this.trialSelector.open();
       if (action === 'close') this.closeDialog();
       if (action === 'reload') location.reload();
     });
@@ -320,6 +326,29 @@ export class Interface {
     });
   }
 
+  setTrial(trial) {
+    this.trial = trial;
+    this.cache['trial-hud'].hidden = !trial;
+    this.cache['gate-hint'].hidden = Boolean(trial);
+    this.cache['resume-label'].textContent = trial ? 'RESUME TRIAL' : 'RESUME EXPEDITION';
+    this.element.querySelector('.paused-screen [data-action="routes"]').hidden = Boolean(trial);
+    this.element.querySelector('.results-screen [data-action="routes"]').hidden = Boolean(trial);
+    this.element.querySelector('.results-screen [data-action="trials"]').hidden = !trial;
+    this.cache['result-retry-label'].textContent = trial ? 'RETRY TRIAL' : 'PADDLE THIS COURSE AGAIN';
+    this.element.classList.toggle('is-trial', Boolean(trial));
+  }
+
+  updateTrial(state) {
+    if (!this.trial) return;
+    const progress = trialProgress(this.trial, state);
+    this.cache['trial-name'].textContent = this.trial.name.toUpperCase();
+    this.cache['trial-distance'].textContent = progress.distance + ' / ' + progress.target + ' m';
+    this.cache['trial-progress'].style.width = (progress.fraction * 100) + '%';
+    this.cache['trial-progress'].parentElement.setAttribute('aria-valuenow', String(Math.round(progress.fraction * 100)));
+    this.cache['trial-metric'].textContent = progress.metric;
+    this.cache['trial-goal'].textContent = progress.goal;
+  }
+
   updateGhost(race) {
     const panel = this.cache['ghost-hud'];
     panel.hidden = !race;
@@ -345,7 +374,8 @@ export class Interface {
     this.cache['flow-label'].textContent = state.boosting ? 'RIDING THE RUSH' : 'RIVER FLOW';
     const biomes = ['ALPINE REACH', 'GRANITE GORGE', 'AMBER WILDS'];
     this.cache.biome.textContent = biomes[(state.biomeIndex || 0) % 3];
-    this.cache.mode.textContent = state.mode === 'zen' ? 'FREE PADDLE' : 'EXPEDITION';
+    this.cache.mode.textContent = this.trial ? 'RIVER TRIAL' : state.mode === 'zen' ? 'FREE PADDLE' : 'EXPEDITION';
+    this.updateTrial(state);
     const health = state.health ?? 100;
     this.element.querySelectorAll('.hull-pips i').forEach((pip, index) => pip.classList.toggle('empty', health <= index * 20));
     el(this.element, '.hull-pips').setAttribute('aria-label', `Hull health ${Math.ceil(health)} percent`);
@@ -447,6 +477,15 @@ export class Interface {
     this.cache['result-score'].textContent = formatScore(state.score);
     this.cache['result-gates'].textContent = state.gates || 0;
     this.cache['result-misses'].textContent = state.nearMisses || 0;
+    this.cache['result-title'].innerHTML = 'What a<br>way to go.';
+    this.cache['result-distance-label'].textContent = 'OF WILD WATER BEHIND YOU';
+    this.cache['result-global-record'].hidden = Boolean(this.trial);
+    this.cache['trial-result-card'].hidden = !this.trial;
+    if (this.trial) {
+      this.showTrialResult(state, outcome);
+      this.setScreen('results');
+      return;
+    }
     const competitive = state.mode === 'expedition';
     const isBest = competitive && outcome && state.distance > outcome.previousRecords.bestDistance;
     this.cache['result-eyebrow'].textContent = isBest ? 'A NEW HORIZON. A NEW PERSONAL BEST.' : 'EVERY RIVER HAS A STORY';
@@ -469,6 +508,26 @@ export class Interface {
         formatScore(current.attempts) + (current.attempts === 1 ? ' outing' : ' outings');
     }
     this.setScreen('results');
+  }
+
+  showTrialResult(state, outcome) {
+    const result = outcome?.result;
+    const record = outcome?.trial;
+    const finished = result?.status === 'finished';
+    const rank = result?.medal ?? 0;
+    this.cache['result-eyebrow'].textContent = this.trial.name.toUpperCase() + ' · RIVER TRIALS';
+    this.cache['result-title'].textContent = finished ? 'Across the line.' : result?.status === 'wrecked' ? 'River won this one.' : 'Trial interrupted.';
+    this.cache['result-distance-label'].textContent = 'OF ' + this.trial.distance + ' M COURSE';
+    if (finished) this.cache['result-distance'].innerHTML = formatDistance(this.trial.distance);
+    this.cache['result-course-record'].hidden = true;
+    this.cache['trial-result-medal'].dataset.medal = rank;
+    this.cache['trial-result-rank'].textContent = rank ? MEDALS[rank].toUpperCase() + ' MEDAL' : finished ? 'FINISHED · NO MEDAL' : 'NO MEDAL';
+    this.cache['trial-result-detail'].textContent = finished ?
+      metricLabel(this.trial, result.metric) + ' · ' + (result.elapsedMs / 1000).toFixed(2) + ' s elapsed' :
+      result?.status === 'wrecked' ? 'Bring your hull across the finish to qualify.' : 'Incomplete trials do not count toward medal records.';
+    this.cache['trial-result-best'].textContent = record?.current.bestMetric != null ?
+      'Course best: ' + MEDALS[record.current.medal] + ' · ' + metricLabel(this.trial, record.current.bestMetric) : 'Try again to establish a course best.';
+    this.cache['trial-result-ghost'].hidden = !outcome?.ghostSaved;
   }
 
   setSettings(settings = {}) {
