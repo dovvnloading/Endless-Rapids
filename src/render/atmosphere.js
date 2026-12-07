@@ -1,55 +1,28 @@
 import * as THREE from 'three';
 import { random, riverCenter } from '../game/river.js';
 import { aerialGLSL, createAerialUniforms, attachAerialPerspective } from './aerial-perspective.js';
+import { createWeatherTexture, createWeatherUniforms, weatherQuality, weatherGLSL } from './sky-weather.js';
 
 const skyFragment = /* glsl */`
 varying vec3 vDirection;
 uniform vec3 sunDirection;
 uniform float time;
-uniform sampler2D cloudSampler;
 #include <common>
 ${aerialGLSL}
+${weatherGLSL}
 void main() {
   vec3 dir = normalize(vDirection);
-  float altitude = max(0.0,dir.y);
   vec3 sky = skyAirlight(dir);
   float sun = max(dot(dir,sunDirection),0.0);
   sky += vec3(1.0,.76,.42)*pow(sun,180.0)*.58;
   sky += vec3(3.5,2.8,1.7)*smoothstep(.99935,.99975,sun);
-  vec2 p = dir.xz / max(dir.y+.09,.05)*1.3 + vec2(time*.001,0.0);
-  float cloud = texture2D(cloudSampler, p * .10625).r;
-  float clouds = smoothstep(.56,.77,cloud)*smoothstep(.02,.25,altitude);
-  sky = mix(sky,vec3(.90,.90,.79),clouds*.63);
+  sky = weatherSky(dir,cameraPosition,sky,sunDirection);
   if(uAerialMode==1)sky=vec3(1.0);
   if(uAerialMode==2)sky=vec3(0.0);
   gl_FragColor=vec4(sky,1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
-
-/** A periodic cloud field is baked once; the sky costs one filtered lookup. */
-function cloudTexture() {
-  const size=256, rng=random(76182), data=new Uint8Array(size*size);
-  const lattices=[4,8,16,32,64].map(period=>({period,values:Float32Array.from({length:period*period},()=>rng())}));
-  const sample=(field,u,v)=>{
-    const {period,values}=field,x=u*period,y=v*period,ix=Math.floor(x),iy=Math.floor(y);
-    let fx=x-ix,fy=y-iy;fx=fx*fx*(3-2*fx);fy=fy*fy*(3-2*fy);
-    const x0=((ix%period)+period)%period,y0=((iy%period)+period)%period,x1=(x0+1)%period,y1=(y0+1)%period;
-    const a=values[y0*period+x0]*(1-fx)+values[y0*period+x1]*fx;
-    const b=values[y1*period+x0]*(1-fx)+values[y1*period+x1]*fx;
-    return a*(1-fy)+b*fy;
-  };
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-    const u=x/size,v=y/size;
-    const warpX=(sample(lattices[0],u,v)-.5)*.09,warpY=(sample(lattices[0],u+.31,v+.67)-.5)*.09;
-    const field=sample(lattices[1],u+warpX,v+warpY)*.52+sample(lattices[2],u+warpX,v+warpY)*.26+sample(lattices[3],u+warpX,v+warpY)*.13+sample(lattices[4],u+warpX,v+warpY)*.065;
-    data[y*size+x]=Math.round(Math.max(0,Math.min(1,field))*255);
-  }
-  const texture=new THREE.DataTexture(data,size,size,THREE.RedFormat,THREE.UnsignedByteType);
-  texture.name='Precomputed seamless alpine cloud field';texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
-  texture.magFilter=THREE.LinearFilter;texture.minFilter=THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps=true;texture.needsUpdate=true;return texture;
-}
 
 function mistTexture() {
   const size = 128, data = new Uint8Array(size*size*4);
@@ -65,9 +38,9 @@ function mistTexture() {
 export class Atmosphere {
   constructor(scene, sunDirection, aerialUniforms=createAerialUniforms(sunDirection)) {
     this.scene=scene;this.aerialUniforms=aerialUniforms;
-    this.cloudTexture=cloudTexture();
-    this.sky=new THREE.Mesh(new THREE.SphereGeometry(1800,32,16),new THREE.ShaderMaterial({
-      uniforms:{...aerialUniforms,sunDirection:{value:sunDirection},time:{value:0},cloudSampler:{value:this.cloudTexture}},
+    this.cloudTexture=createWeatherTexture();this.weatherUniforms=createWeatherUniforms(this.cloudTexture);
+    this.sky=new THREE.Mesh(new THREE.SphereGeometry(1800,48,24),new THREE.ShaderMaterial({
+      uniforms:{...aerialUniforms,...this.weatherUniforms,sunDirection:{value:sunDirection},time:{value:0}},
       vertexShader:'varying vec3 vDirection; void main(){ vDirection=position; vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.0); gl_Position=p.xyww; }',
       fragmentShader:skyFragment,side:THREE.BackSide,depthWrite:false,fog:false,
     }));
@@ -93,7 +66,7 @@ export class Atmosphere {
     });
   }
   update(z,time,camera) {
-    this.sky.material.uniforms.time.value=time;
+    this.sky.material.uniforms.time.value=time;this.weatherUniforms.uWeatherTime.value=time;
     for(const sprite of this.mist.children) {
       const d=sprite.userData;
       const dz=((d.offset-time*.5)%370+370)%370+100;
@@ -107,6 +80,6 @@ export class Atmosphere {
       b.rotation.z=Math.sin(time*2.5+i)*.15;b.scale.setScalar(.55+i*.04);
     });
   }
-  setQuality(quality) {this.mist.visible=quality!=='low';}
+  setQuality(quality) {this.mist.visible=quality!=='low';this.weatherUniforms.uWeatherQuality.value=weatherQuality(quality);}
   dispose(){ this.scene.remove(this.sky,this.mist,...this.birds);this.sky.geometry.dispose();this.sky.material.dispose();this.cloudTexture.dispose();this.mistTexture.dispose(); for(const s of this.mist.children)s.material.dispose();for(const b of this.birds)b.material.dispose();this.birds[0]?.geometry.dispose(); }
 }

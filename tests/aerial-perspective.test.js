@@ -136,7 +136,7 @@ test('mountain regions form non-overlapping continuous height fields with matchi
         highest=Math.max(highest,p.getY(k));
       }
       assert.ok(highest>30,'summits remain present');
-      for(const attribute of ['position','normal','color']){
+      for(const attribute of ['position','normal','color','massifSurface']){
         const u=a.attributes[attribute],v=b.attributes[attribute];
         assert.ok(u.array.every(Number.isFinite)&&v.array.every(Number.isFinite));
         for(let i=0;i<cols;i++){
@@ -144,6 +144,7 @@ test('mountain regions form non-overlapping continuous height fields with matchi
           assert.equal(u.getX(k),v.getX(i),attribute+' x seam');
           assert.equal(u.getY(k),v.getY(i),attribute+' y seam');
           assert.equal(u.getZ(k),v.getZ(i),attribute+' z seam');
+          if(u.itemSize===4)assert.equal(u.getW(k),v.getW(i),attribute+' w seam');
         }
       }
     }finally{a.dispose();b.dispose();}

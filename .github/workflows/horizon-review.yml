@@ -8,15 +8,21 @@ on:
       - 'package*.json'
       - 'vite.config.js'
       - 'tests/aerial-perspective.test.js'
+      - 'tests/background-art.test.js'
       - 'tools/horizon-review.html'
       - 'scripts/forest-review.mjs'
+      - 'scripts/review-browser.mjs'
       - '.github/workflows/horizon-review.yml'
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: horizon-review-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 14
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -26,12 +32,12 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
-      - name: Capture beauty, diagnostics and deterministic downstream motion
+      - name: Capture alpine geology, layered sky, diagnostics and deterministic motion
         run: node scripts/forest-review.mjs --horizon
       - name: Upload visual review
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: horizon-visual-review
-          path: horizon-review-output/*.png
+          path: horizon-review-output/
           if-no-files-found: warn

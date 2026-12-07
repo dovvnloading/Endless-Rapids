@@ -3,12 +3,19 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'package*.json'
+      - 'vite.config.js'
       - 'src/render/**'
       - 'tools/forest-review.html'
       - 'scripts/forest-review.mjs'
+      - 'scripts/review-browser.mjs'
       - '.github/workflows/forest-review.yml'
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: forest-review-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   render:
     runs-on: ubuntu-latest
@@ -27,5 +34,5 @@ jobs:
         if: always()
         with:
           name: forest-visual-review
-          path: forest-review-output/*.png
+          path: forest-review-output/
           if-no-files-found: warn

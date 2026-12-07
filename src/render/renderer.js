@@ -37,7 +37,7 @@ export class GameRenderer {
     this.scene.add(new THREE.AmbientLight(0xbcd7d0,.2));
     this.aerialUniforms=createAerialUniforms(this.sunDirection);
     this.atmosphere=new Atmosphere(this.scene,this.sunDirection,this.aerialUniforms);this.createEnvironment();
-    this.water=new RiverWater(this.scene,this.sunDirection,quality,this.aerialUniforms);this.world=new RiverWorld(this.scene,{quality,aerialUniforms:this.aerialUniforms,bedTexture:this.water.bed});
+    this.water=new RiverWater(this.scene,this.sunDirection,quality,this.aerialUniforms,this.atmosphere.weatherUniforms);this.world=new RiverWorld(this.scene,{quality,aerialUniforms:this.aerialUniforms,bedTexture:this.water.bed,weatherUniforms:this.atmosphere.weatherUniforms});
     this.props=new RiverProps(this.scene,this.aerialUniforms);this.kayak=createKayak();attachAerialToObject(this.kayak.group,this.aerialUniforms);this.scene.add(this.kayak.group);
     this.particles=new RiverParticles(this.scene,this.aerialUniforms);
     this.riverLife=new RiverLife(this.scene,{quality,aerialUniforms:this.aerialUniforms});
@@ -49,7 +49,7 @@ export class GameRenderer {
   }
   createEnvironment() {
     const width=256,height=128,data=new Uint8Array(width*height*4);
-    const horizon=new THREE.Color().setRGB(.28,.43,.50),zenith=new THREE.Color().setRGB(.085,.24,.40),ground=new THREE.Color(0x28372b),forest=new THREE.Color(0x7e9e7c),c=new THREE.Color();
+    const horizon=new THREE.Color().setRGB(.28,.43,.50),zenith=new THREE.Color().setRGB(.060,.18,.34),ground=new THREE.Color(0x28372b),forest=new THREE.Color(0x7e9e7c),c=new THREE.Color();
     for(let y=0;y<height;y++)for(let x=0;x<width;x++){
       const h=1-y/height,sky=h>.5,t=sky?(h-.5)*2:h*2;
       c.lerpColors(sky?horizon:ground,sky?zenith:forest,t);
