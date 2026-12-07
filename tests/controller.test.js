@@ -3,12 +3,12 @@ import test from 'node:test';
 import { ControllerInput, pollGamepads, mergePaddlingInput } from '../src/game/controller.js';
 
 function idle(active = false, lost = false) {
-  return { steer: 0, boost: false, brake: false, actions: [], active, lost };
+  return { steer: 0, boost: false, brake: false, lookX: 0, lookY: 0, actions: [], active, lost };
 }
 
 function pad(index = 0, options = {}) {
-  const { x = 0, buttons = [], mapping = 'standard', id = `pad-${index}`, connected = true } = options;
-  return { index, id, mapping, connected, axes: [x, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: buttons.includes(i), value: buttons.includes(i) ? 1 : 0 })) };
+  const { x = 0, lookX = 0, lookY = 0, buttons = [], mapping = 'standard', id = `pad-${index}`, connected = true } = options;
+  return { index, id, mapping, connected, axes: [x, 0, lookX, lookY], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: buttons.includes(i), value: buttons.includes(i) ? 1 : 0 })) };
 }
 
 test("dead zone, response curve and screen-relative steering", () => {
@@ -108,3 +108,14 @@ test("keyboard and touch override steering without disabling controller actions"
     assert.equal(mergePaddlingInput(new Set(), { ...touch, steer: .4, brake: true }, controller).steer, -.4);
     assert.equal(mergePaddlingInput(new Set(['KeyS']), touch, controller).brake, true);
   });
+
+test('photo button is edge triggered and right stick has independent deadzone',()=>{
+  const c=new ControllerInput();c.poll([pad()]);
+  assert.deepEqual(c.poll([pad(0,{buttons:[4]})]).actions,['photo']);
+  assert.deepEqual(c.poll([pad(0,{buttons:[4]})]).actions,[]);
+  c.poll([pad()]);
+  const a=c.poll([pad(0,{lookX:.7,lookY:-.5})]);
+  assert.ok(a.lookX>0&&a.lookY<0);assert.equal(a.steer,0);
+  c.reset();
+  assert.deepEqual(c.poll([pad(0,{lookX:.7})]),idle(true));
+});
