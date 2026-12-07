@@ -203,6 +203,17 @@ function mossGeometry(){
     const a=i*2.399,r=i===0?0:.14+rng()*.28,x=Math.cos(a)*r,z=Math.sin(a)*r;
     for(let j=0;j<5;j++)leaf(b,x,.01,z,j*TAU/5+rng()*.7,.14+rng()*.11,.035+rng()*.022,.05+rng()*.11,.63+rng()*.48,[.91,1,.77]);
   }
+  // Narrow grass blades emerge irregularly among the moss and low leaves.
+  for(let i=0;i<9;i++){
+    const a=rng()*TAU,dx=Math.cos(a),dz=Math.sin(a),r=rng()*.24,x=dx*r,z=dz*r;
+    const h=.13+rng()*.21,w=.009+rng()*.010,bend=.035+rng()*.10;
+    const baseL=[x-dz*w,.005,z+dx*w],baseR=[x+dz*w,.005,z-dx*w];
+    const midL=[x+dx*bend*.3-dz*w*.6,h*.56,z+dz*bend*.3+dx*w*.6];
+    const midR=[x+dx*bend*.3+dz*w*.6,h*.56,z+dz*bend*.3-dx*w*.6];
+    const tip=[x+dx*bend,h,z+dz*bend],tone=.65+rng()*.26;
+    b.tri(baseL,baseR,midL,tone,[.72,.94,.52]);b.tri(baseR,midR,midL,tone*.91,[.72,.94,.52]);
+    b.tri(midL,midR,tip,tone*1.22,[.86,1,.68]);
+  }
   return b.finish();
 }
 // Irregular six-sided bark rings along a gently crooked main axis and two
@@ -290,6 +301,32 @@ export function groundDensity(quality,delta,fine){
   const d=fine?(delta<=1?1:delta===2?.72:delta===3?.38:delta===4?.14:0):(delta<=3?1:delta<=5?.65:.30);
   return q*d;
 }
+// Fine directional bark and exposed end grain use local coordinates, so the
+// grain turns with the branch. Derivative filtering reduces distant shimmer.
+export function attachWoodGrain(material){
+  if(material.userData.woodGrain)return material;
+  const original=material.onBeforeCompile,key=material.customProgramCacheKey();
+  material.onBeforeCompile=function(shader,renderer){
+    original.call(this,shader,renderer);
+    shader.vertexShader='varying vec3 vBarkLocal;\n'+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vBarkLocal=position;');
+    shader.fragmentShader='varying vec3 vBarkLocal;\n'+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',[
+      '#include <color_fragment>',
+      'vec3 barkN=abs(cross(dFdx(vBarkLocal),dFdy(vBarkLocal)));',
+      'float barkEnd=smoothstep(.75,.97,barkN.x/max(length(barkN),1e-8));',
+      'float barkPhase=(vBarkLocal.y+vBarkLocal.z*.83)*186.0+sin(vBarkLocal.x*9.0)*2.2+sin(vBarkLocal.x*23.0)*.5;',
+      'float barkFade=1.0-smoothstep(.75,3.0,fwidth(barkPhase));',
+      'float barkRidges=pow(max(0.0,sin(barkPhase)),3.0)*barkFade;',
+      'float barkRing=length(vBarkLocal.yz-vec2(.065,0.0))*170.0;',
+      'float barkRings=(.5+.5*sin(barkRing))*(1.0-smoothstep(.75,3.0,fwidth(barkRing)));',
+      'diffuseColor.rgb*=mix(1.10-barkRidges*.46,1.12-barkRings*.27,barkEnd);'
+    ].join('\n'));
+  };
+  material.customProgramCacheKey=()=>key+'|wood-grain-v1';
+  material.userData.woodGrain=true;material.needsUpdate=true;return material;
+}
+
 export class GroundDetails{
   constructor(){
     this.texture=createGroundDetailTexture();
@@ -297,7 +334,8 @@ export class GroundDetails{
     this.geometries={gravel:gravelGeometry(),cobble:sculptedPebble(81,1),litter:litterGeometry(),moss:mossGeometry(),wood:woodGeometry(),flowers:flowersGeometry()};
     this.mineral=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.61,metalness:0});
     this.organic=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.92,side:THREE.DoubleSide});
-    this.materials=[this.mineral,this.organic];
+    this.wood=attachWoodGrain(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.91,side:THREE.DoubleSide}));
+    this.materials=[this.mineral,this.organic,this.wood];
   }
   populate(group,index,biome,quality,chunkSize,columns,banks,shoreline,clearing){
     const lists=Object.fromEntries(Object.keys(GROUND_SCATTER).map(kind=>[kind,[]]));
@@ -316,7 +354,7 @@ export class GroundDetails{
       if(!list.length)continue;
       list.sort((a,b)=>a.rank-b.rank);
       const mineral=kind==='gravel'||kind==='cobble',g=this.geometries[kind];
-      const mesh=new THREE.InstancedMesh(g,mineral?this.mineral:this.organic,list.length);
+      const mesh=new THREE.InstancedMesh(g,mineral?this.mineral:kind==='wood'?this.wood:this.organic,list.length);
       mesh.name=g.name;mesh.userData.groundScatter=kind;mesh.userData.detailRanks=list.map(item=>item.rank);
       for(let i=0;i<list.length;i++){
         const a=list[i];

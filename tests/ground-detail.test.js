@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { GroundDetails, GROUND_SCATTER, attachGroundDetail, createGroundDetailTexture, groundDensity, groundScatterLayout, sampleBankSurface } from '../src/render/ground-detail.js';
+import { GroundDetails, GROUND_SCATTER, attachWoodGrain, attachGroundDetail, createGroundDetailTexture, groundDensity, groundScatterLayout, sampleBankSurface } from '../src/render/ground-detail.js';
 import { attachAerialPerspective, createAerialUniforms } from '../src/render/aerial-perspective.js';
 import { RiverWorld, CHUNK, shoreline } from '../src/render/world.js';
+import { BOULDER_VARIANTS, buildBoulderGeometry, attachLithicDetail } from '../src/render/bank-geology.js';
 
 test('ground detail texture is deterministic linear data with mipmaps and four useful channels',()=>{
   const a=createGroundDetailTexture(128),b=createGroundDetailTexture(128);
@@ -103,12 +104,19 @@ test('world material and scatter stream, adhere to terrain, preserve boundary ro
   const scatter=group=>group.children.filter(m=>m.userData.groundScatter);
   try{
     assert.equal(world.groundMaterial.bumpMap,null);
+    assert.equal(world.lithicBump.value,0);
     const low=world.chunks.get(0),old=scatter(low);
     assert.ok(old.length>=4);
     const oldCount=old.reduce((sum,m)=>sum+m.count,0);
     world.setQuality('high');
     assert.equal(world.groundMaterial.bumpMap,world.groundDetails.texture);
+    assert.equal(world.lithicBump.value,1);
     const current=world.chunks.get(0),meshes=scatter(current);
+    const boulders=current.children.filter(m=>m.material===world.rockMaterial);
+    assert.ok(boulders.length>0&&boulders.length<=BOULDER_VARIANTS);
+    assert.equal(boulders.reduce((s,m)=>s+m.count,0),8);
+    assert.ok(boulders.every(m=>m.castShadow&&world.boulderGeometries.includes(m.geometry)));
+    assert.ok(boulders.reduce((s,m)=>s+m.count*m.geometry.attributes.position.count/3,0)<=2100);
     assert.ok(meshes.reduce((sum,m)=>sum+m.count,0)>oldCount);
     assert.ok(meshes.length<=6);
     let total=0;
@@ -143,10 +151,60 @@ test('world material and scatter stream, adhere to terrain, preserve boundary ro
       }finally{a.geometry.dispose();b.geometry.dispose();}
     }
     let disposed=0;
-    const resources=[world.groundDetails.texture,world.groundDetails.pebble,...Object.values(world.groundDetails.geometries),...world.groundDetails.materials];
+    const resources=[...world.boulderGeometries,world.rockMaterial,world.groundDetails.texture,world.groundDetails.pebble,...Object.values(world.groundDetails.geometries),...world.groundDetails.materials];
     for(const resource of resources)resource.addEventListener('dispose',()=>disposed++);
     world.dispose();
     assert.equal(disposed,resources.length);
     assert.equal(world.scene.children.length,0);
   }catch(e){if(world.scene.children.length)world.dispose();throw e;}
+});
+
+test('fractured boulder variants are deterministic closed shells with bounded triangles',()=>{
+  const signatures=new Set();
+  for(let variant=0;variant<BOULDER_VARIANTS;variant++){
+    const g=buildBoulderGeometry(variant),duplicate=buildBoulderGeometry(variant);
+    try{
+      const {position,normal,color}=g.attributes;
+      assert.deepEqual(position.array,duplicate.attributes.position.array);
+      assert.equal(position.count,normal.count);assert.equal(position.count,color.count);
+      assert.ok(position.count/3>=160&&position.count/3<=260);
+      assert.ok(g.boundingBox.min.y<-.25&&g.boundingBox.max.y>.55);
+      assert.ok(g.boundingSphere.radius<1.5);
+      for(const a of [position,normal,color])assert.ok(a.array.every(Number.isFinite));
+      const edges=new Map(),key=i=>[position.getX(i),position.getY(i),position.getZ(i)].join(',');
+      for(let i=0;i<position.count;i+=3){
+        for(const [a,b] of [[i,i+1],[i+1,i+2],[i+2,i]]){
+          const x=key(a),y=key(b),k=[x,y].sort().join('|');
+          assert.notEqual(x,y);
+          const e=edges.get(k)||{count:0,orientation:0};e.count++;e.orientation+=x<y?1:-1;edges.set(k,e);
+        }
+      }
+      assert.ok([...edges.values()].every(e=>e.count===2&&e.orientation===0),'shell must be watertight with consistent winding');
+      signatures.add(Array.from(position.array.slice(0,120)).join(','));
+    }finally{g.dispose();duplicate.dispose();}
+  }
+  assert.equal(signatures.size,BOULDER_VARIANTS);
+});
+
+test('rock and wood material hooks compose with atmospheric perspective',()=>{
+  const texture=createGroundDetailTexture(32),bump={value:1},uniforms=createAerialUniforms();
+  const rock=attachAerialPerspective(attachLithicDetail(new THREE.MeshStandardMaterial(),texture,bump),uniforms);
+  const wood=attachAerialPerspective(attachWoodGrain(new THREE.MeshStandardMaterial()),uniforms);
+  try{
+    for(const material of [rock,wood]){
+      const shader={uniforms:{},vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};
+      material.onBeforeCompile(shader);
+      assert.equal(shader.uniforms.uAerialDensity,uniforms.uAerialDensity);
+      assert.match(shader.fragmentShader,/applyAerial\(gl_FragColor/);
+      if(material===rock){
+        assert.equal(shader.uniforms.uLithicMap.value,texture);
+        assert.equal(shader.uniforms.uLithicBump,bump);
+        assert.match(shader.vertexShader,/instanceMatrix\*lithicPosition/);
+        assert.match(shader.fragmentShader,/lithicGrad/);
+      }else{
+        assert.match(shader.vertexShader,/vBarkLocal=position/);
+        assert.match(shader.fragmentShader,/fwidth\(barkPhase\)/);
+      }
+    }
+  }finally{texture.dispose();rock.dispose();wood.dispose();}
 });
