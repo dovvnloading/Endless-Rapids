@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { aerialTransmittance, createAerialUniforms, attachAerialPerspective, attachAerialToObject, HORIZON_DISTANCE } from '../src/render/aerial-perspective.js';
-import { RiverWorld, CHUNK } from '../src/render/world.js';
+import { RiverWorld, CHUNK, MOUNTAIN_REGION, mountainRegionGeometry } from '../src/render/world.js';
 import { WATER_LEVEL } from '../src/render/water-field.js';
 import { RiverWater, ReflectionBudget } from '../src/render/water.js';
 import { RiverParticles } from '../src/render/particles.js';
@@ -108,4 +108,44 @@ test('reflection cache refreshes when projection changes',()=>{
   camera.aspect=1.5;camera.updateProjectionMatrix();assert.equal(budget.shouldUpdate('balanced',camera),true);budget.captured(camera);
   budget.invalidate();budget.shouldUpdate('balanced',camera);budget.captured(camera);
   camera.fov=60;camera.updateProjectionMatrix();assert.equal(budget.shouldUpdate('balanced',camera),true);
+});
+
+test('mountain regions form non-overlapping continuous height fields with matching seams',()=>{
+  for(const index of [-1,3])for(const side of [-1,1]){
+    const a=mountainRegionGeometry(index,side),b=mountainRegionGeometry(index+1,side);
+    try{
+      const p=a.attributes.position,q=b.attributes.position;
+      let cols=1;
+      while(cols<p.count&&p.getZ(cols)===p.getZ(0))cols++;
+      const rows=p.count/cols;
+      assert.ok(Number.isInteger(rows)&&rows>2&&cols>2);
+      assert.equal(p.getZ(0),index*MOUNTAIN_REGION);
+      assert.equal(p.getZ(p.count-1),(index+1)*MOUNTAIN_REGION);
+      assert.equal(q.getZ(0),p.getZ(p.count-1));
+      assert.equal(p.count,q.count);
+      assert.equal(a.index.count,(cols-1)*(rows-1)*6);
+      // One vertex elevation at each X/Z sample and no duplicated cells.
+      let highest=-Infinity;
+      for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+        const k=j*cols+i;
+        assert.equal(p.getX(k),p.getX(i));
+        assert.equal(p.getZ(k),p.getZ(j*cols));
+        if(i)assert.ok(p.getX(k)>p.getX(k-1));
+        if(j)assert.ok(p.getZ(k)>p.getZ(k-cols));
+        assert.ok(side*p.getX(k)>0);
+        highest=Math.max(highest,p.getY(k));
+      }
+      assert.ok(highest>30,'summits remain present');
+      for(const attribute of ['position','normal','color']){
+        const u=a.attributes[attribute],v=b.attributes[attribute];
+        assert.ok(u.array.every(Number.isFinite)&&v.array.every(Number.isFinite));
+        for(let i=0;i<cols;i++){
+          const k=u.count-cols+i;
+          assert.equal(u.getX(k),v.getX(i),attribute+' x seam');
+          assert.equal(u.getY(k),v.getY(i),attribute+' y seam');
+          assert.equal(u.getZ(k),v.getZ(i),attribute+' z seam');
+        }
+      }
+    }finally{a.dispose();b.dispose();}
+  }
 });
