@@ -217,6 +217,13 @@ try {
     assert.equal(sharedLink, origin + '/?route=ER1-00000000');
     assert.equal(await evaluate("document.querySelectorAll('.route-gate-line').length"), 3);
     assert.equal(await evaluate("document.getElementById('routes-dialog').scrollWidth <= document.getElementById('routes-dialog').clientWidth + 1"), true);
+    const verifyDock = async () => {
+      const layout = await evaluate("(() => { const dialog = document.getElementById('routes-dialog'); const body = dialog.querySelector('.route-dialog-body'); const dock = dialog.querySelector('.route-launch'); const d = dialog.getBoundingClientRect(); const r = dock.getBoundingClientRect(); const button = dock.querySelector('[data-route=expedition]'); const b = button.getBoundingClientRect(); return { overflow: body.scrollWidth > body.clientWidth + 1, dockVisible: r.top >= d.top && r.bottom <= Math.min(innerHeight, d.bottom) + 1 && b.height >= 44 && b.bottom <= innerHeight, scrollTop: body.scrollTop }; })()");
+      assert.equal(layout.overflow, false, 'Briefing must not overflow horizontally');
+      assert.equal(layout.dockVisible, true, 'Launch controls must remain in the visible dialog');
+      return layout;
+    };
+    assert.equal((await verifyDock()).scrollTop, 0);
     await capture('route-planner-mobile', { seed: 0 });
     await evaluate("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('Denied in smoke test')) } })");
     await click('[data-route="copy"]');
@@ -248,6 +255,7 @@ try {
     await until(() => evaluate("window.__ENDLESS_RAPIDS__?.getState().ready && document.getElementById('routes-dialog').open"), 60000, 'shared route import');
     assert.equal((await state()).screen, 'menu', 'Shared route must not auto-launch');
     assert.equal(await evaluate("document.getElementById('route-code').value"), 'ER1-00000000');
+    await verifyDock();
     await capture('route-planner-desktop', { seed: 0 });
     await click('[data-route="expedition"]');
     await until(async () => { const s = await state(); return s.screen === 'playing' && s.seed === 0 && s.mode === 'expedition' && s.distance > 1; }, 15000, 'shared expedition launch');
@@ -273,10 +281,15 @@ try {
     assert.equal(await evaluate("document.getElementById('route-code').value"), 'ER1-00000000');
     assert.equal(await evaluate("document.querySelector('[data-route=attempts]').textContent"), '2 outings');
     assert.equal(await evaluate("document.querySelector('.route-record-stats').hidden"), false);
+    await verifyDock();
     await capture('route-record-desktop', { record: saved[0] });
     await setViewport(390, 844, true);
     assert.equal(await evaluate("document.getElementById('routes-dialog').scrollWidth <= document.getElementById('routes-dialog').clientWidth + 1"), true);
+    await verifyDock();
     await capture('route-record-mobile', { record: saved[0] });
+    await evaluate("document.querySelector('.route-record-card').scrollIntoView({block:'center'})");
+    await verifyDock();
+    await capture('route-record-mobile-detail', { record: saved[0] });
     checkHealth();
     stage = 'complete';
     await saveSummary(true);

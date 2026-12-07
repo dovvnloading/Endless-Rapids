@@ -690,3 +690,38 @@ h2 { font-family: 'Barlow Condensed', sans-serif; font-size: 76px; line-height: 
 .result-course-record { display: grid; gap: 6px; border: 1px solid var(--line); text-align: left; padding: 12px 14px; margin-bottom: 12px; }
 .result-course-record strong { font-size: 14px; color: var(--lime); font-weight: 600; }
 .result-course-record small { color: rgba(244,245,236,.78); font-size: 12px; line-height: 1.5; }
+
+/* The route's action dock remains available in short viewports. Only the
+   briefing scrolls; the native modal still contains every keyboard focus stop. */
+.route-dialog { padding: 0; width: min(calc(100% - 40px), 850px); overflow: hidden; }
+.route-dialog[open] { display: flex; flex-direction: column; }
+.route-dialog.is-sharing { width: min(calc(100% - 40px), 780px); }
+.route-dialog-body { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding: 32px 36px 26px; touch-action: pan-y; }
+.route-dialog .dialog-close { z-index: 1; background: #102e30; }
+.route-dialog .eyebrow { display: block; padding-right: 35px; }
+.route-dialog .dialog-intro { max-width: 54ch; }
+.route-form { display: grid; grid-template-columns: minmax(0,1fr); grid-template-areas: 'selection' 'briefing' 'sharing'; gap: 15px; }
+.route-selection { grid-area: selection; }
+.route-briefing { grid-area: briefing; }
+.route-sharing { grid-area: sharing; }
+.route-selection, .route-briefing, .route-sharing { display: flex; flex-direction: column; min-width: 0; gap: 9px; align-self: start; }
+.route-preview { margin: 0; }
+.route-launch { flex: 0 0 auto; display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); align-items: stretch; gap: 10px; margin: 0; padding: 14px 36px 18px; border-top: 1px solid var(--line); background: #102e30; }
+.route-launch button { min-width: 0; min-height: 46px; padding: 9px 10px; font-size: 13px; }
+@media (min-width: 760px) {
+  .route-form { grid-template-columns: minmax(0,1fr) minmax(0,1.04fr); grid-template-areas: 'selection briefing' 'sharing briefing'; column-gap: 22px; row-gap: 16px; }
+  .route-dialog h2 { font-size: clamp(44px,5vw,57px); }
+  .route-dialog .dialog-intro { margin-bottom: 20px; }
+}
+@media (max-width: 600px) {
+  .route-dialog, .route-dialog.is-sharing { width: calc(100% - 28px); }
+  .route-dialog-body { padding: 27px 20px 22px; }
+  .route-dialog .dialog-close { top: 12px; right: 12px; }
+  .route-launch { padding: 12px 17px 14px; }
+  .route-launch button { font-size: 12px; }
+}
+@media (max-height: 450px) and (orientation: landscape) {
+  .route-dialog-body { padding-top: 20px; padding-bottom: 15px; }
+  .route-dialog h2 { font-size: 40px; }
+  .route-launch { padding-top: 8px; padding-bottom: 8px; }
+}

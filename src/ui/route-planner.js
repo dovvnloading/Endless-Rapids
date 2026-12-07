@@ -4,26 +4,29 @@ export function routeDialogMarkup(closeIcon) {
   return [
     '<dialog class="game-dialog route-dialog" id="routes-dialog" aria-labelledby="routes-title" aria-describedby="routes-intro">',
     '<button type="button" class="icon-button dialog-close" data-action="close" aria-label="Close route planner" autofocus>' + closeIcon + '</button>',
+    '<div class="route-dialog-body">',
     '<span class="eyebrow">THE RIVER IS YOURS TO CHART</span>',
     '<h2 id="routes-title">Chart your course.</h2>',
     '<p class="dialog-intro" id="routes-intro"></p>',
-    '<form class="route-form" novalidate>',
+    '<form id="route-form" class="route-form" novalidate>',
+    '<div class="route-selection">',
     '<div class="route-daily"><div><span class="route-label">DAILY ROUTE · UTC</span><strong data-route="day"></strong><small>One course, wherever you paddle.</small></div><button type="button" class="secondary-button" data-route="daily">Use daily route</button></div>',
     '<div class="route-recent" hidden><label class="route-label" for="route-recent">RECENT EXPEDITIONS</label><select id="route-recent" class="route-input"><option value="">Revisit a course</option></select></div>',
     '<label class="route-label" for="route-code">ROUTE CODE</label>',
     '<input id="route-code" class="route-input route-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="route-code-help route-error" placeholder="ER1-00000000">',
     '<p id="route-code-help" class="route-help">Enter a code to recreate its gates, hazards and encounters.</p>',
-    '<p id="route-error" class="route-error" role="status" aria-live="polite"></p>',
-    '<div class="route-preview"><div class="route-preview-header"><span class="route-label">FIRST 330 M</span><span>STRAIGHTENED SCHEMATIC</span></div>',
+    '<p id="route-error" class="route-error" role="status" aria-live="polite"></p></div>',
+    '<div class="route-briefing"><div class="route-preview"><div class="route-preview-header"><span class="route-label">FIRST 330 M</span><span>STRAIGHTENED SCHEMATIC</span></div>',
     '<svg viewBox="0 0 360 104" aria-hidden="true" class="route-chart"><rect x="12" y="12" width="336" height="80" rx="5" class="route-water"/><path d="M12 12H348M12 92H348" class="route-bank"/><path d="M12 52H348" class="route-current"/><g data-route="marks"></g></svg>',
     '<div class="route-preview-footer"><span>START</span><span data-route="summary" role="status" aria-live="polite"></span><span>330 M</span></div>',
     '<div class="route-legend"><span><i class="route-key gate"></i>Gate</span><span><i class="route-key hazard"></i>Hazard</span><span><i class="route-key energy"></i>Energy</span></div></div>',
-    '<section class="route-record-card" aria-label="Your course record"><div class="route-record-heading"><span class="route-label">YOUR COURSE BESTS</span><span data-route="attempts"></span></div><div class="route-record-stats" hidden><div><small>DISTANCE</small><strong data-route="best-distance"></strong></div><div><small>SCORE</small><strong data-route="best-score"></strong></div><div><small>GATES</small><strong data-route="best-gates"></strong></div></div><p class="route-help" data-route="record-empty">No scored expedition on this course yet.</p></section>',
-    '<div class="route-launch"><button type="submit" class="primary-button" data-route="expedition" value="expedition">PADDLE THIS ROUTE</button><button type="submit" class="secondary-button" data-route="zen" value="zen">Free paddle this route</button></div>',
-    '<label class="route-label" for="route-link">SHARE THIS COURSE</label>',
+    '<section class="route-record-card" aria-label="Your course record"><div class="route-record-heading"><span class="route-label">YOUR COURSE BESTS</span><span data-route="attempts"></span></div><div class="route-record-stats" hidden><div><small>DISTANCE</small><strong data-route="best-distance"></strong></div><div><small>SCORE</small><strong data-route="best-score"></strong></div><div><small>GATES</small><strong data-route="best-gates"></strong></div></div><p class="route-help" data-route="record-empty">No scored expedition on this course yet.</p></section></div>',
+    '<div class="route-sharing"><label class="route-label" for="route-link">SHARE THIS COURSE</label>',
     '<div class="route-share"><input id="route-link" class="route-input" type="text" readonly aria-describedby="route-copy-status"><button type="button" class="secondary-button" data-route="copy">Copy link</button></div>',
-    '<p id="route-copy-status" class="route-help" role="status" aria-live="polite"></p>',
-    '</form></dialog>',
+    '<p id="route-copy-status" class="route-help" role="status" aria-live="polite"></p></div>',
+    '</form></div>',
+    '<div class="route-launch"><button type="submit" form="route-form" class="primary-button" data-route="expedition" value="expedition">START EXPEDITION</button><button type="submit" form="route-form" class="secondary-button" data-route="zen" value="zen">Free paddle</button></div>',
+    '</dialog>',
   ].join('');
 }
 
@@ -111,6 +114,7 @@ export class RoutePlanner {
     this.generation++;
     this.day.textContent = today.day;
     this.dialog.querySelector('.route-daily').hidden = this.sharing;
+    this.dialog.classList.toggle('is-sharing', this.sharing);
     this.launch.hidden = this.sharing;
     this.code.readOnly = this.sharing;
     this.refreshHistory();
@@ -121,6 +125,7 @@ export class RoutePlanner {
     this.code.value = this.sharing ? formatRouteCode(seed) : this.menuDraft ?? formatRouteCode(today.seed);
     this.refresh();
     this.ui.openDialog('routes');
+    this.dialog.querySelector('.route-dialog-body').scrollTop = 0;
   }
 
   refresh() {
