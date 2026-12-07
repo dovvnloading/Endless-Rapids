@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { aerialTransmittance, createAerialUniforms, attachAerialPerspective, HORIZON_DISTANCE } from '../src/render/aerial-perspective.js';
+import { aerialTransmittance, createAerialUniforms, attachAerialPerspective, attachAerialToObject, HORIZON_DISTANCE } from '../src/render/aerial-perspective.js';
 import { RiverWorld, CHUNK } from '../src/render/world.js';
 import { WATER_LEVEL } from '../src/render/water-field.js';
+import { RiverWater, ReflectionBudget } from '../src/render/water.js';
+import { RiverParticles } from '../src/render/particles.js';
 
 test('aerial perspective preserves near scenery, reduces ground contrast and retains high peaks',()=>{
   const eye=[0,5.2,0];
@@ -68,4 +70,42 @@ test('distant terrain meets detailed banks and mountain transforms remain world 
     assert.ok(world.mountainRegions.size<=10);
   }finally{world.dispose();}
   assert.equal(scene.children.length,0);
+});
+
+test('steep descending rays remain finite without exponential overflow',()=>{
+  const t=aerialTransmittance([0,20000,0],[0,0,200]);
+  assert.ok(Number.isFinite(t)&&t>=0&&t<=1);
+  assert.ok(Number.isFinite(aerialTransmittance([0,20000,0],[0,100,200])));
+});
+
+test('aerial state is shared by water, both foam layers and spray',()=>{
+  const scene=new THREE.Scene(),uniforms=createAerialUniforms();
+  const water=new RiverWater(scene,uniforms.uAerialSun.value,'low',uniforms),particles=new RiverParticles(scene,uniforms);
+  try{
+    for(const material of [water.mesh.material,water.crests.material,water.foamRibbons.material,particles.material]){
+      assert.equal(material.uniforms.uAerialMode,uniforms.uAerialMode);
+      assert.equal(material.uniforms.uAerialDensity,uniforms.uAerialDensity);
+      assert.match(material.fragmentShader,/applyAerial\(/);
+      assert.equal(material.fog,false);
+    }
+    uniforms.uAerialMode.value=2;
+    assert.equal(water.foamRibbons.material.uniforms.uAerialMode.value,2);
+  }finally{water.dispose();particles.dispose();}
+  assert.equal(scene.children.length,0);
+});
+
+test('multi-material props attach once, preserving unsupported materials',()=>{
+  const root=new THREE.Group(),geometry=new THREE.BoxGeometry(),a=new THREE.MeshStandardMaterial(),b=new THREE.MeshBasicMaterial(),depth=new THREE.MeshDepthMaterial();
+  root.add(new THREE.Mesh(geometry,[a,b,depth]));const uniforms=createAerialUniforms();
+  attachAerialToObject(root,uniforms);const hook=a.onBeforeCompile;attachAerialToObject(root,uniforms);
+  assert.equal(a.onBeforeCompile,hook);assert.equal(b.userData.aerialPerspective,true);assert.notEqual(depth.userData.aerialPerspective,true);
+  geometry.dispose();a.dispose();b.dispose();depth.dispose();
+});
+
+test('reflection cache refreshes when projection changes',()=>{
+  const camera=new THREE.PerspectiveCamera(55,1,.35,2400),budget=new ReflectionBudget();
+  assert.equal(budget.shouldUpdate('balanced',camera),true);budget.captured(camera);
+  camera.aspect=1.5;camera.updateProjectionMatrix();assert.equal(budget.shouldUpdate('balanced',camera),true);budget.captured(camera);
+  budget.invalidate();budget.shouldUpdate('balanced',camera);budget.captured(camera);
+  camera.fov=60;camera.updateProjectionMatrix();assert.equal(budget.shouldUpdate('balanced',camera),true);
 });

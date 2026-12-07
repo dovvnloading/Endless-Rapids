@@ -5,11 +5,15 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RiverWorld } from './world.js';
 import { createKayak } from './kayak.js';
-import { RiverWater, surfaceHeight } from './water.js';
+import { GhostKayak } from './ghost-kayak.js';
+import { TrialFinish } from './trial-finish.js';
+import { RiverWater } from './water.js';
+import { kayakSurfacePose } from './water-field.js';
 import { Atmosphere } from './atmosphere.js';
-import { createAerialUniforms, AERIAL_MODES } from './aerial-perspective.js';
+import { createAerialUniforms, AERIAL_MODES, attachAerialToObject } from './aerial-perspective.js';
 import { RiverProps } from './props.js';
 import { RiverParticles } from './particles.js';
+import { RiverLife } from './river-life.js';
 import { riverCenter, damp } from '../game/river.js';
 
 export class GameRenderer {
@@ -33,8 +37,9 @@ export class GameRenderer {
     this.aerialUniforms=createAerialUniforms(this.sunDirection);
     this.atmosphere=new Atmosphere(this.scene,this.sunDirection,this.aerialUniforms);this.createEnvironment();
     this.world=new RiverWorld(this.scene,{quality,aerialUniforms:this.aerialUniforms});this.water=new RiverWater(this.scene,this.sunDirection,quality,this.aerialUniforms);
-    this.props=new RiverProps(this.scene);this.kayak=createKayak();this.scene.add(this.kayak.group);
-    this.particles=new RiverParticles(this.scene);
+    this.props=new RiverProps(this.scene,this.aerialUniforms);this.kayak=createKayak();attachAerialToObject(this.kayak.group,this.aerialUniforms);this.scene.add(this.kayak.group);
+    this.particles=new RiverParticles(this.scene,this.aerialUniforms);
+    this.riverLife=new RiverLife(this.scene,{quality,aerialUniforms:this.aerialUniforms});
     this.composer=new EffectComposer(this.renderer);this.renderPass=new RenderPass(this.scene,this.camera);this.composer.addPass(this.renderPass);
     this.bloom=new UnrealBloomPass(new THREE.Vector2(1,1),.16,.45,1.15);this.composer.addPass(this.bloom);
     this.output=new OutputPass();this.composer.addPass(this.output);
@@ -55,7 +60,7 @@ export class GameRenderer {
   setQuality(quality) {
     this.quality=quality;this.dynamicScale=1;this.renderer.shadowMap.enabled=quality!=='low';this.sun.castShadow=quality!=='low';
     if(this.bloom)this.bloom.enabled=quality!=='low'&&this.aerialUniforms.uAerialMode.value===0;
-    this.world?.setQuality(quality);this.water?.setQuality(quality);this.atmosphere?.setQuality(quality);this.resize();
+    this.world?.setQuality(quality);this.water?.setQuality(quality);this.atmosphere?.setQuality(quality);this.riverLife?.setQuality(quality);this.resize();
   }
   resize() {
     this.needsRender=true;
@@ -67,8 +72,13 @@ export class GameRenderer {
     if(this.particles)this.particles.material.uniforms.pixelRatio.value=this.pixelRatio;
   }
   setAtmosphereMode(mode='beauty'){
-    this.aerialUniforms.uAerialMode.value=AERIAL_MODES[mode]??0;
-    this.bloom.enabled=this.quality!=='low'&&this.aerialUniforms.uAerialMode.value===0;
+    const next=Object.hasOwn(AERIAL_MODES,mode)?AERIAL_MODES[mode]:AERIAL_MODES.beauty;
+    if(next!==this.aerialUniforms.uAerialMode.value)this.water.reflectionBudget.invalidate();
+    this.aerialUniforms.uAerialMode.value=next;
+    const diagnostic=next===AERIAL_MODES.depth||next===AERIAL_MODES.transmittance;
+    this.renderer.toneMapping=diagnostic?THREE.NoToneMapping:THREE.ACESFilmicToneMapping;
+    this.particles.points.visible=!diagnostic;
+    this.bloom.enabled=this.quality!=='low'&&next===AERIAL_MODES.beauty;
     this.needsRender=true;
   }
   setShake(enabled){this.shakeEnabled=enabled;}
@@ -77,18 +87,24 @@ export class GameRenderer {
     if(event.type==='hit'){this.hitShake=.4;this.particles.burst(event.x??this.kayak.group.position.x,event.z??this.kayak.group.position.z,'hit');}
     if(event.type==='gate'||event.type==='pickup')this.particles.burst(event.x??this.kayak.group.position.x,event.z??this.kayak.group.position.z,'gate');
   }
-  reset(){this.transition=0;this.hitShake=0;}
-  update(dt,state,objects,screen='playing',frameDt=dt) {
+  invalidate(){this.needsRender=true;}
+  reset(){this.transition=0;this.hitShake=0;this.water?.reset();this.riverLife?.reset();if(this.ghost)this.ghost.group.visible=false;if(this.trialFinish)this.trialFinish.group.visible=false;this.needsRender=true;}
+  update(dt,state,objects,screen='playing',frameDt=dt,encounters=[],ghostPose=null,finishDistance=null) {
     if(screen==='paused'&&this.lastScreen==='paused'&&!this.needsRender)return;
     const frameStart=performance.now();
     const menu=screen==='menu',paused=screen==='paused',animate=paused?0:dt;
     this.time+=animate;this.transition=damp(this.transition,menu?0:1,2,dt);const t=this.time;
-    this.world.update(state.z,t,state.biomeIndex||0);this.props.update(objects,t);
-    const bowHeight=surfaceHeight(state.x,state.z+1.2,t),sternHeight=surfaceHeight(state.x,state.z-1.2,t);
-    this.kayak.group.position.set(state.x,.06+(bowHeight+sternHeight)*.5,state.z);
+    this.world.setEncounters(encounters);this.world.update(state.z,t,state.biomeIndex||0);this.props.update(objects,t);this.riverLife.update(encounters,t,state);
+    const hull=kayakSurfacePose(state.x,state.z,t,state.steer||0);
+    this.kayak.group.position.set(state.x,damp(this.kayak.group.position.y,hull.height,9,dt),state.z);
     this.kayak.group.rotation.y=damp(this.kayak.group.rotation.y,(state.steer||0)*.19,5,dt);
-    this.kayak.group.rotation.z=Math.sin(t*2.6)*.016-(state.steer||0)*.045;this.kayak.group.rotation.x=-(bowHeight-sternHeight)/2.4;
-    this.kayak.update(t,state.steer||0,paused?0:state.speed,state.boosting);this.particles.update(animate,t,state,!menu&&!paused,objects);
+    this.kayak.group.rotation.z=damp(this.kayak.group.rotation.z,hull.roll,6,dt);
+    this.kayak.group.rotation.x=damp(this.kayak.group.rotation.x,hull.pitch,7,dt);
+    this.kayak.update(t,state.steer||0,paused?0:state.speed,state.boosting);
+    if(ghostPose&&!this.ghost){this.ghost=new GhostKayak(this.scene);attachAerialToObject(this.ghost.group,this.aerialUniforms);}
+    this.ghost?.update(t,ghostPose,state);
+    if(Number.isFinite(finishDistance)&&!this.trialFinish){this.trialFinish=new TrialFinish(this.scene);attachAerialToObject(this.trialFinish.group,this.aerialUniforms);}
+    this.trialFinish?.update(finishDistance,state.z);
     const center=riverCenter(state.z),aspect=this.camera.aspect,menuX=state.x+(aspect<.8?2.5:9.8)+(this.shakeEnabled?this.pointer.x*.45:0),gameX=state.x*.72+center*.28,a=this.transition;
     this.targetPosition.set(THREE.MathUtils.lerp(menuX,gameX,a),THREE.MathUtils.lerp(aspect<.8?7.3:6.1,5.2,a),state.z-THREE.MathUtils.lerp(12.0,10.5,a));
     const spring=menu?2:5;
@@ -102,14 +118,14 @@ export class GameRenderer {
     this.camera.fov=damp(this.camera.fov,menu?55:state.boosting&&this.shakeEnabled?67:59,2.5,dt);this.camera.updateProjectionMatrix();
     this.sun.position.set(center+this.sunDirection.x*110,110*this.sunDirection.y,state.z+40+this.sunDirection.z*110);this.sun.target.position.set(center,0,state.z+40);
     this.fill.position.set(center+30,75,state.z-95);this.fill.target.position.set(center,0,state.z+100);
-    this.water.update(t,state,objects,this.camera);this.atmosphere.update(state.z,t,this.camera);this.renderer.info.reset();this.updateMs=performance.now()-frameStart;
+    this.water.update(t,state,objects,this.camera);this.particles.update(animate,t,state,!menu&&!paused,objects,this.water.crests.emissionSites);this.atmosphere.update(state.z,t,this.camera);this.renderer.info.reset();this.updateMs=performance.now()-frameStart;
     const drawStart=performance.now();this.composer.render();this.renderMs=performance.now()-drawStart;
     this.lastScreen=screen;this.needsRender=false;
     if(frameDt>.035&&screen==='playing')this.lowFrames+=Math.min(frameDt,.25);else this.lowFrames=Math.max(0,this.lowFrames-dt*.5);
     if(this.lowFrames>6&&this.dynamicScale>.72){this.dynamicScale=Math.max(.72,this.dynamicScale-.1);this.lowFrames=0;this.resize();}
   }
-  getStats(){return {drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.pixelRatio,updateMs:this.updateMs||0,renderMs:this.renderMs||0};}
+  getStats(){return {drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.pixelRatio,updateMs:this.updateMs||0,renderMs:this.renderMs||0,riverLife:this.riverLife.getStats(),ghostVisible:Boolean(this.ghost?.group.visible),trialFinishVisible:Boolean(this.trialFinish?.group.visible)};}
   dispose(){
-    window.removeEventListener('resize',this._resize);this.world.dispose();this.kayak.dispose();this.water.dispose();this.props.dispose();this.atmosphere.dispose();this.particles.dispose();this.environment.dispose();this.bloom.dispose();this.output.dispose();this.composer.dispose();this.renderer.dispose();
+    window.removeEventListener('resize',this._resize);this.world.dispose();this.riverLife.dispose();this.kayak.dispose();this.ghost?.dispose();this.trialFinish?.dispose();this.water.dispose();this.props.dispose();this.atmosphere.dispose();this.particles.dispose();this.environment.dispose();this.bloom.dispose();this.output.dispose();this.composer.dispose();this.renderer.dispose();
   }
 }

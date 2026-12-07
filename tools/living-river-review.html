@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Endless Rapids | Living River review</title>
+<style>
+:root{color-scheme:dark;font:14px system-ui,sans-serif;color:#f3f4e8;background:#16352d}*{box-sizing:border-box}body{margin:0}canvas{display:block;width:100vw;height:100vh}
+header{position:fixed;top:18px;left:22px;right:22px;display:flex;justify-content:space-between;gap:20px;text-shadow:0 2px 10px #071e1a;pointer-events:none}h1{margin:0;font-size:20px;letter-spacing:.12em;text-transform:uppercase}header p{margin:8px 0;max-width:440px;line-height:1.5}#stats{font:12px/1.7 monospace;white-space:pre;text-align:right}
+form{position:fixed;bottom:18px;left:20px;right:20px;display:flex;align-items:end;flex-wrap:wrap;gap:12px;padding:14px;background:#092b25ed;border:1px solid #79958266;border-radius:8px;max-width:820px}label{display:grid;gap:6px;font-size:12px;color:#c6d4c8}select,button{font:inherit;font-size:14px;min-height:38px;background:#21483e;color:#f3f4e8;border:1px solid #78947c;border-radius:4px;padding:8px 10px}button{cursor:pointer}:focus-visible{outline:2px solid #d6f28d;outline-offset:3px}input{width:160px;accent-color:#d6f28d}a{color:#dcf69d;padding:12px}#failure{position:fixed;top:90px;left:22px;max-width:80vw;background:#632b22;padding:18px;white-space:pre-wrap}
+@media(max-width:650px){header{left:14px;top:14px}h1{font-size:16px}#stats{display:none}form{left:10px;right:10px;bottom:10px;padding:10px;gap:8px}header p{max-width:280px}}
+</style>
+</head><body>
+<canvas aria-label="Living River encounter scene"></canvas>
+<header><div><h1 id="title">Living River</h1><p id="description"></p></div><output id="stats"></output></header>
+<form>
+<label>Encounter<select name="view" aria-label="Encounter"></select></label>
+<label>Landscape<select name="quality" aria-label="Landscape"><option value="high">Cinematic</option><option value="balanced">Balanced</option><option value="low">Performance</option></select></label>
+<label>Camera<select name="camera" aria-label="Camera"><option value="study">Bank study</option><option value="kayak">Kayak approach</option></select></label>
+<label>Approach reaction<input name="reaction" aria-label="Approach reaction" type="range" min="0" max="1" step="0.01" value="0.3"></label>
+<button type="button" id="motion">Play animation</button><a href="../">Back to river</a>
+</form>
+<script type="module">
+import { GameRenderer } from '../src/render/renderer.js';
+import { ENCOUNTER_CATALOG, generateEncounterSector } from '../src/game/encounters.js';
+import { riverCenter } from '../src/game/river.js';
+import { landHeight } from '../src/render/world.js';
+const params=new URLSearchParams(location.search),requested=params.get('view')||'angler';
+const view=ENCOUNTER_CATALOG.some(entry=>entry.id===requested)?requested:'angler';
+const quality=['high','balanced','low'].includes(params.get('quality'))?params.get('quality'):'high';
+const cameraMode=params.get('camera')==='kayak'?'kayak':'study',form=document.querySelector('form');
+for(const entry of ENCOUNTER_CATALOG){const option=document.createElement('option');option.value=entry.id;option.textContent=entry.name;form.elements.view.append(option);}
+form.elements.view.value=view;form.elements.quality.value=quality;form.elements.camera.value=cameraMode;
+for(const name of ['view','quality','camera'])form.elements[name].addEventListener('change',()=>{location.search=new URLSearchParams({view:form.elements.view.value,quality:form.elements.quality.value,camera:form.elements.camera.value}).toString();});
+form.addEventListener('submit',event=>event.preventDefault());
+try{
+  const site=Array.from({length:10},(_,index)=>generateEncounterSector(21765,index)).find(candidate=>candidate.kind===view);
+  const entry=ENCOUNTER_CATALOG.find(candidate=>candidate.id===view),reaction=Number(params.get('reaction')??.3);
+  site.reaction=Number.isFinite(reaction)?Math.max(0,Math.min(1,reaction)):.3;site.observed=true;form.elements.reaction.value=site.reaction;
+  const state={x:riverCenter(site.z-36),z:site.z-36,speed:12.5,steer:0,boosting:false,biomeIndex:site.biomeIndex};
+  const renderer=new GameRenderer(document.querySelector('canvas'),{quality,shake:false});renderer.transition=1;renderer.time=8.4;
+  if(cameraMode==='study'){
+    renderer.camera.position.set(riverCenter(site.z-16)+site.side*3.2,3.1,site.z-16);
+    renderer.lookTarget.set(site.x,landHeight(site.offset,site.z,site.side)+1.05,site.z);renderer.camera.fov=view==='cabin'?58:48;
+  }else{
+    renderer.camera.position.set(state.x,5.2,state.z-10.5);renderer.lookTarget.set(riverCenter(state.z+20)*.65+state.x*.35,.4,state.z+20);renderer.camera.fov=59;
+  }
+  renderer.camera.updateProjectionMatrix();document.querySelector('#title').textContent=entry.name;document.querySelector('#description').textContent=entry.description;
+  let playing=false,previous=performance.now(),frame;
+  const render=()=>{
+    renderer.needsRender=true;renderer.update(0,state,[],'playing',0,[site]);const stats=renderer.getStats();
+    window.__livingRiverReview={ready:true,view,quality,camera:cameraMode,reaction:site.reaction,site:{...site},...stats};
+    document.querySelector('#stats').textContent=`${quality} / ${cameraMode}\n${stats.drawCalls} draws / ${Math.round(stats.triangles/1000)}k triangles\n${site.side===1?'Left':'Right'} bank / ${Math.round(site.z)} m`;
+  };
+  form.elements.reaction.addEventListener('input',()=>{site.reaction=Number(form.elements.reaction.value);render();});
+  const animate=now=>{if(!playing)return;renderer.time+=Math.min(.05,(now-previous)/1000);previous=now;render();frame=requestAnimationFrame(animate);};
+  document.querySelector('#motion').addEventListener('click',event=>{playing=!playing;event.currentTarget.textContent=playing?'Pause animation':'Play animation';if(playing){previous=performance.now();frame=requestAnimationFrame(animate);}else cancelAnimationFrame(frame);});
+  window.addEventListener('resize',render);window.addEventListener('pagehide',()=>{cancelAnimationFrame(frame);renderer.dispose();},{once:true});
+  await document.fonts.ready;render();
+}catch(error){window.__livingRiverReview={ready:false,view,error:String(error.stack||error)};const failure=document.createElement('pre');failure.id='failure';failure.textContent=String(error.stack||error);document.body.append(failure);throw error;}
+</script>
+</body></html>

@@ -6,10 +6,12 @@
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#334b50;color:white;font:14px system-ui,sans-serif}canvas{display:block;width:100%;height:100%}header{position:absolute;top:16px;left:20px;right:20px;display:flex;justify-content:space-between;text-shadow:0 1px 7px #000;pointer-events:none}header strong{letter-spacing:.14em;text-transform:uppercase}nav{position:absolute;bottom:15px;left:18px;display:flex;gap:7px;flex-wrap:wrap}nav a{color:white;background:#102b29df;text-decoration:none;padding:7px 12px;border-radius:3px}
 </style></head><body><canvas></canvas>
 <header><strong>Endless Rapids / Atmospheric horizon</strong><span id="mode"></span></header>
-<nav><a href="?view=alpine">Alpine</a><a href="?view=gorge">Gorge</a><a href="?view=amber">Amber</a><a href="?view=balanced">Balanced</a><a href="?view=low">Low</a><a href="?view=depth">Linear depth</a><a href="?view=transmittance">Transmittance</a><a href="?view=clear">No haze</a><a href="?view=alpine&motion=1">Downstream motion</a></nav>
+<nav><a href="?view=alpine">Alpine</a><a href="?view=gorge">Gorge</a><a href="?view=amber">Amber</a><a href="?view=balanced">Balanced</a><a href="?view=low">Low</a><a href="?view=depth">Linear depth</a><a href="?view=transmittance">Transmittance</a><a href="?view=clear">No haze</a><a href="?view=motion">Motion checkpoint</a><a href="?view=alpine&motion=1">Downstream motion</a></nav>
 <script type="module">
 import { GameRenderer } from '../src/render/renderer.js';
 import { riverCenter } from '../src/game/river.js';
+import { CHUNK } from '../src/render/world.js';
+import { HORIZON_DISTANCE } from '../src/render/aerial-perspective.js';
 const params=new URLSearchParams(location.search),view=params.get('view')||'alpine';
 const quality=view==='low'?'low':view==='balanced'?'balanced':'high';
 const mode=['depth','transmittance','clear'].includes(view)?view:'beauty';
@@ -22,7 +24,21 @@ try{
   const state={x,z,steer:0,speed:12.5,boosting:false,biomeIndex:Math.floor(z/1500)%3};
   document.getElementById('mode').textContent=view+' / '+quality+' / '+mode;
   for(let i=0;i<3;i++)renderer.update(1/60,state,[],'playing',1/60);
-  window.__horizonReview={ready:true,view,quality,mode,z,horizonChunks:renderer.world.horizonChunks.size,mountainRegions:renderer.world.mountainRegions.size,...renderer.getStats()};
+  const world=renderer.world,anchor=world.mountainRegions.get(1),anchorPosition=anchor?.children[0].geometry.attributes.position;
+  const initial=anchorPosition?Array.from(anchorPosition.array.slice(0,12)):[];
+  let crossings=0;
+  if(view==='motion'){
+    let previousChunk=Math.floor(z/CHUNK);
+    for(let i=0;i<4;i++){
+      z+=CHUNK;state.z=z;state.x=riverCenter(z);state.biomeIndex=Math.floor(z/1500)%3;
+      renderer.update(1/30,state,[],'playing',1/30);
+      const chunk=Math.floor(z/CHUNK);if(chunk!==previousChunk)crossings++;previousChunk=chunk;
+    }
+  }
+  const near=Math.max(...world.chunks.keys()),far=Math.min(...world.horizonChunks.keys()),end=Math.max(...world.horizonChunks.keys());
+  const contiguous=far===near+1&&world.horizonChunks.size===end-far+1&&(end+1)*CHUNK-z>=HORIZON_DISTANCE;
+  const anchored=world.mountains.position.z===0&&(view!=='motion'||Boolean(anchor)&&world.mountainRegions.get(1)===anchor&&initial.every((v,i)=>anchorPosition.array[i]===v));
+  window.__horizonReview={ready:true,view,quality,mode,z,horizonChunks:world.horizonChunks.size,mountainRegions:world.mountainRegions.size,contiguous,anchored,crossings,...renderer.getStats()};
   if(params.has('motion')){
     let previous=performance.now();
     const step=now=>{

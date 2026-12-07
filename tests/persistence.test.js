@@ -28,7 +28,7 @@ test('settings patches round-trip without resetting unrelated preferences', () =
   const store = storage();
   saveSettings({ volume: 0.23, quality: 'balanced' }, store);
   saveSettings({ muted: true, shake: false }, store);
-  assert.deepEqual(loadSettings(store), { quality: 'balanced', volume: 0.23, muted: true, shake: false });
+  assert.deepEqual(loadSettings(store), { quality: 'balanced', volume: 0.23, muted: true, shake: false, ghost: true });
   const raw = JSON.parse(store.getItem(STORAGE_KEYS.settings));
   assert.equal(raw.version, PERSISTENCE_VERSION);
 });
@@ -46,12 +46,22 @@ test('corrupt data and unknown schema versions safely use defaults', () => {
 test('settings reject invalid types and constrain numeric volume', () => {
   const store = storage();
   seed(store, STORAGE_KEYS.settings, { quality: 'ultra', volume: 5, muted: 'false', shake: 0, extra: true });
-  assert.deepEqual(loadSettings(store), { quality: 'high', volume: 1, muted: false, shake: true });
+  assert.deepEqual(loadSettings(store), { quality: 'high', volume: 1, muted: false, shake: true, ghost: true });
   saveSettings({ volume: -2 }, store);
   assert.equal(loadSettings(store).volume, 0);
   saveSettings({ volume: NaN, muted: true }, store);
   assert.equal(loadSettings(store).volume, 0.65);
   assert.equal(loadSettings(store).muted, true);
+});
+
+test('ghost visibility defaults on for older settings and round-trips independently', () => {
+  const store = storage();
+  seed(store, STORAGE_KEYS.settings, { quality: 'low', shake: false });
+  assert.equal(loadSettings(store).ghost, true);
+  assert.equal(saveSettings({ ghost: false }, store).ghost, false);
+  assert.equal(saveSettings({ volume: .2 }, store).ghost, false);
+  assert.equal(saveSettings({ ghost: 'false' }, store).ghost, true);
+  assert.equal(loadSettings(store).quality, 'low');
 });
 
 test('blocked storage retains settings and records for the current session', () => {

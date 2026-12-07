@@ -18,10 +18,27 @@ Choose **Expedition** for an endless score chase, or **Free paddle** to explore 
 | Surge | Hold **Space** or **Shift**; release to recover stamina |
 | Brace / slow down | Hold **S** or **Down** |
 | Pause / resume | **Esc** or **P** |
+| Open field journal / pause | **J**, or the book icon |
 | Toggle sound | **M** |
 | Fullscreen | **F** |
 
 Touch controls provide steering, surge, and bracing. The in-game field guide explains the route markers and controls.
+
+### Controller play
+
+Connect a standard-mapped gamepad (such as an Xbox or DualShock/DualSense controller) and press a button after releasing the controls. Some browsers require a click or tap before exposing the controller or enabling sound.
+
+| Action | Controller |
+| --- | --- |
+| Steer | Left stick or D-pad left / right |
+| Surge | RT / R2 or bottom face button (A / Cross) |
+| Brace | LT / L2 or left face button (X / Square) |
+| Pause / resume | Menu / Options or right face button (B / Circle) |
+| Field journal | Top face button (Y / Triangle) |
+| Menus | D-pad to move focus, A / Cross to select, B / Circle to close dialogs |
+| Settings | D-pad up / down to move focus, left / right to change a selected option |
+
+Steering has a small drift dead zone and a progressive response for fine lines. Keyboard and touch steering still work while a controller is active. A disconnected active controller pauses an outing; reconnect and release the controls before resuming. Gamepad support depends on the browser's standard mapping; unrecognized devices are ignored safely. Fullscreen and audio may still require a native browser gesture.
 
 ### Read the river
 
@@ -32,6 +49,96 @@ Touch controls provide steering, surge, and bracing. The in-game field guide exp
 - **Changing reaches:** Alpine Reach, Granite Gorge, and Amber Wilds cycle as your expedition continues. The current becomes faster with distance.
 
 Personal bests and preferences stay on the current browser. Free paddle counts as an outing and leaves competitive records unchanged. If browser storage is unavailable, the game retains these values for the current session.
+
+### A living river
+
+Look beyond the next gate. Fishermen work the quiet seams, camps tuck into the
+trees, a ranger watches the trail, and a weathered cabin overlooks the water.
+Deer, river otters, and herons react as you pass. Cairns mark earlier journeys;
+oversized tracks may lead to a fleeting encounter with the forest's most elusive
+resident.
+
+Ten encounter types fill a **field journal** across both expedition and free
+paddle. Sightings are recorded automatically as you approach—keep your safe line
+on the river. Press **J** or select the book icon to pause and read your notes.
+The journal keeps first/latest observation distances and sighting counts on this
+browser, with an in-memory fallback when saving is unavailable. Discoveries do
+not change competitive scores or hull condition.
+
+Each run seed reproduces its scenery as well as its course. Encounters use small
+bank clearings, biome-weighted variety, and approach reactions. Every graphics
+preset retains the same characters and discoveries.
+
+## Route planner
+
+Open **Route planner** from basecamp to paddle the daily route (the same UTC
+date everywhere), enter a shared code such as `ER1-00000000`, or preview
+the first three sectors. The schematic shows the actual gate, hazard and
+energy positions in a straightened river, not a recommended racing line.
+
+Choose Expedition or Free paddle for that course. Both modes generate the
+same route; their existing speed, damage and record rules remain unchanged.
+The normal **Begin expedition** and **Free paddle** buttons still choose
+fresh random courses.
+
+Use **Share this route** from pause or results to copy a link containing only
+the course code, not your score or personal records. Opening a shared link
+shows the planner; it never launches a run without a player action.
+If clipboard permission is denied, the link can be selected and copied
+manually. Retry keeps the current seed. Route codes are versioned
+(`ER1` identifies this course-generation contract); daily routes are
+not a separate leaderboard.
+
+The planner also remembers your **32 most recently completed expedition
+courses** (including randomized courses). Revisit one from the recent-course
+selector and compare independent best distance, score and gate count. Results
+recognize strictly improved course records; ties do not set new records.
+Free paddle never changes course records, and pauses do not count as outings.
+As with global records, an expedition is counted once when it ends, is retried,
+returns to basecamp, or leaves the page, provided it travels more than one metre.
+Course history is local to this browser, with the existing session-only fallback
+if storage is blocked. A course link still contains only its seed.
+
+### Race your ghost
+
+After an Expedition of at least 20 metres, the game saves the actual kayak
+path as a personal ghost if it is the longest recorded outing on that course.
+Retry the same route to race a translucent blue kayak; the HUD compares
+your distance with the recording at the same **simulation time**, so pausing
+does not advance it. The ghost never collides, scores, collects pickups or
+changes the current. When paths overlap, its model fades to keep the live
+kayak readable. Free paddle neither displays nor records ghosts.
+
+The recorder samples at 5 Hz and interpolates between samples. It stores
+the first five minutes of a run and the full final distance; longer traces
+end with **Trace ended**, not a fabricated finish. Up to four most recently
+saved course ghosts are retained locally (with a session fallback if
+storage is blocked). Ties and shorter outings do not replace an existing
+ghost. Records established before ghost recording cannot be reconstructed.
+Disable **Personal ghost** in Settings to hide the rival and its pace HUD;
+recording continues locally so you can enable it again. Route links never
+include recordings or scores.
+
+### River Trials
+
+Select **Trials** from basecamp for three finite, fixed-seed challenges:
+
+| Trial | Finish | Bronze | Silver | Gold |
+| --- | ---: | --- | --- | --- |
+| First Descent | 330 m | Finish | 65% hull | 90% hull |
+| Thread the Needle | 550 m | 2 linked gates | 4 linked gates | 5 linked gates |
+| Race the Current | 660 m | 60 s | 46 s | 40 s |
+
+Survive the finish to qualify for a medal. The gate trial uses your longest
+unbroken gate streak (a miss or hit resets the current streak). The time
+trial compares elapsed simulation time and automatically saves its fastest
+completed run as a separate ghost; ordinary expedition ghosts do not replace
+it. All trials use the normal Expedition physics, damage and scoring.
+The finish is evaluated at the first simulation substep crossing the marked
+finish line. Wrecks count as attempts but never award medals; abandoned runs
+do not count. Trial bests and medals do not change endless-mode scores,
+course records or expedition ghosts. Field journal discoveries still count.
+Progress stays in this browser with the same session fallback.
 
 ## Graphics and sound
 
@@ -73,6 +180,7 @@ Vite uses relative asset URLs (`base: './'`), so the build works under `/Endless
 ## Inside the project
 
 - [Design and production plan](docs/DESIGN.md)
+- [Living River expansion plan and verification](docs/LIVING_RIVER.md)
 - [Technical architecture and extension guide](TECHNICAL.md)
 - `src/game/`: deterministic simulation, course generation, soundscape, and persistence.
 - `src/render/`: Three.js terrain, reflective water, kayak, atmosphere, props, and particles.

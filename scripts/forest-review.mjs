@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 const waterReview=process.argv.includes('--water');
 const horizonReview=process.argv.includes('--horizon');
-const review=horizonReview?'horizon':waterReview?'water':'forest',views=horizonReview?['alpine','gorge','amber','balanced','low','depth','transmittance','clear']:waterReview?['calm','rapids','shallows','balanced','low']:['gallery','river','amber'];
+const review=horizonReview?'horizon':waterReview?'water':'forest',views=horizonReview?['alpine','gorge','amber','balanced','low','depth','transmittance','clear','motion']:waterReview?['calm','rapids','breaker','shallows','shore','eddy','turn','balanced','low']:['gallery','river','amber'];
 const output=review+'-review-output',page='/tools/'+review+'-review.html',readyKey=horizonReview?'__horizonReview':waterReview?'__waterReview':'__forestReview';
 const port=4176,profile=await mkdtemp(join(tmpdir(),'rapids-'+review+'-'));
 const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:['ignore','pipe','pipe']});
@@ -56,8 +56,26 @@ try{
     },90000,view+' render');
     if(!result.ready||errors.length)throw Error(view+': '+JSON.stringify({result,errors}));
     if(!Number.isFinite(result.triangles)||result.triangles<=0)throw Error(view+' rendered no triangles');
-    if(waterReview&&result.reflection!==(view==='low'?0:1))throw Error('Unexpected reflection mode: '+JSON.stringify(result));
+    if(waterReview){
+      if(result.reflection!==(view==='low'?0:1))throw Error('Unexpected reflection mode: '+JSON.stringify(result));
+      if(!Number.isInteger(result.crestCount)||result.crestCount<=0)throw Error('Missing 3D whitewater in '+view);
+      if(!Number.isInteger(result.foamRibbonCount)||result.foamRibbonCount<=0)throw Error('Missing flow-bound foam ribbons');
+      if(!Number.isInteger(result.bankRibbonCount)||result.bankRibbonCount<=0)throw Error('Missing shoreline swash');
+      if(!Number.isInteger(result.eddyRibbonCount)||(view==='eddy'&&result.eddyRibbonCount<2))throw Error('Missing rock-lee eddies in '+view);
+      if(result.foamRibbonCount>112)throw Error('Foam instance budget exceeded');
+      if(!Number.isInteger(result.reflectionCaptures))throw Error('Missing reflection diagnostics');
+      if(view==='low'&&result.reflectionCaptures!==0)throw Error('Low quality must skip planar reflections');
+      if(view==='balanced'&&result.reflectionCaptures>2)throw Error('Balanced reflection caching regressed');
+      if(view!=='balanced'&&view!=='low'&&result.reflectionCaptures>3)throw Error('High reflection caching regressed');
+    }
+    if(horizonReview){
+      if(!Number.isInteger(result.horizonChunks)||result.horizonChunks<30||result.horizonChunks>42)throw Error('Invalid horizon coverage: '+JSON.stringify(result));
+      if(result.mountainRegions!==10||!result.contiguous||!result.anchored)throw Error('Horizon streaming invariant failed: '+JSON.stringify(result));
+      if(result.mode!==(['depth','transmittance','clear'].includes(view)?view:'beauty'))throw Error('Unexpected diagnostic mode');
+      if(view==='motion'&&result.crossings<3)throw Error('Motion did not exercise multiple chunk boundaries');
+    }
     const screenshot=await send('Page.captureScreenshot',{format:'png',fromSurface:true});
+    if(errors.length)throw Error(view+': '+JSON.stringify(errors));
     await writeFile(output+'/'+view+'.png',Buffer.from(screenshot.data,'base64'));
     console.log(review.toUpperCase()+'_RENDER '+JSON.stringify(result));
     {

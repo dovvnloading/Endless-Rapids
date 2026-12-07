@@ -22,9 +22,10 @@ export function aerialTransmittance(origin,target,settings=AERIAL_DEFAULTS){
   const d=Math.hypot(tx-x,ty-y,tz-z);
   if(d<=settings.clearRange)return 1;
   const y0=Math.max(-1,y+(ty-y)*settings.clearRange/d),y1=Math.max(-1,ty);
-  const q=(y1-y0)*settings.falloff;
-  const average=Math.abs(q)<.001?1-q*.5+q*q/6:(1-Math.exp(-q))/q;
-  const tau=(d-settings.clearRange)*(settings.air+settings.valley*Math.exp(-y0*settings.falloff)*average);
+  // Integrate from the lower endpoint to avoid overflow on steep descending rays.
+  const q=Math.abs(y1-y0)*settings.falloff;
+  const average=q<.001?1-q*.5+q*q/6:-Math.expm1(-q)/q;
+  const tau=(d-settings.clearRange)*(settings.air+settings.valley*Math.exp(-Math.min(y0,y1)*settings.falloff)*average);
   const t=Math.max(0,Math.min(1,(d-1000)/(HORIZON_DISTANCE-1000)));
   return Math.exp(-Math.max(0,tau))*(1-t*t*(3-2*t)*Math.exp(-Math.max(0,ty)*.09));
 }
@@ -53,9 +54,9 @@ float aerialTransmission(vec3 eye,vec3 target){
   float y0=max(-1.0,mix(origin.y,target.y,start));
   float y1=max(-1.0,target.y);
   float falloff=uAerialDensity.z;
-  float q=(y1-y0)*falloff;
-  float average=abs(q)<.001?1.0-q*.5+q*q/6.0:(1.0-exp(-q))/q;
-  float tau=(d-${AERIAL_DEFAULTS.clearRange.toFixed(1)})*(uAerialDensity.x+uAerialDensity.y*exp(-y0*falloff)*average);
+  float q=abs(y1-y0)*falloff;
+  float average=q<.001?1.0-q*.5+q*q/6.0:(1.0-exp(-q))/q;
+  float tau=(d-${AERIAL_DEFAULTS.clearRange.toFixed(1)})*(uAerialDensity.x+uAerialDensity.y*exp(-min(y0,y1)*falloff)*average);
   // The last subpixel-height valley floor converges into the sky, while
   // high ridgelines remain visible; no alpha fade or flat screen-space strip.
   float terminal=smoothstep(1000.0,${HORIZON_DISTANCE.toFixed(1)},d)*exp(-max(0.0,target.y)*.09);
@@ -72,9 +73,12 @@ vec3 applyAerial(vec3 radiance,vec3 eye,vec3 target){
 }
 `;
 
+const aerialMaterials=new WeakSet();
+
 // Compose with tree wind and other shader hooks; never modify depth materials.
 export function attachAerialPerspective(material,uniforms){
-  if(material.userData.aerialPerspective)return material;
+  if(aerialMaterials.has(material))return material;
+  aerialMaterials.add(material);
   const original=material.onBeforeCompile,key=material.customProgramCacheKey();
   material.fog=false;
   material.onBeforeCompile=function(shader,renderer){
@@ -91,4 +95,15 @@ export function attachAerialPerspective(material,uniforms){
   };
   material.customProgramCacheKey=()=>key+'|aerial-v1';
   material.userData.aerialPerspective=true;material.needsUpdate=true;return material;
+}
+
+/** Attach once to supported visible materials, including multi-material meshes. */
+export function attachAerialToObject(root,uniforms){
+  if(!uniforms)return root;
+  root.traverse(node=>{
+    for(const material of Array.isArray(node.material)?node.material:[node.material]){
+      if(material&&(material.isMeshStandardMaterial||material.isMeshBasicMaterial||material.isLineBasicMaterial))attachAerialPerspective(material,uniforms);
+    }
+  });
+  return root;
 }

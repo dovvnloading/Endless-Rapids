@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { random, riverCenter } from '../game/river.js';
-import { aerialGLSL, createAerialUniforms } from './aerial-perspective.js';
+import { aerialGLSL, createAerialUniforms, attachAerialPerspective } from './aerial-perspective.js';
 
 const skyFragment = /* glsl */`
 varying vec3 vDirection;
@@ -88,6 +88,7 @@ export class Atmosphere {
     birdGeometry.setAttribute('position',new THREE.Float32BufferAttribute([-1,0,0,-.2,.13,0,0,0,0,.2,.13,0,1,0,0],3));
     this.birds=Array.from({length:7},(_,i)=>{
       const bird=new THREE.Line(birdGeometry,new THREE.LineBasicMaterial({color:0x334c4c,transparent:true,opacity:.65}));
+      attachAerialPerspective(bird.material,this.aerialUniforms);
       bird.userData={index:i};scene.add(bird);return bird;
     });
   }
@@ -107,5 +108,5 @@ export class Atmosphere {
     });
   }
   setQuality(quality) {this.mist.visible=quality!=='low';}
-  dispose(){ this.sky.geometry.dispose();this.sky.material.dispose();this.cloudTexture.dispose();this.mistTexture.dispose(); for(const s of this.mist.children)s.material.dispose();for(const b of this.birds)b.material.dispose();this.birds[0]?.geometry.dispose(); }
+  dispose(){ this.scene.remove(this.sky,this.mist,...this.birds);this.sky.geometry.dispose();this.sky.material.dispose();this.cloudTexture.dispose();this.mistTexture.dispose(); for(const s of this.mist.children)s.material.dispose();for(const b of this.birds)b.material.dispose();this.birds[0]?.geometry.dispose(); }
 }

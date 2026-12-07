@@ -8,6 +8,7 @@ Endless Rapids is a static browser game. Three.js renders the world; Vite bundle
 | --- | --- |
 | `src/main.js` | Application state, input, frame loop, pause/resume, settings, and integration |
 | `src/game/simulation.js` | Movement, resource use, streamed course, collisions, scoring, and run events |
+| `src/game/encounters.js` | Deterministic river-life catalog, scene placement, reactions, streaming and sighting events |
 | `src/game/river.js` | Shared river centerline and half-width, deterministic random source, interpolation, and biomes |
 | `src/game/persistence.js` | Versioned settings and personal records, validation, and storage fallback |
 | `src/game/audio.js` | Gesture-started procedural ambience and event sounds |
@@ -16,8 +17,12 @@ Endless Rapids is a static browser game. Three.js renders the world; Vite bundle
 | `src/render/water.js` | Channel ribbon, depth-dependent refraction, owned HDR reflection, foam, obstacle wakes, and current-advected kayak wake |
 | `src/render/water-field.js` | Shared CPU/GPU wave field, intersecting hydraulic tongues, and analytic channel depth |
 | `src/render/water-textures.js` | Deterministic, seamless gravel, ripple, and cellular foam textures |
+| `src/render/hydraulics-texture.js` | Shared, periodic, seeded hydraulic jump height, slopes, and breakup masks baked into an RGBA atlas |
+| `src/render/whitewater-crests.js` | Instanced, torn three-dimensional breaking foam lips and splash source locations |
+| `src/render/foam-ribbons.js` | Flow-following shoreline foam ribbons and paired obstacle recirculation trails |
 | `src/render/kayak.js` | Detailed kayak, paddler, rigging, paddle, and their animation |
 | `src/render/props.js` | Rendered obstacles, gates, and pickups |
+| `src/render/river-life.js` | Bank inhabitants, wildlife, landmarks, folklore scenes and procedural animation |
 | `src/render/particles.js` | Spray, wake particles, and event bursts |
 | `src/render/atmosphere.js` | Procedural sky, generated cloud field, mist, and distant birds |
 | `src/ui/interface.js`, `src/ui/style.css` | Menus, HUD, dialogs, results, event feedback, and touch controls |
@@ -29,6 +34,26 @@ The river advances along **+Z**. **X** spans the river and **Y** is height, with
 The simulation divides a rendered frame into substeps no larger than 1/120 second. It accepts at most 0.25 seconds at once, preventing a restored or stalled tab from teleporting the craft through an obstacle. Invalid frame durations do nothing. Pause is handled by the application withholding simulation steps.
 
 `step(dt, { steer, boost, brake })` updates the same public `state` object. Steering is normalized to −1…1. Lateral inertia and speed use exponential damping. Current carries the boat through river bends, while player steering changes its lateral position. Bracing reduces speed and increases stamina recovery; surge trades stamina for speed. Exhaustion requires releasing the surge input before another activation.
+
+## Controller input
+
+`src/game/controller.js` is a DOM-independent standard Gamepad API adapter. The
+application polls visible, focused frames (including menus and pause), combines
+screen-relative analog or D-pad steering with the existing keyboard/touch
+controls, and forwards the same simulation input contract. Explicit keyboard or
+pointer steering wins over analog steering; brace retains its existing priority
+over surge. Triggers use a half-press threshold, steering removes an 18% dead
+zone and progressively scales the remainder.
+
+The first controller to deliver deliberate input after a neutral sample owns the
+session. Other devices cannot silently take over. A missing or replaced owner
+produces a one-frame disconnect signal and pauses a playing outing. Screen and
+focus transitions discard held inputs until a neutral sample, retaining device
+ownership. Menu actions are rising-edge driven; a held button cannot confirm
+twice, and the launch/resume frame does not advance gameplay. The UI retains
+native focus and uses its existing action handlers and settings events. Only
+standard-mapped devices are accepted; blocked or absent APIs fall back to the
+keyboard and pointer.
 
 ## Course generation and fairness
 
@@ -48,11 +73,48 @@ Distance produces a small continuous score. A gate crossing adds 150 points, or 
 
 Competitive records use expedition results. A free-paddle session increases the outing count but does not replace expedition distance, score, or gate records.
 
+## Living River encounters
+
+`RiverEncounters` runs alongside the simulation and never modifies it. Its
+independent seeded stream places one scene in each 180-metre sector. A weighted
+shuffle favors the local biome while retaining all eight ordinary scene types
+in a 1.8 km chapter. The opening scene is an angler at 70–94 metres. Each chapter
+includes a Bigfoot opportunity and oversized tracks one sector earlier on the
+same bank; the first opportunity is approximately 1.34–1.54 km downstream.
+
+`update(state, dt, { discover })` streams at most three visible sites and four
+cached sector candidates. It exposes `sites`, `count`, `counts`, and
+`consumeEvents()`. A `sighting` event includes a catalog kind, stable site ID,
+position, bank, and observation distance. Observation starts 60 metres ahead and
+ends eight metres behind. Reactions advance monotonically with approach, from
+90 metres ahead through 20 metres behind. A bounded event queue and a retirement
+frontier prevent endless growth and duplicate observations after a debug rewind.
+Resetting to the same seed reproduces the outing.
+
+The title scene uses a separate director with discovery disabled. The application
+updates the active director only while playing; pause and results freeze scenery.
+Sightings save immediately to the journal and update the outing count before any
+end-of-run summary. There are no score rewards, collision bodies, or bank-approach
+requirements. Audio cues use the screen-relative bank for optional stereo panning.
+
+`RiverWorld.setEncounters()` makes small clearings around active scenes. Shared
+`shoreline()` and `landHeight()` functions ground models in the rendered terrain.
+Only affected terrain chunks are rebuilt when a scene enters or leaves; animation
+does not rebuild terrain. Cleared rocks still consume their original random
+values, preserving the rest of the seeded landscape. Every graphics preset keeps
+the same scene locations and core characters.
+
+Open `/tools/living-river-review.html` from the development server to inspect each
+encounter, its reaction stages, both scene and kayak cameras, and each graphics
+preset. `node scripts/living-river-review.mjs` captures real WebGL views and runs
+journal interaction checks with Chrome. The Living River CI workflow uploads
+screenshots for review; software-renderer screenshots are not device FPS benchmarks.
+
 ## Rendering approach
 
 The visual direction combines natural water and atmospheric light with fine, stepped voxel surfaces. Terrain and foliage use instanced geometry to share mesh data across many visible details. World chunks stream around the current river position. A continuous coarse valley extends the banks and inexpensive instanced forest to 1.44 km, with deterministic world-anchored near and far mountain regions. Shared bank cross-sections and normals keep the detailed/coarse boundary connected.
 
-The river follows its curved channel with a density-graded mesh. The shared CPU/GPU wave field combines traveling waves and two meandering hydraulic tongues, so the kayak and spray follow the same displaced surface. A locally generated ripple/foam texture and a gravel texture support depth-dependent refraction through an analytic riverbed; absorption progressively hides the gravel in the deep channel. An owned, aspect-correct planar reflection target uses HDR where supported, Schlick Fresnel and GGX sun glints, with a sky fallback at low quality. Multiscale advection, broken wave caps, bank and obstacle foam, and a bounded current-advected kayak trajectory produce the wake. A separate small generated cloud texture supplies the slowly drifting sky. Warm directional light, hemisphere fill, soft shadows, shared linear-HDR analytical aerial perspective, filmic tone mapping, and restrained bloom unify the scene. Height-dependent scattering integrates valley moisture and aerial haze along the view ray, with a shared sky/reflection palette and a preserved near field. Mirrored camera rays begin at their water intersection. Far water smoothly reduces displacement, foam and high-frequency shading before extending as an inexpensive surface to the valley horizon.
+The river follows its curved channel with a density-graded mesh. A shared baked hydraulic atlas supplies spatially localized pressure-jump packets so standing breakers are no longer long repeating cosine bands; the CPU kayak height field and GPU displaced mesh sample the same quantized data. Four water contact samples give the kayak damped heave, pitch and roll. Breaking lips are additional deterministic, flowing three-dimensional foam geometry, drawn outside planar reflections, and their localized locations seed splash particles. A separate instanced ribbon layer follows each curved bank and the downstream lees of rocks; the base shader adds short-lived spiral eddies and broken swash pockets. Soft spray haze lifts selectively from steep breakers, rather than appearing everywhere. The shared CPU/GPU wave field combines traveling waves and two meandering hydraulic tongues, so the kayak and spray follow the same displaced surface. A locally generated ripple/foam texture and a gravel texture support depth-dependent refraction through an analytic riverbed; absorption progressively hides the gravel in the deep channel. An owned, aspect-correct planar reflection target uses HDR where supported, Schlick Fresnel and GGX sun glints, with a sky fallback at low quality. On high/balanced presets its world-projected reflection is cached for two/three frames and refreshed immediately after large camera movement, rotation, or a new run. Multiscale advection, broken wave caps, bank and obstacle foam, and a bounded current-advected kayak trajectory produce the wake. A separate small generated cloud texture supplies the slowly drifting sky. Warm directional light, hemisphere fill, soft shadows, shared linear-HDR analytical aerial perspective, filmic tone mapping, and restrained bloom unify the scene. Height-dependent scattering integrates valley moisture and aerial haze along the view ray, with a shared sky/reflection palette and preserved near field. Mirrored camera rays begin at their water intersection. Far water smoothly reduces displacement, foam and high-frequency shading before extending to the valley horizon.
 
 Graphics presets adjust resolution, water tessellation, reflection target resolution or availability, and scenery cost. The renderer also lowers internal resolution after sustained slow frames. This is a cost-control mechanism, not a guaranteed frame-rate target: GPU capability, browser driver, display resolution, and thermal throttling still matter. The low preset disables shadow, bloom, and live planar reflection passes while retaining the animated river surface, foam, spray, and game behavior. Only nearby terrain chunks cast shadows. The paused scene is redrawn only when its view or graphics settings change.
 
@@ -64,7 +126,30 @@ The game safely continues when Web Audio is missing or context creation/resumpti
 
 ## Persistence
 
-Storage keys are `endless-rapids.settings.v1` and `endless-rapids.records.v1`. Each stores a JSON envelope with `version: 1` and `value`.
+Storage keys are `endless-rapids.settings.v1`, `endless-rapids.records.v1`, and
+`endless-rapids.journal.v1`. Each stores a JSON envelope with `version: 1` and `value`.
+The journal stores catalog kinds with bounded counts and first/latest observation
+distances; it derives the total and discovered-entry count. Arbitrary saved text
+and unknown kinds are discarded. Journal persistence is separate from scores and
+is available in both game modes. Returned nested journal entries do not share
+mutable data with the fallback cache.
+
+The ER1 route features add independent `route-records.er1.v1`, `ghosts.er1.v1`,
+`trials.er1.v1`, and `trial-ghost.er1.v1` keys with the same `endless-rapids.` prefix
+and envelope. `routes.js` canonicalizes unsigned 32-bit course codes, computes the
+UTC daily seed, and previews real generated objects. Route records retain the 32
+most recently completed Expedition courses; ghost storage retains four recordings
+of at most 1,501 integer pose samples each. `ghost.js` validates and interpolates
+poses in simulation time; the renderer owns a visual-only `GhostKayak`.
+`trials.js` defines three immutable fixed-seed courses, calculates medal thresholds,
+and evaluates terminal states. `Simulation.step` accepts an optional finish distance
+and stops at the first crossing substep. Trial records and the fastest time-trial
+ghost are separate from all endless-mode competitive records. The `TrialFinish`
+landmark does not change the simulation or collide with the player. The UI owns
+course selection, trial progress, and medal presentation; main owns once-only
+outing finalization and mode transitions. A paused or abandoned trial never earns
+a medal. ER1 course codes and trial IDs are stable contracts: incompatible changes
+require new versioned identifiers, not silent reuse.
 
 Only recognized fields survive validation. Numbers must be finite and are bounded; counters are integerized. Unsupported schema versions fall back safely. A storage access denial or quota failure cannot stop play. Unsaved data stays in memory for the current session, including the case where reads succeed but writes fail. Browser records are local conveniences, not authenticated leaderboard entries.
 
@@ -76,10 +161,16 @@ Use the committed lockfile with `npm ci`. `npm run build` emits static files to 
 
 `npm test` uses Node's built-in runner. The tests check deterministic generation, navigable obstacle placement over many river sections, bounded streaming, render-step consistency, sprint recovery, gate scoring, invulnerability, full-length log collisions, near misses, pickups, terminal game-over behavior, biome events, and safe audio fallback. Persistence checks cover corrupted storage, schema mismatch, field validation, independent records, free-paddle behavior, denied access, and quota failures.
 
+The real Chrome/WebGL review (`node scripts/living-river-review.mjs --routes-only`
+or `--trials-only`) exercises course import, ghost playback, finite trial finishes,
+medal persistence, true document reload, and replay after reload. The default
+review exercises wildlife, journal and controller integration. All three modes
+capture screenshots and JSON diagnostics as CI artifacts.
+
 Browser playtesting remains necessary for shader compilation, real GPU appearance, sound, control feel, responsive layout, and deployment paths. Unit tests cannot establish those properties.
 
-When adding a new obstacle, implement its collision and bounds in the simulation first, keep its rendered extent consistent with those bounds, and preserve the generated safe corridor. When adding settings or records, update validation and schema handling together. When adding graphics effects, test both the reflection pass and the main camera: high and balanced water render the scene again and can amplify an otherwise modest effect's cost. For visual review, run the Vite development server and open `/tools/water-review.html`; its five views exercise deep water, rapids, gravel shelves, balanced and low. `node scripts/forest-review.mjs --water` captures those views through the real game renderer using headless Chrome. Screenshot checks and renderer submission statistics are not hardware frame-rate benchmarks.
+When adding a new obstacle, implement its collision and bounds in the simulation first, keep its rendered extent consistent with those bounds, and preserve the generated safe corridor. When adding settings or records, update validation and schema handling together. When adding graphics effects, test both the reflection pass and the main camera: high and balanced water render the scene again and can amplify an otherwise modest effect's cost. For visual review, run the Vite development server and open `/tools/water-review.html`; its nine views exercise deep water, rapids, close-up breakers, gravel shelves, bank swash, rock lees, curved wakes, balanced and low. `node scripts/forest-review.mjs --water` captures those views through the real game renderer using headless Chrome. Screenshot checks and renderer submission statistics are not hardware frame-rate benchmarks.
 
 ### Atmospheric horizon review
 
-Open `/tools/horizon-review.html` in the Vite dev server. Views cover all three biomes, high/balanced/low, linear view-depth (normalized to 1,440 m), atmospheric transmittance and a no-haze comparison; `?view=alpine&motion=1` traverses the streamed world. Debug values pass through display tone mapping and are visual aids rather than raw buffer readbacks. `node scripts/forest-review.mjs --horizon` captures these views in Chrome. Art coefficients in `src/render/aerial-perspective.js` are initial tuning targets; compare screenshots before merging, including water reflections and chunk motion.
+Open `/tools/horizon-review.html` in the Vite dev server. Views cover all three biomes, high/balanced/low, linear view-depth (normalized to 1,440 m), atmospheric transmittance and a no-haze comparison; `?view=alpine&motion=1` traverses the streamed world. Depth and transmittance disable filmic tone mapping and bloom; display color conversion and transparent overlays mean these remain visual aids rather than raw buffer readbacks. The deterministic `?view=motion` checkpoint crosses multiple chunk boundaries and validates terrain coverage and anchored mountain geometry. `node scripts/forest-review.mjs --horizon` captures these views in Chrome. Art coefficients in `src/render/aerial-perspective.js` are initial tuning targets; compare screenshots before merging, including water reflections and chunk motion.

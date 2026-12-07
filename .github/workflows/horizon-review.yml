@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - 'src/render/**'
+      - 'src/game/**'
+      - 'package*.json'
+      - 'vite.config.js'
       - 'tests/aerial-perspective.test.js'
       - 'tools/horizon-review.html'
       - 'scripts/forest-review.mjs'
@@ -22,7 +25,8 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm test
-      - name: Capture beauty, depth, transmittance and no-haze comparison
+      - run: npm run build
+      - name: Capture beauty, diagnostics and deterministic downstream motion
         run: node scripts/forest-review.mjs --horizon
       - name: Upload visual review
         uses: actions/upload-artifact@v4

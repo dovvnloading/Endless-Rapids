@@ -178,7 +178,7 @@ export class RiverAudio {
     }
   }
 
-  _tone(frequency, start, length, volume = 0.1, type = 'sine', endFrequency) {
+  _tone(frequency, start, length, volume = 0.1, type = 'sine', endFrequency, pan = 0) {
     if (!this.context || !this.effects) return;
     const oscillator = this.context.createOscillator();
     const gain = this.context.createGain();
@@ -189,13 +189,19 @@ export class RiverAudio {
     gain.gain.exponentialRampToValueAtTime(volume, start + Math.min(0.035, length * 0.15));
     gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
     oscillator.connect(gain);
-    gain.connect(this.effects);
+    const panner = pan && this.context.createStereoPanner ? this.context.createStereoPanner() : null;
+    if (panner) {
+      panner.pan.value = Math.max(-1, Math.min(1, pan));
+      gain.connect(panner);
+      panner.connect(this.effects);
+    } else gain.connect(this.effects);
     oscillator.start(start);
     oscillator.stop(start + length + 0.02);
     this.sources.add(oscillator);
     oscillator.onended = () => {
       oscillator.disconnect();
       gain.disconnect();
+      panner?.disconnect();
       this.sources.delete(oscillator);
     };
   }
@@ -229,10 +235,23 @@ export class RiverAudio {
     };
   }
 
-  play(type) {
+  play(type, detail = {}) {
     if (!this._started || !this.context || this.context.state !== 'running' || this.muted) return;
     const now = this.context.currentTime;
-    if (type === 'gate') {
+    if (type === 'sighting') {
+      // A quiet bank-local cue leaves the whitewater and navigation sounds clear.
+      const pan = detail.side === 1 ? -.55 : .55;
+      if (detail.kind === 'bigfoot' || detail.kind === 'tracks') {
+        this._tone(138, now, .16, .04, 'triangle', 72, pan);
+        this._tone(108, now + .34, .2, .027, 'triangle', 61, pan);
+      } else if (detail.kind === 'heron' || detail.kind === 'otters') {
+        this._tone(960, now, .17, .024, 'sine', 1420, pan);
+        this._tone(1280, now + .23, .24, .018, 'sine', 740, pan);
+      } else {
+        this._tone(659.25, now, .48, .024, 'sine', undefined, pan);
+        this._tone(880, now + .13, .65, .018, 'sine', undefined, pan);
+      }
+    } else if (type === 'gate') {
       this._tone(587.33, now, 0.62, 0.075);
       this._tone(880, now + 0.075, 0.8, 0.05);
       this._splash(0.045, 0.3, 1700);
