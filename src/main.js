@@ -4,6 +4,8 @@ import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-500.css';
 import '@fontsource/inter/latin-600.css';
 import { Interface } from './ui/interface.js';
+import { PhotoControls } from './ui/photo-mode.js';
+import { PhotoMode } from './game/photo-mode.js';
 import { Simulation, GAME } from './game/simulation.js';
 import { GhostRecorder, ghostRace, ghostSummary } from './game/ghost.js';
 import { getTrial, TIME_TRIAL, evaluateTrial } from './game/trials.js';
@@ -17,6 +19,7 @@ const canvas = document.getElementById('world');
 const audio = new RiverAudio();
 const keys = new Set();
 const controller = new ControllerInput();
+const photo = new PhotoMode();
 const menuSimulation = new Simulation({ seed: 21765, mode: 'zen' });
 const menuEncounters = new RiverEncounters({ seed: 21765 });
 let settings = loadSettings();
@@ -60,6 +63,7 @@ const ui = new Interface({
   getTrialGhostSummary: () => ghostSummary(loadTrialGhost()),
   getGhostSummaries: () => loadGhostSummaries(),
   onPause: () => pause(),
+  onPhoto: () => togglePhoto(),
   onResume: () => resume(),
   onRestart: () => restart(),
   onMenu: () => returnToMenu(),
@@ -67,6 +71,7 @@ const ui = new Interface({
   onMute: () => toggleMute(),
   onFullscreen: () => toggleFullscreen(),
 });
+const photoControls = new PhotoControls(ui.element, photo, { onExit: exitPhoto, onCapture: capturePhoto });
 ui.setSettings(settings);
 ui.setRecords(records);
 ui.setJournal(loadJournal());
@@ -85,6 +90,7 @@ function clearInput() {
 }
 
 function setScreen(next) {
+  if (next !== 'playing') exitPhoto();
   clearInput();
   screen = next;
   ui.setScreen(next);
@@ -132,6 +138,7 @@ function startTrial(id) {
 
 function startRun(mode = 'expedition', seed = freshSeed(), trialId = null) {
   if (!ready || (trialId !== null && !getTrial(trialId))) return;
+  exitPhoto();
   saveCurrentRun();
   activeTrial = getTrial(trialId);
   if (activeTrial) { mode = 'expedition'; seed = activeTrial.seed; }
@@ -153,6 +160,35 @@ function startRun(mode = 'expedition', seed = freshSeed(), trialId = null) {
   ui.updateGhost(settings.ghost ? ghostRace(ghostTrace, simulation.state) : null);
   void activateAudio('launch');
   ui.notify(activeTrial ? activeTrial.name : mode === 'zen' ? 'The river is yours.' : 'Find your line.', 'info');
+}
+
+function togglePhoto() {
+  if (photo.active) return exitPhoto();
+  if (!ready || !simulation || !photo.enter(screen, activeTrial)) {
+    if (screen === 'playing' && activeTrial) ui.notify('Photography is available outside River Trials.');
+    return;
+  }
+  clearInput();
+  renderer.setPhotoMode(photo);
+  photoControls.setActive(true);
+  photoControls.updateState(simulation.state);
+  canvas.focus({ preventScroll: true });
+}
+
+function exitPhoto() {
+  if (!photo.active) return;
+  photo.exit();
+  renderer?.setPhotoMode(null);
+  photoControls.setActive(false);
+  clearInput();
+  if (screen === 'playing') canvas.focus({ preventScroll: true });
+}
+
+async function capturePhoto() {
+  if (!photo.active || !renderer || !simulation) throw Error('Photography is not active');
+  const { seed, distance } = simulation.state;
+  const name = 'endless-rapids-' + seed + '-' + Math.floor(distance) + 'm-' + Date.now() + '.png';
+  return { blob: await renderer.capturePhoto(), name };
 }
 
 function pause() {
@@ -187,6 +223,7 @@ function returnToMenu() {
 
 function finishRun() {
   if (!simulation || screen !== 'playing') return;
+  exitPhoto();
   saveCurrentRun();
   screen = 'results';
   clearInput();
@@ -253,9 +290,33 @@ function isTextInput(target) {
 }
 
 const playKeys = new Set(['ArrowLeft', 'ArrowRight', 'ArrowDown', 'KeyA', 'KeyD', 'KeyS', 'Space', 'ShiftLeft', 'ShiftRight']);
+const photoAimKeys = new Set(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyA','KeyD','KeyW','KeyS']);
 window.addEventListener('keydown', event => {
-  if (event.metaKey || event.ctrlKey || event.altKey || isTextInput(event.target)) return;
-  if (ui.isDialogOpen) return; // Native dialog Escape and focus behavior stay intact.
+  if (event.metaKey || event.ctrlKey || event.altKey || ui.isDialogOpen) return;
+  if (photo.active) {
+    if (event.code === 'Escape' || event.code === 'KeyC' || event.code === 'KeyP') {
+      event.preventDefault();
+      if (!event.repeat) event.code === 'KeyP' ? pause() : exitPhoto();
+      return;
+    }
+    if (isTextInput(event.target)) return; // Native slider keyboard controls.
+    if (photoAimKeys.has(event.code)) { event.preventDefault(); keys.add(event.code); return; }
+    if (event.repeat) return;
+    if (event.code === 'Space' && !event.target.closest?.('button, a')) {
+      event.preventDefault(); void photoControls.capture();
+    } else if (event.code === 'KeyR') {
+      event.preventDefault(); photo.resetAim(); photoControls.syncSettings();
+    } else if (event.code === 'KeyJ') {
+      event.preventDefault(); ui.openJournal();
+    } else if (event.code === 'KeyM') {
+      event.preventDefault(); toggleMute();
+    } else if (event.code === 'KeyF') {
+      event.preventDefault(); void toggleFullscreen();
+    }
+    return;
+  }
+  if (isTextInput(event.target)) return;
+  // Native dialog Escape and focus behavior stay intact.
   if (playKeys.has(event.code) && screen === 'playing') {
     event.preventDefault();
     keys.add(event.code);
@@ -264,6 +325,9 @@ window.addEventListener('keydown', event => {
   if (event.code === 'Escape' || event.code === 'KeyP') {
     if (screen === 'playing') { event.preventDefault(); pause(); }
     else if (screen === 'paused') { event.preventDefault(); resume(); }
+  } else if (event.code === 'KeyC' && screen === 'playing') {
+    event.preventDefault();
+    togglePhoto();
   } else if (event.code === 'KeyM') {
     event.preventDefault();
     toggleMute();
@@ -302,6 +366,7 @@ window.addEventListener('focus', () => {
   if (screen === 'menu' && audio.context && !document.hidden) void activateAudio();
 });
 window.addEventListener('pagehide', () => {
+  exitPhoto();
   saveCurrentRun();
   clearInput();
   if (audio.context?.state === 'running') void audio.context.suspend().catch(() => {});
@@ -361,7 +426,16 @@ function handleController() {
     return input;
   }
   if (screen === 'playing') {
-    if (actions.includes('pause') || actions.includes('back')) pause();
+    if (photo.active) {
+      if (actions.includes('pause')) pause();
+      else if (actions.includes('back') || actions.includes('photo')) exitPhoto();
+      else if (actions.includes('journal')) ui.openJournal();
+      else if (actions.includes('confirm')) void photoControls.capture();
+      else if (actions.includes('up') || actions.includes('down')) {
+        photo.set('fov', photo.fov + (actions.includes('up') ? -3 : 3)); photoControls.syncSettings();
+      }
+    } else if (actions.includes('pause') || actions.includes('back')) pause();
+    else if (actions.includes('photo')) togglePhoto();
     else if (actions.includes('journal')) ui.openJournal();
   } else if (screen === 'paused' && (actions.includes('pause') || actions.includes('back'))) {
     resume();
@@ -384,10 +458,12 @@ function stepFrame(now) {
   previousTime = now;
   if (document.hidden) return;
   // Poll even while paused or in menus; never process input from an unfocused tab.
-  const priorScreen = screen;
+  const priorScreen = screen, priorPhoto = photo.active;
   const padInput = document.hasFocus() ? handleController() : { steer: 0, boost: false, brake: false };
   // The action which launches/resumes must never also surge or steer the boat.
-  const paddlingInput = screen === priorScreen ? padInput : { steer: 0, boost: false, brake: false };
+  const sameMode = screen === priorScreen && photo.active === priorPhoto;
+  const paddlingInput = sameMode ? padInput : { steer: 0, boost: false, brake: false };
+  const runDt = sameMode ? photo.simulationDelta(dt) : 0;
   averageFrameTime += (Math.min(realDt, .5) - averageFrameTime) * .04;
   averageFPS = 1 / Math.max(averageFrameTime, 1 / 240);
 
@@ -406,9 +482,16 @@ function stepFrame(now) {
     if (screen === 'playing') {
       // Looking along +Z reverses world X on screen. A and a leftward drag
       // therefore add world X, while D and rightward drag subtract world X.
-      simulation.step(screen === priorScreen ? dt : 0, mergePaddlingInput(keys, ui.touchInputs, paddlingInput), activeTrial?.distance ?? Infinity);
+      if (photo.active) {
+        // View controls run in real time while the river advances slowly.
+        const horizontal = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
+        const vertical = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown'));
+        photo.aim(clamp(horizontal + (paddlingInput.lookX || 0), -1, 1) * dt * 1.4,
+          clamp(vertical - (paddlingInput.lookY || 0), -1, 1) * dt * 1.25);
+      }
+      simulation.step(runDt, photo.active ? {} : mergePaddlingInput(keys, ui.touchInputs, paddlingInput), activeTrial?.distance ?? Infinity);
       ghostRecorder?.observe(simulation.state);
-      encounters.update(simulation.state, screen === priorScreen ? dt : 0);
+      encounters.update(simulation.state, runDt);
       handleSightings();
       handleEvents();
       if (screen === 'playing' && activeTrial && evaluateTrial(activeTrial, simulation.state)) finishRun();
@@ -416,6 +499,7 @@ function stepFrame(now) {
       if (hudClock >= 1 / 16) {
         ui.update(simulation.state);
         ui.updateGhost(settings.ghost ? ghostRace(ghostTrace, simulation.state) : null);
+        if (photo.active) photoControls.updateState(simulation.state);
         hudClock = 0;
       }
     }
@@ -425,7 +509,7 @@ function stepFrame(now) {
   }
 
   const rival = settings.ghost && (screen === 'playing' || screen === 'paused') ? ghostRace(ghostTrace, visibleState) : null;
-  renderer.update(screen === 'paused' || screen === 'results' ? 0 : dt, visibleState, objects, screen, realDt, visibleEncounters, rival?.pose ?? null, activeTrial?.distance ?? null);
+  renderer.update(screen === 'paused' || screen === 'results' ? 0 : photo.simulationDelta(dt), visibleState, objects, screen, realDt, visibleEncounters, rival?.pose ?? null, activeTrial?.distance ?? null);
   audio.update({ ...visibleState, mode: screen === 'menu' ? 'menu' : visibleState.mode, paused: screen === 'paused' || screen === 'results' }, dt);
   if (statsPanel && !statsPanel.hidden) {
     statsClock += dt;
@@ -467,7 +551,8 @@ Object.defineProperty(window, '__ENDLESS_RAPIDS__', {
   configurable: true,
   value: Object.freeze({
     version: '1.1.0',
-    getState: () => ({ screen, ready, trialId: activeTrial?.id ?? null, ...(simulation ? { ...simulation.state } : { ...menuSimulation.state }) }),
+    getPhotoState: () => photo.snapshot(),
+    getState: () => ({ screen, ready, photoMode: photo.active, trialId: activeTrial?.id ?? null, ...(simulation ? { ...simulation.state } : { ...menuSimulation.state }) }),
     getStats: () => renderer ? { ...renderer.getStats(), fps: Math.round(averageFPS), quality: settings.quality } : null,
     getEncounters: () => (screen === 'menu' ? menuEncounters : encounters)?.sites.map(site => ({ ...site })) ?? [],
     getJournal: () => loadJournal(),

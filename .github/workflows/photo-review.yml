@@ -1,0 +1,32 @@
+name: River photography review
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/photo-mode.test.js'
+      - 'scripts/living-river-review.mjs'
+      - '.github/workflows/photo-review.yml'
+      - 'package*.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  photography:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: node scripts/living-river-review.mjs --photo-only
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-mode-review
+          path: photo-review-output/
+          if-no-files-found: warn

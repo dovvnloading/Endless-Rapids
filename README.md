@@ -19,6 +19,7 @@ Choose **Expedition** for an endless score chase, or **Free paddle** to explore 
 | Brace / slow down | Hold **S** or **Down** |
 | Pause / resume | **Esc** or **P** |
 | Open field journal / pause | **J**, or the book icon |
+| River photography | **C**, or the camera icon while paddling |
 | Toggle sound | **M** |
 | Fullscreen | **F** |
 
@@ -35,10 +36,27 @@ Connect a standard-mapped gamepad (such as an Xbox or DualShock/DualSense contro
 | Brace | LT / L2 or left face button (X / Square) |
 | Pause / resume | Menu / Options or right face button (B / Circle) |
 | Field journal | Top face button (Y / Triangle) |
+| Photography | LB / L1; right stick to aim, A / Cross to capture, B / Circle to return |
 | Menus | D-pad to move focus, A / Cross to select, B / Circle to close dialogs |
 | Settings | D-pad up / down to move focus, left / right to change a selected option |
 
 Steering has a small drift dead zone and a progressive response for fine lines. Keyboard and touch steering still work while a controller is active. A disconnected active controller pauses an outing; reconnect and release the controls before resuming. Gamepad support depends on the browser's standard mapping; unrecognized devices are ignored safely. Fullscreen and audio may still require a native browser gesture.
+
+### River photography
+
+Press **C** or tap the camera icon during Expedition or Free paddle. The
+river and kayak keep moving at **8% speed** while the viewfinder is open.
+Drag to aim, or use WASD, arrow keys or the controller's right stick. Zoom
+with the focal-view slider or mouse wheel, and adjust camera height,
+exposure and lens glow. The camera stays with the kayak and looks within
+the streamed forward valley.
+
+Press **Space**, tap the shutter, or use A / Cross to capture a HUD-free PNG.
+The session contact sheet keeps the last eight shots; use **Save PNG** to
+keep a photo on your device. Press **C**, **Esc**, the Back to river button
+or B / Circle to return to full-speed paddling. Photography is unavailable
+during River Trials to keep medal times comparable. Normal Expedition
+hazards still apply in slow motion; use Free paddle for a safer photo outing.
 
 ### Read the river
 

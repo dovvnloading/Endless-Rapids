@@ -6,9 +6,10 @@ import { mkdtemp, readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+const photoOnly = process.argv.includes('--photo-only');
 const routesOnly = process.argv.includes('--routes-only');
 const trialsOnly = process.argv.includes('--trials-only');
-const output = trialsOnly ? 'trials-review-output' : routesOnly ? 'route-review-output' : 'living-river-review-output';
+const output = photoOnly ? 'photo-review-output' : trialsOnly ? 'trials-review-output' : routesOnly ? 'route-review-output' : 'living-river-review-output';
 const port = 4177;
 const origin = `http://127.0.0.1:${port}`;
 const deadline = Date.now() + (trialsOnly ? 10.5 : 9) * 60 * 1000;
@@ -204,7 +205,92 @@ try {
   await send('Log.enable');
   await setViewport(1440, 900);
 
-  if (trialsOnly) {
+  if (photoOnly) {
+    stage='photography-start';
+    await send('Page.navigate',{url:origin+'/favicon.svg'});
+    await until(()=>evaluate('location.origin === '+JSON.stringify(origin)),10000,'same-origin fixture');
+    await evaluate("localStorage.setItem('endless-rapids.settings.v1', JSON.stringify({version:1,value:{quality:'balanced',volume:0,muted:true,shake:false}}))");
+    await setViewport(960,640);
+    await send('Page.navigate',{url:origin+'/'});
+    const state=()=>evaluate('window.__ENDLESS_RAPIDS__?.getState()');
+    const photo=()=>evaluate('window.__ENDLESS_RAPIDS__.getPhotoState()');
+    const stats=()=>evaluate('window.__ENDLESS_RAPIDS__.getStats()');
+    await until(async()=> (await state())?.ready,60000,'photo app startup');
+    await click('.menu-screen [data-action="zen"]');
+    await until(async()=> (await state()).screen==='playing',15000,'free paddle launch');
+    await click('[data-action="photo"]');
+    assert.equal((await photo()).active,true);
+    assert.equal((await photo()).timeScale,.08);
+    await until(async()=> (await stats()).photoLensEnabled,15000,'photographic post-processing');
+    const start=await state();
+    await until(async()=> (await state()).distance>start.distance+.25,45000,'slow but nonzero downstream motion');
+    assert.ok((await state()).elapsed>start.elapsed);
+    stage='photography-aim';
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',x:420,y:260,button:'left',buttons:1,clickCount:1});
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:520,y:145,button:'left',buttons:1});
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:520,y:145,button:'left',buttons:0,clickCount:1});
+    await until(async()=>{const p=await photo();return p.yaw>.35&&p.pitch>.25;},15000,'aim toward the sun');
+    await capture('photo-viewfinder',{photo:await photo(),stats:await stats()});
+    stage='photography-export';
+    async function exportShot(name){
+      const result=await evaluate(`(async()=>{
+        const save=document.querySelector('[data-photo-save]');
+        const blob=await (await fetch(save.href)).blob();
+        const bitmap=await createImageBitmap(blob);
+        const sample=document.createElement('canvas');sample.width=16;sample.height=16;
+        const ctx=sample.getContext('2d');ctx.drawImage(bitmap,0,0,16,16);
+        const pixels=ctx.getImageData(0,0,16,16).data;
+        let min=255,max=0;
+        for(let i=0;i<pixels.length;i+=4){const l=(pixels[i]+pixels[i+1]+pixels[i+2])/3;min=Math.min(min,l);max=Math.max(max,l);}
+        const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});
+        const info={width:bitmap.width,height:bitmap.height,type:blob.type,size:blob.size,min,max,filename:save.download,data};
+        bitmap.close();return info;
+      })()`);
+      assert.equal(result.type,'image/png');
+      assert.ok(result.width>200&&result.height>200&&result.size>1000);
+      assert.ok(result.max-result.min>25&&result.max>40,'Export must contain a real rendered scene, not a blank canvas');
+      assert.match(result.filename,/^endless-rapids-.*\.png$/);
+      await writeFile(join(output,name+'.png'),Buffer.from(result.data.split(',')[1],'base64'));
+      delete result.data;return result;
+    }
+    await click('[data-photo-action="capture"]');
+    await until(()=>evaluate("document.querySelector('[data-photo-count]').textContent==='1 / 1'"),30000,'first captured PNG');
+    const desktop=await exportShot('photo-export-desktop');
+    await capture('photo-gallery',{photo:await photo(),export:desktop});
+    stage='photography-mobile';
+    await setViewport(390,844,true);await settle();
+    await click('[data-photo-action="capture"]');
+    await until(()=>evaluate("document.querySelector('[data-photo-count]').textContent==='2 / 2'"),30000,'second captured PNG');
+    const mobile=await exportShot('photo-export-mobile');
+    await click('[data-photo-action="previous"]');
+    assert.equal(await evaluate("document.querySelector('[data-photo-count]').textContent"),'1 / 2');
+    await click('[data-photo-action="next"]');
+    assert.equal(await evaluate("document.querySelector('[data-photo-count]').textContent"),'2 / 2');
+    assert.equal(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),true);
+    await capture('photo-mobile',{photo:await photo(),export:mobile});
+    stage='photography-resume';
+    await click('[data-photo-action="exit"]');
+    assert.equal((await state()).screen,'playing');
+    assert.equal((await photo()).timeScale,1);
+    await until(async()=> !(await stats()).photoLensEnabled,15000,'restore ordinary rendering');
+    const resumed=await state();
+    await until(async()=> (await state()).distance>resumed.distance+1,15000,'normal-speed paddling');
+    await key('KeyC','c',67);assert.equal((await photo()).active,true);
+    await key('Escape','Escape',27);assert.equal((await photo()).active,false);
+    await key('KeyC','c',67);assert.equal((await photo()).active,true);
+    await key('KeyP','p',80);
+    assert.equal((await state()).screen,'paused');assert.equal((await photo()).active,false);
+    stage='photography-trial-lockout';
+    await click('.paused-screen [data-action="menu"]');
+    await click('.menu-screen [data-action="trials"]');
+    await click('[data-launch-trial="race-the-current"]');
+    await until(async()=> (await state()).screen==='playing'&&(await state()).trialId==='race-the-current',15000,'trial launch');
+    assert.equal(await evaluate("document.querySelector('[data-action=photo]').hidden"),true);
+    await key('KeyC','c',67);assert.equal((await photo()).active,false);
+    checkHealth();
+    stage='complete';await saveSummary(true);
+    console.log('PHOTO_REVIEW_PASSED '+JSON.stringify({screenshots:results.length,desktop,mobile}));
+  } else if (trialsOnly) {
     stage = 'trials-menu';
     await send('Page.navigate', { url: origin + '/favicon.svg' });
     await until(() => evaluate('location.origin === ' + JSON.stringify(origin)), 10000, 'same-origin fixture');

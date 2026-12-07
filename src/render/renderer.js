@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createPhotoLens, updatePhotoLens } from './photo-lens.js';
 import { RiverWorld } from './world.js';
 import { createKayak } from './kayak.js';
 import { GhostKayak } from './ghost-kayak.js';
@@ -41,6 +42,7 @@ export class GameRenderer {
     this.particles=new RiverParticles(this.scene,this.aerialUniforms);
     this.riverLife=new RiverLife(this.scene,{quality,aerialUniforms:this.aerialUniforms});
     this.composer=new EffectComposer(this.renderer);this.renderPass=new RenderPass(this.scene,this.camera);this.composer.addPass(this.renderPass);
+    this.photoMode=null;this.photoLens=createPhotoLens();this.composer.addPass(this.photoLens);
     this.bloom=new UnrealBloomPass(new THREE.Vector2(1,1),.16,.45,1.15);this.composer.addPass(this.bloom);
     this.output=new OutputPass();this.composer.addPass(this.output);
     this.setQuality(quality);this.resize();this._resize=()=>this.resize();window.addEventListener('resize',this._resize);
@@ -59,7 +61,7 @@ export class GameRenderer {
   }
   setQuality(quality) {
     this.quality=quality;this.dynamicScale=1;this.renderer.shadowMap.enabled=quality!=='low';this.sun.castShadow=quality!=='low';
-    if(this.bloom)this.bloom.enabled=quality!=='low'&&this.aerialUniforms.uAerialMode.value===0;
+    this.syncPhotoEffects();
     this.world?.setQuality(quality);this.water?.setQuality(quality);this.atmosphere?.setQuality(quality);this.riverLife?.setQuality(quality);this.resize();
   }
   resize() {
@@ -78,8 +80,55 @@ export class GameRenderer {
     const diagnostic=next===AERIAL_MODES.depth||next===AERIAL_MODES.transmittance;
     this.renderer.toneMapping=diagnostic?THREE.NoToneMapping:THREE.ACESFilmicToneMapping;
     this.particles.points.visible=!diagnostic;
-    this.bloom.enabled=this.quality!=='low'&&next===AERIAL_MODES.beauty;
+    this.syncPhotoEffects();
     this.needsRender=true;
+  }
+  syncPhotoEffects(){
+    const beauty=this.aerialUniforms.uAerialMode.value===AERIAL_MODES.beauty;
+    const enabled=Boolean(this.photoMode)&&beauty,glow=enabled?this.photoMode.glow:0;
+    this.photoLens.enabled=enabled;
+    this.bloom.enabled=beauty&&(enabled||this.quality!=='low');
+    this.bloom.strength=.16+.74*glow;
+    this.bloom.radius=.45+.20*Math.min(1,glow);
+    this.bloom.threshold=enabled?1.15-.42*Math.min(1,glow):1.15;
+    this.renderer.toneMappingExposure=1.03*(enabled?2**this.photoMode.exposure:1);
+  }
+  setPhotoMode(photo){
+    if(this.photoMode===photo)return;
+    this.photoMode=photo;
+    this.syncPhotoEffects();
+    this.water.reflectionBudget.invalidate();
+    if(!photo){
+      // Restore the normal chase framing immediately, even when pausing or
+      // finishing during photography (the next render may have zero dt).
+      this.camera.position.copy(this.targetPosition);
+      this.camera.lookAt(this.lookTarget);
+      this.camera.fov=59;this.camera.updateProjectionMatrix();
+    }
+    this.needsRender=true;
+  }
+  applyPhotoCamera(state,center){
+    const photo=this.photoMode;
+    this.camera.position.set(state.x*.72+center*.28,photo.height,state.z-10.5);
+    const c=Math.cos(photo.pitch);
+    this.cameraTarget.set(-Math.sin(photo.yaw)*c,Math.sin(photo.pitch),Math.cos(photo.yaw)*c).add(this.camera.position);
+    this.camera.lookAt(this.cameraTarget);
+    this.camera.fov=photo.fov;this.camera.updateProjectionMatrix();
+    this.syncPhotoEffects();
+    updatePhotoLens(this.photoLens,this.camera,this.sunDirection,photo,this.canvas.width,this.canvas.height);
+  }
+  capturePhoto(){
+    if(!this.photoMode||!this.photoLens.enabled)return Promise.reject(Error('Photography is not active'));
+    // Render and read the drawing buffer in the same task. No
+    // preserveDrawingBuffer performance penalty during ordinary gameplay.
+    return new Promise((resolve,reject)=>{
+      try{
+        this.syncPhotoEffects();
+        updatePhotoLens(this.photoLens,this.camera,this.sunDirection,this.photoMode,this.canvas.width,this.canvas.height);
+        this.composer.render();
+        this.canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Canvas capture failed')),'image/png');
+      }catch(error){reject(error);}
+    });
   }
   setShake(enabled){this.shakeEnabled=enabled;}
   setPointer(x,y){this.pointer.x=x;this.pointer.y=y;}
@@ -115,8 +164,9 @@ export class GameRenderer {
     this.cameraTarget.set(THREE.MathUtils.lerp(state.x-.2,riverCenter(state.z+25)*.65+state.x*.35,a),THREE.MathUtils.lerp(1.4,.4,a),state.z+THREE.MathUtils.lerp(26,20,a));
     this.lookTarget.lerp(this.cameraTarget,1-Math.exp(-3.5*dt));if(Math.abs(this.lookTarget.z-this.cameraTarget.z)>45)this.lookTarget.copy(this.cameraTarget);
     this.camera.lookAt(this.lookTarget);this.hitShake=Math.max(0,this.hitShake-dt*1.2);
-    if(this.shakeEnabled&&!paused){const strength=this.hitShake+(state.boosting?.02:0);this.camera.position.x+=Math.sin(t*83)*strength*.24;this.camera.position.y+=Math.cos(t*69)*strength*.18;this.camera.rotateZ((state.steer||0)*-.009*a);}
+    if(this.shakeEnabled&&!paused&&!this.photoMode){const strength=this.hitShake+(state.boosting?.02:0);this.camera.position.x+=Math.sin(t*83)*strength*.24;this.camera.position.y+=Math.cos(t*69)*strength*.18;this.camera.rotateZ((state.steer||0)*-.009*a);}
     this.camera.fov=damp(this.camera.fov,menu?55:state.boosting&&this.shakeEnabled?67:59,2.5,dt);this.camera.updateProjectionMatrix();
+    if(this.photoMode)this.applyPhotoCamera(state,center);
     this.sun.position.set(center+this.sunDirection.x*110,110*this.sunDirection.y,state.z+40+this.sunDirection.z*110);this.sun.target.position.set(center,0,state.z+40);
     this.fill.position.set(center+30,75,state.z-95);this.fill.target.position.set(center,0,state.z+100);
     this.water.update(t,state,objects,this.camera);this.particles.update(animate,t,state,!menu&&!paused,objects,this.water.crests.emissionSites);this.atmosphere.update(state.z,t,this.camera);this.renderer.info.reset();this.updateMs=performance.now()-frameStart;
@@ -125,8 +175,8 @@ export class GameRenderer {
     if(frameDt>.035&&screen==='playing')this.lowFrames+=Math.min(frameDt,.25);else this.lowFrames=Math.max(0,this.lowFrames-dt*.5);
     if(this.lowFrames>6&&this.dynamicScale>.72){this.dynamicScale=Math.max(.72,this.dynamicScale-.1);this.lowFrames=0;this.resize();}
   }
-  getStats(){return {drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.pixelRatio,updateMs:this.updateMs||0,renderMs:this.renderMs||0,riverLife:this.riverLife.getStats(),ghostVisible:Boolean(this.ghost?.group.visible),trialFinishVisible:Boolean(this.trialFinish?.group.visible)};}
+  getStats(){return {photoLensEnabled:this.photoLens.enabled,drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.pixelRatio,updateMs:this.updateMs||0,renderMs:this.renderMs||0,riverLife:this.riverLife.getStats(),ghostVisible:Boolean(this.ghost?.group.visible),trialFinishVisible:Boolean(this.trialFinish?.group.visible)};}
   dispose(){
-    window.removeEventListener('resize',this._resize);this.world.dispose();this.riverLife.dispose();this.kayak.dispose();this.ghost?.dispose();this.trialFinish?.dispose();this.water.dispose();this.props.dispose();this.atmosphere.dispose();this.particles.dispose();this.environment.dispose();this.bloom.dispose();this.output.dispose();this.composer.dispose();this.renderer.dispose();
+    window.removeEventListener('resize',this._resize);this.world.dispose();this.riverLife.dispose();this.kayak.dispose();this.ghost?.dispose();this.trialFinish?.dispose();this.water.dispose();this.props.dispose();this.atmosphere.dispose();this.particles.dispose();this.environment.dispose();this.photoLens.dispose();this.bloom.dispose();this.output.dispose();this.composer.dispose();this.renderer.dispose();
   }
 }

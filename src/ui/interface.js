@@ -1,4 +1,5 @@
 import './style.css';
+import { photoIcon } from './photo-mode.js';
 import { ENCOUNTER_CATALOG } from '../game/encounters.js';
 import { RoutePlanner, routeDialogMarkup } from './route-planner.js';
 import { TrialSelector, trialDialogMarkup } from './trial-selector.js';
@@ -105,7 +106,7 @@ export class Interface {
       <header class="hud-top">
         <div class="hud-expedition"><span class="hud-label" data-value="biome">ALPINE REACH</span><div class="distance-value" data-value="distance">0<span>m</span></div><span class="mode-tag" data-value="mode">EXPEDITION</span><div class="ghost-hud" data-value="ghost-hud" hidden><span class="ghost-hud-label"><i aria-hidden="true"></i> GHOST</span><strong data-value="ghost-gap"></strong></div></div>
         <div class="hud-score"><span class="hud-label">RIVER SCORE</span><strong data-value="score">0</strong><span class="combo-display" data-value="combo">FIND YOUR FLOW</span></div>
-        <div class="hud-right"><div class="hud-actions"><button class="icon-button hud-journal journal-button" data-action="journal" aria-label="Open field journal and pause" title="Field journal (J)">${icons.journal}</button><button class="icon-button hud-pause" data-action="pause" aria-label="Pause game">${icons.pause}</button></div><div class="hull-display"><span class="hud-label">HULL</span><div class="hull-pips" aria-label="Hull health"><i></i><i></i><i></i><i></i><i></i></div></div></div>
+        <div class="hud-right"><div class="hud-actions"><button class="icon-button hud-photo" data-action="photo" aria-label="Open photography mode" title="Photo mode (C)">${photoIcon}</button><button class="icon-button hud-journal journal-button" data-action="journal" aria-label="Open field journal and pause" title="Field journal (J)">${icons.journal}</button><button class="icon-button hud-pause" data-action="pause" aria-label="Pause game">${icons.pause}</button></div><div class="hull-display"><span class="hud-label">HULL</span><div class="hull-pips" aria-label="Hull health"><i></i><i></i><i></i><i></i><i></i></div></div></div>
       </header>
       <div class="run-notice" data-value="run-notice" aria-live="polite"></div>
       <aside class="sighting-card" data-value="sighting-card" aria-hidden="true"><span class="sighting-icon" aria-hidden="true">${icons.journal}</span><div><span class="sighting-kicker" data-value="sighting-kicker"></span><strong data-value="sighting-name"></strong><span class="sighting-location" data-value="sighting-location"></span><span class="sighting-saved">Saved in your field journal</span></div></aside>
@@ -148,6 +149,7 @@ export class Interface {
       if (action === 'restart') this.callbacks.onRestart?.();
       if (action === 'menu') this.callbacks.onMenu?.();
       if (action === 'pause') this.callbacks.onPause?.();
+      if (action === 'photo') this.callbacks.onPhoto?.();
       if (action === 'fullscreen') this.callbacks.onFullscreen?.();
       if (action === 'mute') this.callbacks.onMute?.();
       if (action === 'guide' || action === 'settings') this.openDialog(action);
@@ -328,6 +330,7 @@ export class Interface {
 
   setTrial(trial) {
     this.trial = trial;
+    this.element.querySelector('[data-action="photo"]').hidden = Boolean(trial);
     this.cache['trial-hud'].hidden = !trial;
     this.cache['gate-hint'].hidden = Boolean(trial);
     this.cache['resume-label'].textContent = trial ? 'RESUME TRIAL' : 'RESUME EXPEDITION';

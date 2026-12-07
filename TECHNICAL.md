@@ -174,3 +174,29 @@ When adding a new obstacle, implement its collision and bounds in the simulation
 ### Atmospheric horizon review
 
 Open `/tools/horizon-review.html` in the Vite dev server. Views cover all three biomes, high/balanced/low, linear view-depth (normalized to 1,440 m), atmospheric transmittance and a no-haze comparison; `?view=alpine&motion=1` traverses the streamed world. Depth and transmittance disable filmic tone mapping and bloom; display color conversion and transparent overlays mean these remain visual aids rather than raw buffer readbacks. The deterministic `?view=motion` checkpoint crosses multiple chunk boundaries and validates terrain coverage and anchored mountain geometry. `node scripts/forest-review.mjs --horizon` captures these views in Chrome. Art coefficients in `src/render/aerial-perspective.js` are initial tuning targets; compare screenshots before merging, including water reflections and chunk motion.
+
+
+### River photography
+
+Photo mode is an orthogonal active-game state, never a pause or a separate
+simulation. It advances the same simulation, encounters, ghost recording and
+scene animation at 0.08x, with real-time camera aim and neutral paddle input.
+Camera position follows the kayak; pan, pitch, FOV and camera height are
+bounded to the streamed forward valley. Trials explicitly disallow entry.
+Pause, result, menu, controller loss and background transitions exit the mode.
+
+The photo-only HDR ShaderPass runs before UnrealBloomPass and OutputPass.
+The projected sun and un-bloomed HDR highlight samples gate the lens ghosts,
+warm halo and anamorphic streak. This is an approximate screen-space
+occlusion test, not physical lens tracing. Stronger bloom, adjustable
+exposure and a modest vignette are isolated from gameplay and planar
+reflections. Exiting restores ordinary exposure, bloom and chase framing.
+Photo capture renders directly to the WebGL canvas and immediately reads it
+as a PNG blob (no permanently preserved drawing buffer or DOM overlay).
+Eight bounded session object URLs are retained; older photos are revoked.
+Save PNG downloads to the device; the gallery is not a persistent database.
+
+`node scripts/living-river-review.mjs --photo-only` exercises the real
+viewfinder, continued movement, aiming, PNG readback and gallery, mobile
+layout, restoring normal speed, pause and trial lockout in Chrome. CI
+publishes the exported photos alongside UI screenshots.

@@ -11,16 +11,18 @@ function readPad(pad) {
   const down = i => Boolean(pad.buttons?.[i]?.pressed || pad.buttons?.[i]?.value >= .5);
   const left = down(14), right = down(15);
   const stick = axis(pad.axes?.[0]);
+  const lookX = axis(pad.axes?.[2]), lookY = axis(pad.axes?.[3]);
   return {
     steer: left || right ? Number(left) - Number(right) : stick ? -stick : 0,
     boost: down(7) || down(0), brake: down(6) || down(2),
-    buttons: [down(0), down(1), down(3), down(9), down(12), down(13), left, right],
-    neutral: !stick && ![0, 1, 2, 3, 6, 7, 9, 12, 13, 14, 15].some(down),
+    lookX, lookY,
+    buttons: [down(0), down(1), down(3), down(9), down(12), down(13), left, right, down(4)],
+    neutral: !stick && !lookX && !lookY && ![0, 1, 2, 3, 4, 6, 7, 9, 12, 13, 14, 15].some(down),
   };
 }
 
 function idle(active = false, lost = false) {
-  return { steer: 0, boost: false, brake: false, actions: [], active, lost };
+  return { steer: 0, boost: false, brake: false, lookX: 0, lookY: 0, actions: [], active, lost };
 }
 
 class ControllerInput {
@@ -59,9 +61,9 @@ class ControllerInput {
       if (!armed) continue;
       if (!this.owner && !value.neutral) this.owner = { index, id };
       if (this.owner?.index !== index) continue;
-      const actions = ['confirm', 'back', 'journal', 'pause', 'up', 'down', 'left', 'right']
+      const actions = ['confirm', 'back', 'journal', 'pause', 'up', 'down', 'left', 'right', 'photo']
         .filter((_, i) => value.buttons[i] && !prior.buttons[i]);
-      result = { steer: value.steer, boost: value.boost, brake: value.brake, actions, active: true, lost: false };
+      result = { steer: value.steer, boost: value.boost, brake: value.brake, lookX: value.lookX, lookY: value.lookY, actions, active: true, lost: false };
     }
     return result;
   }
