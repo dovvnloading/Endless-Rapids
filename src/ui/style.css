@@ -609,3 +609,12 @@ h2 { font-family: 'Barlow Condensed', sans-serif; font-size: 76px; line-height: 
   .journal-dialog { padding-top: 30px; }
   .journal-dialog h2 { font-size: 41px; }
 }
+
+/* Gamepad focus is explicit even after a pointer interaction; native keyboard
+   focus-visible and the existing responsive layout remain unchanged. */
+.controller-active button:focus, .controller-active a:focus,
+.controller-active select:focus, .controller-active input:not([type="checkbox"]):focus,
+.controller-active .switch input:focus + span {
+  outline: 2px solid var(--lime);
+  outline-offset: 5px;
+}

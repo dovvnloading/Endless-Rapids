@@ -35,6 +35,26 @@ The simulation divides a rendered frame into substeps no larger than 1/120 secon
 
 `step(dt, { steer, boost, brake })` updates the same public `state` object. Steering is normalized to −1…1. Lateral inertia and speed use exponential damping. Current carries the boat through river bends, while player steering changes its lateral position. Bracing reduces speed and increases stamina recovery; surge trades stamina for speed. Exhaustion requires releasing the surge input before another activation.
 
+## Controller input
+
+`src/game/controller.js` is a DOM-independent standard Gamepad API adapter. The
+application polls visible, focused frames (including menus and pause), combines
+screen-relative analog or D-pad steering with the existing keyboard/touch
+controls, and forwards the same simulation input contract. Explicit keyboard or
+pointer steering wins over analog steering; brace retains its existing priority
+over surge. Triggers use a half-press threshold, steering removes an 18% dead
+zone and progressively scales the remainder.
+
+The first controller to deliver deliberate input after a neutral sample owns the
+session. Other devices cannot silently take over. A missing or replaced owner
+produces a one-frame disconnect signal and pauses a playing outing. Screen and
+focus transitions discard held inputs until a neutral sample, retaining device
+ownership. Menu actions are rising-edge driven; a held button cannot confirm
+twice, and the launch/resume frame does not advance gameplay. The UI retains
+native focus and uses its existing action handlers and settings events. Only
+standard-mapped devices are accepted; blocked or absent APIs fall back to the
+keyboard and pointer.
+
 ## Course generation and fairness
 
 The course is divided into 110-metre sectors. A deterministic random stream derived from the run seed and sector index places a gate at each sector end, obstacles at intermediate rows, and occasional energy pickups.

@@ -46,6 +46,7 @@ export class Interface {
     this.dragPointer = null;
     this.previousFocus = null;
     this.ready = false;
+    this.controllerActive = false;
     this.element.innerHTML = this.template();
     this.cache = {};
     this.element.querySelectorAll('[data-value]').forEach(node => this.cache[node.dataset.value] = node);
@@ -74,7 +75,7 @@ export class Interface {
           <h1 id="game-title"><span>ENDLESS</span><span>RAPIDS<span class="title-period">.</span></span></h1>
           <p class="menu-description">Find your line.<br>Lose yourself in the wild.</p>
           <div class="launch-actions">
-            <button class="primary-button launch-button" data-action="start" disabled><span class="button-icon">${icons.waves}</span><span>BEGIN EXPEDITION</span><kbd>ENTER</kbd></button>
+            <button class="primary-button launch-button" data-action="start" disabled><span class="button-icon">${icons.waves}</span><span>BEGIN EXPEDITION</span><kbd data-value="launch-key">ENTER</kbd></button>
             <button class="free-paddle-button" data-action="zen" disabled>${icons.leaf}<span>Free paddle</span><span class="free-paddle-note">Just you & the river</span></button>
           </div>
         </section>
@@ -89,7 +90,7 @@ export class Interface {
       </div>
       <footer class="menu-footer">
         <button class="sound-toggle" data-action="mute" aria-label="Mute sound">${icons.volume}<span>THE SOUND OF THE WILD</span></button>
-        <div class="menu-controls"><span><kbd>A</kbd><kbd>D</kbd> STEER</span><i></i><span><kbd>SPACE</kbd> SURGE</span><i></i><span><kbd>S</kbd> BRACE</span></div>
+        <div class="menu-controls" data-value="menu-controls"><span><kbd>A</kbd><kbd>D</kbd> STEER</span><i></i><span><kbd>SPACE</kbd> SURGE</span><i></i><span><kbd>S</kbd> BRACE</span></div>
         <span class="footer-note">NO FINISH LINE. JUST FLOW.</span>
       </footer>
     </div>
@@ -106,16 +107,16 @@ export class Interface {
       <div class="gate-hint" data-value="gate-hint">THREAD THE GREEN GATES</div>
       <footer class="hud-bottom">
         <div class="speedometer"><div class="speed-scale"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div><strong data-value="speed">0</strong><span>KM/H</span></div><span class="speed-caption" data-value="flow-label">RIVER FLOW</span></div>
-        <div class="stamina-display"><div class="stamina-label"><span>${icons.bolt} SURGE</span><span class="surge-key">HOLD <kbd>SPACE</kbd></span></div><div class="stamina-track"><div data-value="stamina"></div></div><span class="stamina-caption" data-value="stamina-caption">LET GO TO RECOVER</span></div>
-        <div class="hud-run-info"><span class="hud-label">CLEAN GATES</span><strong data-value="gates">00</strong><span class="hud-shortcut"><kbd>ESC</kbd> PAUSE</span></div>
+        <div class="stamina-display"><div class="stamina-label"><span>${icons.bolt} SURGE</span><span class="surge-key">HOLD <kbd data-value="surge-key">SPACE</kbd></span></div><div class="stamina-track"><div data-value="stamina"></div></div><span class="stamina-caption" data-value="stamina-caption">LET GO TO RECOVER</span></div>
+        <div class="hud-run-info"><span class="hud-label">CLEAN GATES</span><strong data-value="gates">00</strong><span class="hud-shortcut"><kbd data-value="pause-key">ESC</kbd> PAUSE</span></div>
       </footer>
       <div class="touch-controls"><button class="touch-button brake-button" data-touch="brake" aria-label="Hold to brace and slow">${icons.waves}<span>BRACE</span></button><span class="drag-hint">DRAG TO STEER</span><button class="touch-button surge-button" data-touch="boost" aria-label="Hold to surge">${icons.bolt}<span>SURGE</span></button></div>
     </div>
     <section class="screen overlay-screen paused-screen" data-screen="paused" hidden aria-labelledby="pause-title">
-      <div class="pause-panel"><span class="eyebrow">TAKE A BREATH</span><h2 id="pause-title">The river<br>can wait.</h2><p>Your next line is right where you left it.</p><div class="panel-actions"><button class="primary-button" data-action="resume">RESUME EXPEDITION <kbd>ESC</kbd></button><button class="secondary-button" data-action="restart">Start a fresh run</button><div class="panel-action-row"><button class="text-button" data-action="settings">Settings</button><button class="text-button" data-action="guide">Field guide</button><button class="text-button" data-action="journal">Field journal</button><button class="text-button" data-action="menu">Basecamp</button></div></div></div>
+      <div class="pause-panel"><span class="eyebrow">TAKE A BREATH</span><h2 id="pause-title">The river<br>can wait.</h2><p>Your next line is right where you left it.</p><div class="panel-actions"><button class="primary-button" data-action="resume">RESUME EXPEDITION <kbd data-value="resume-key">ESC</kbd></button><button class="secondary-button" data-action="restart">Start a fresh run</button><div class="panel-action-row"><button class="text-button" data-action="settings">Settings</button><button class="text-button" data-action="guide">Field guide</button><button class="text-button" data-action="journal">Field journal</button><button class="text-button" data-action="menu">Basecamp</button></div></div></div>
     </section>
     <section class="screen overlay-screen results-screen" data-screen="results" hidden aria-labelledby="results-title">
-      <div class="results-panel"><span class="eyebrow" data-value="result-eyebrow">EVERY RIVER HAS A STORY</span><h2 id="results-title">What a<br>way to go.</h2><div class="result-distance" data-value="result-distance">0<span>m</span></div><span class="result-distance-label">OF WILD WATER BEHIND YOU</span><div class="result-stats"><div><span>SCORE</span><strong data-value="result-score">0</strong></div><div><span>GATES</span><strong data-value="result-gates">0</strong></div><div><span>NEAR MISSES</span><strong data-value="result-misses">0</strong></div></div><div class="result-record">${icons.trophy}<span data-value="result-record">Your story starts here.</span></div><button class="result-journal" data-action="journal">${icons.journal}<span><strong data-value="result-sightings">0</strong> sightings this outing</span><span class="result-journal-link">View journal</span></button><div class="panel-actions"><button class="primary-button" data-action="restart">CHASE THE NEXT HORIZON <kbd>ENTER</kbd></button><button class="text-button" data-action="menu">Back to basecamp</button></div></div>
+      <div class="results-panel"><span class="eyebrow" data-value="result-eyebrow">EVERY RIVER HAS A STORY</span><h2 id="results-title">What a<br>way to go.</h2><div class="result-distance" data-value="result-distance">0<span>m</span></div><span class="result-distance-label">OF WILD WATER BEHIND YOU</span><div class="result-stats"><div><span>SCORE</span><strong data-value="result-score">0</strong></div><div><span>GATES</span><strong data-value="result-gates">0</strong></div><div><span>NEAR MISSES</span><strong data-value="result-misses">0</strong></div></div><div class="result-record">${icons.trophy}<span data-value="result-record">Your story starts here.</span></div><button class="result-journal" data-action="journal">${icons.journal}<span><strong data-value="result-sightings">0</strong> sightings this outing</span><span class="result-journal-link">View journal</span></button><div class="panel-actions"><button class="primary-button" data-action="restart">CHASE THE NEXT HORIZON <kbd data-value="retry-key">ENTER</kbd></button><button class="text-button" data-action="menu">Back to basecamp</button></div></div>
     </section>
     <div class="loading-screen" role="status" aria-live="polite"><div class="loading-mark">${icons.waves}</div><span class="eyebrow">ENDLESS RAPIDS</span><div class="loading-track"><div data-value="loading-progress"></div></div><span class="loading-caption" data-value="loading-label">Finding the river…</span></div>
     ${this.dialogs()}
@@ -124,7 +125,7 @@ export class Interface {
   `; }
 
   dialogs() { return `
-    <dialog class="game-dialog" id="guide-dialog" aria-labelledby="guide-title"><button class="icon-button dialog-close" data-action="close" aria-label="Close field guide">${icons.close}</button><span class="eyebrow">A FEW THINGS BEFORE YOU GO</span><h2 id="guide-title">Read the river.</h2><p class="dialog-intro">The current takes you forward. You choose the line.</p><div class="guide-grid"><div class="guide-item"><div class="guide-symbol">${icons.compass}</div><div><h3>Find your line</h3><p>Use <kbd>A</kbd> / <kbd>D</kbd> or <kbd>←</kbd> / <kbd>→</kbd> to steer. On touchscreens, drag across the river.</p></div></div><div class="guide-item"><div class="guide-symbol">${icons.bolt}</div><div><h3>Ride the rush</h3><p>Hold <kbd>SPACE</kbd> or <kbd>SHIFT</kbd> to surge. Release to recover. Hold <kbd>S</kbd> or <kbd>↓</kbd> to brace and slow.</p></div></div><div class="guide-item"><div class="guide-symbol gate-symbol"><i></i><i></i></div><div><h3>Keep it clean</h3><p>Pass between green gate poles to score and repair your hull. Link clean gates for a higher multiplier.</p></div></div><div class="guide-item"><div class="guide-symbol">${icons.mountain}</div><div><h3>Respect the wild</h3><p>Rocks and driftwood damage your hull. Close passes earn near-miss points. Free paddle lets you explore without damage.</p></div></div></div><div class="guide-discovery"><span class="guide-symbol">${icons.journal}</span><div><h3>The banks have stories</h3><p>Watch for fishermen, wildlife and traces of life along the river. Sightings are added to your field journal as you pass in either mode. Keep your safe line; you never need to paddle ashore. Press <kbd>J</kbd> to pause and read your notes.</p></div></div><div class="guide-shortcuts"><span><kbd>ESC</kbd> / <kbd>P</kbd> Pause</span><span><kbd>J</kbd> Journal</span><span><kbd>M</kbd> Sound</span><span><kbd>F</kbd> Fullscreen</span></div><button class="primary-button dialog-done" data-action="close">I'M READY FOR THE RIVER</button></dialog>
+    <dialog class="game-dialog" id="guide-dialog" aria-labelledby="guide-title"><button class="icon-button dialog-close" data-action="close" aria-label="Close field guide">${icons.close}</button><span class="eyebrow">A FEW THINGS BEFORE YOU GO</span><h2 id="guide-title">Read the river.</h2><p class="dialog-intro">The current takes you forward. You choose the line.</p><div class="guide-grid"><div class="guide-item"><div class="guide-symbol">${icons.compass}</div><div><h3>Find your line</h3><p>Use <kbd>A</kbd> / <kbd>D</kbd> or <kbd>←</kbd> / <kbd>→</kbd> to steer. On touchscreens, drag across the river.</p></div></div><div class="guide-item"><div class="guide-symbol">${icons.bolt}</div><div><h3>Ride the rush</h3><p>Hold <kbd>SPACE</kbd> or <kbd>SHIFT</kbd> to surge. Release to recover. Hold <kbd>S</kbd> or <kbd>↓</kbd> to brace and slow.</p></div></div><div class="guide-item"><div class="guide-symbol gate-symbol"><i></i><i></i></div><div><h3>Keep it clean</h3><p>Pass between green gate poles to score and repair your hull. Link clean gates for a higher multiplier.</p></div></div><div class="guide-item"><div class="guide-symbol">${icons.mountain}</div><div><h3>Respect the wild</h3><p>Rocks and driftwood damage your hull. Close passes earn near-miss points. Free paddle lets you explore without damage.</p></div></div></div><div class="guide-discovery"><span class="guide-symbol">${icons.journal}</span><div><h3>The banks have stories</h3><p>Watch for fishermen, wildlife and traces of life along the river. Sightings are added to your field journal as you pass in either mode. Keep your safe line; you never need to paddle ashore. Press <kbd>J</kbd> to pause and read your notes.</p></div></div><div class="guide-discovery"><span class="guide-symbol" aria-hidden="true">${icons.compass}</span><div><h3>Take the controller</h3><p>With a standard-mapped gamepad, steer with the left stick or D-pad. Hold RT / R2 (or the bottom face button) to surge; LT / L2 (or the left face button) to brace. Menu / Options pauses or resumes; the top face button opens the journal. In menus, use D-pad to move, bottom button to select and right button to go back. In settings, use left / right to adjust the focused option.</p></div></div><div class="guide-shortcuts"><span><kbd>ESC</kbd> / <kbd>P</kbd> Pause</span><span><kbd>J</kbd> Journal</span><span><kbd>M</kbd> Sound</span><span><kbd>F</kbd> Fullscreen</span></div><button class="primary-button dialog-done" data-action="close">I'M READY FOR THE RIVER</button></dialog>
     <dialog class="game-dialog journal-dialog" id="journal-dialog" aria-labelledby="journal-title" aria-describedby="journal-intro"><button class="icon-button dialog-close" data-action="close" aria-label="Close field journal">${icons.close}</button><span class="eyebrow">THE LIVING RIVER</span><h2 id="journal-title">A river full of stories.</h2><p class="dialog-intro" id="journal-intro">People, wildlife, and things you almost missed. Every outing leaves a few more notes.</p><div class="journal-summary"><div><strong data-value="journal-progress-label">0 / ${ENCOUNTER_CATALOG.length}</strong><span>field notes discovered</span></div><div class="journal-outing"><strong data-value="journal-outing-count">0</strong><span>this outing</span></div></div><div class="journal-progress" role="progressbar" aria-label="Field notes discovered" aria-valuemin="0" aria-valuemax="${ENCOUNTER_CATALOG.length}" aria-valuenow="0"><span data-value="journal-progress"></span></div><p class="journal-guidance">Stay on your line and watch the banks. New observations are recorded automatically, in Expedition and Free paddle.</p><ul class="journal-grid" data-value="journal-entries" aria-label="River field notes"></ul><p class="journal-storage-note">Your notes stay on this device. Sightings are independent of your river score.</p><button class="primary-button dialog-done" data-action="close">CLOSE FIELD JOURNAL</button></dialog>
     <dialog class="game-dialog settings-dialog" id="settings-dialog" aria-labelledby="settings-title"><button class="icon-button dialog-close" data-action="close" aria-label="Close settings">${icons.close}</button><span class="eyebrow">MAKE YOURSELF AT HOME</span><h2 id="settings-title">Your kind of wild.</h2><div class="settings-list"><label class="setting-row" for="quality-setting"><span><strong>Landscape detail</strong><small>Fine detail, lighting and resolution</small></span><select id="quality-setting"><option value="high">Cinematic</option><option value="balanced">Balanced</option><option value="low">Performance</option></select></label><label class="setting-row" for="volume-setting"><span><strong>Soundscape</strong><small>Water, wind and the rhythm of your paddle</small></span><span class="volume-control"><input id="volume-setting" type="range" min="0" max="100" step="1" value="60" aria-label="Soundscape volume"><output for="volume-setting" id="volume-output">60%</output></span></label><label class="setting-row" for="mute-setting"><span><strong>Mute audio</strong><small>A quiet moment on the river</small></span><span class="switch"><input id="mute-setting" type="checkbox"><span></span></span></label><label class="setting-row" for="shake-setting"><span><strong>Camera motion</strong><small>Gentle waves and impact feedback</small></span><span class="switch"><input id="shake-setting" type="checkbox" checked><span></span></span></label></div><p class="settings-note">Settings, personal records and field notes are saved on this device.</p><button class="primary-button dialog-done" data-action="close">BACK TO THE RIVER</button></dialog>
   `; }
@@ -223,6 +224,56 @@ export class Interface {
     this.touchInputs.brake = false;
     this.dragPointer = null;
     this.element.querySelectorAll('.held, .dragging').forEach(node => node.classList.remove('held', 'dragging'));
+  }
+
+  setControllerActive(active) {
+    if (this.controllerActive === active) return;
+    this.controllerActive = active;
+    this.element.classList.toggle('controller-active', active);
+    this.cache['menu-controls'].innerHTML = active
+      ? '<span><kbd>STICK</kbd> STEER</span><i></i><span><kbd>RT / R2</kbd> SURGE</span><i></i><span><kbd>LT / L2</kbd> BRACE</span>'
+      : '<span><kbd>A</kbd><kbd>D</kbd> STEER</span><i></i><span><kbd>SPACE</kbd> SURGE</span><i></i><span><kbd>S</kbd> BRACE</span>';
+    this.cache['surge-key'].textContent = active ? 'RT / R2' : 'SPACE';
+    this.cache['pause-key'].textContent = active ? 'MENU' : 'ESC';
+    this.cache['launch-key'].textContent = active ? 'A / ×' : 'ENTER';
+    this.cache['resume-key'].textContent = active ? 'MENU' : 'ESC';
+    this.cache['retry-key'].textContent = active ? 'A / ×' : 'ENTER';
+  }
+
+  navigateController(actions) {
+    const dialog = el(this.element, 'dialog[open]');
+    const root = dialog || el(this.element, `[data-screen="${this.screen}"]`);
+    if (!root) return;
+    const stops = dialogTabStops(root).filter(node => !node.matches('.wordmark'));
+    if (!stops.length) return;
+    const primary = dialog ? stops[0] : root.querySelector('.primary-button');
+    let current = stops.includes(document.activeElement) ? document.activeElement : (stops.includes(primary) ? primary : stops[0]);
+    const horizontal = actions.includes('left') ? -1 : actions.includes('right') ? 1 : 0;
+    const vertical = actions.includes('up') ? -1 : actions.includes('down') ? 1 : 0;
+    if (horizontal && !vertical && current.matches('select, input[type="range"]')) {
+      if (current.tagName === 'SELECT') {
+        const options = [...current.options];
+        for (let index = current.selectedIndex + horizontal; index >= 0 && index < options.length; index += horizontal) {
+          if (options[index].disabled) continue;
+          current.selectedIndex = index;
+          current.dispatchEvent(new Event('change', { bubbles: true }));
+          break;
+        }
+      } else {
+        const before = current.value;
+        current[horizontal > 0 ? 'stepUp' : 'stepDown'](5);
+        if (current.value !== before) current.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      current.focus();
+    } else if (vertical || horizontal) {
+      const direction = vertical || horizontal;
+      current = stops[(stops.indexOf(current) + direction + stops.length) % stops.length];
+      current.focus();
+    } else if (actions.includes('confirm')) {
+      current.focus();
+      if (current.matches('button, a, input[type="checkbox"]')) current.click();
+      // Selects and sliders are adjusted directly with the D-pad.
+    }
   }
 
   get isDialogOpen() { return Boolean(el(this.element, 'dialog[open]')); }
