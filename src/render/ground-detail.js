@@ -81,7 +81,7 @@ export function attachGroundDetail(material,texture){
       'float gdSlope=1.0-smoothstep(.70,.94,vGroundUp);',
       'float gdMineral=clamp(max(gdWet,gdSlope*.8)+(1.0-smoothstep(2.0,7.0,vBankOffset))*.35,0.0,1.0);',
       'float gdMoss=smoothstep(.39,.67,gdMacro.b+.16*(gdFine.b-.5))*(1.0-gdMineral);',
-      'float gdLitter=(1.0-gdMoss)*(1.0-gdMineral);',
+      'float gdLitter=max(0.0,1.0-gdMoss-gdMineral);',
       'vec3 gdShingle=mix(vec3(.72,.76,.77),vec3(1.36,1.33,1.24),gdFine.g);',
       'vec3 gdDuff=mix(vec3(.82,.69,.53),vec3(1.30,1.12,.79),gdFine.b);',
       'vec3 gdGreen=mix(vec3(.70,.84,.55),vec3(1.20,1.43,.83),gdFine.b);',
@@ -260,7 +260,7 @@ const COLORS=[
 export function groundScatterLayout(index,side,biome,chunkSize=36){
   const layout=[];
   for(const [kind,spec] of Object.entries(GROUND_SCATTER)){
-    const rng=random(Math.imul(index+90813,71611)^Math.imul(side,9137)^Math.imul(kind.charCodeAt(0)+kind.length,4177));
+    const rng=random(Math.imul(index+90813,71611)^Math.imul(side,9137)^Math.imul([...kind].reduce((h,c)=>Math.imul(h,31)+c.charCodeAt(0),0),4177));
     const patches=Array.from({length:spec.patches},()=>({z:rng()*chunkSize,d:mix(spec.min,spec.max,kind==='gravel'?rng()**2:rng())}));
     for(let i=0;i<spec.count;i++){
       const patch=patches[i%patches.length];
@@ -281,7 +281,7 @@ export function groundDensity(quality,delta,fine){
 export class GroundDetails{
   constructor(){
     this.texture=createGroundDetailTexture();
-    this.pebble=sculptedPebble(561,1);
+    this.pebble=sculptedPebble(561,0);
     this.geometries={gravel:gravelGeometry(),cobble:sculptedPebble(81,1),litter:litterGeometry(),moss:mossGeometry(),wood:woodGeometry(),flowers:flowersGeometry()};
     this.mineral=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.61,metalness:0});
     this.organic=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.92,side:THREE.DoubleSide});
