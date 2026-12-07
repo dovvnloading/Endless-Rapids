@@ -45,7 +45,7 @@ export function createWeatherTexture(size=512){
     const column=clamp(body*.66+synoptic*.24+puff*.10);
     // Integer-period stretching and shear keep the directional cirrus tile
     // seamless, including when wind carries a filament through an edge.
-    const cu=u+v*.0,cv=v+(n1(u+.13,v+.37)-.5)*.027;
+    const cu=u,cv=v+(n1(u+.13,v+.37)-.5)*.027;
     const fiber=n1(cu*2,cv*7)*.57+n3(cu*2,cv*11)*.28+n4(cu,cv*12)*.15;
     const cirrus=clamp(fiber*.73+n0(u+.17,v+.49)*.27);
     const edge=clamp(n3(wx,wy)*.51+n4(wx,wy)*.32+n5(wx,wy)*.17);

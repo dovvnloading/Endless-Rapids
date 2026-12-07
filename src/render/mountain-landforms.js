@@ -73,7 +73,7 @@ export function mountainRelief(x,z,p){
   const fracture=fbm(lx*.033+ph,lz*.033-ph)-.5;
   const broken=2*Math.abs(value(lx*.075+ph,lz*.075)-.5)-.38;
   y+=fracture*Math.min(25,y*.24)+broken*Math.min(8.5,y*.072);
-  return Math.max(0,y);
+  return Math.max(0,y)*(1-smooth(1.12,1.30,r));
 }
 export function mountainElevation(x,z,peaks){
   let sum=0;
