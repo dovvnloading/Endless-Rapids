@@ -6,6 +6,7 @@ import { FoamRibbons } from './foam-ribbons.js';
 import { riverCenter } from '../game/river.js';
 import { aerialGLSL, createAerialUniforms, HORIZON_DISTANCE } from './aerial-perspective.js';
 import { WATER_LEVEL, SHORE_OVERLAP, waterFieldGLSL, surfaceHeight } from './water-field.js';
+import { createWeatherUniforms, weatherGLSL } from './sky-weather.js';
 
 export { surfaceHeight };
 const MAX_OBSTACLES=24,MAX_WAKE=19;
@@ -126,6 +127,7 @@ varying float vHeight;
 #include <shadowmask_pars_fragment>
 ${waterFieldGLSL}
 ${aerialGLSL}
+${weatherGLSL}
 
 // Schlick Fresnel at an air/water interface (IOR 1.333), not a fixed mirror tint.
 float fresnelWater(float nv){
@@ -142,7 +144,7 @@ float ggxSun(vec3 n,vec3 v,vec3 l,float rough){
   return D*Gv*Gl*fresnelWater(vh)/(4.0*nv+.0001);
 }
 vec3 skyReflection(vec3 r){
-  return skyAirlight(r);
+  return weatherReflection(r,worldPosition.xyz,skyAirlight(r),sunDirection);
 }
 void main(){
   #include <logdepthbuf_fragment>
@@ -413,7 +415,7 @@ class PlanarReflection {
 }
 
 export class RiverWater {
-  constructor(scene,sunDirection,quality='high',aerialUniforms=createAerialUniforms(sunDirection)){
+  constructor(scene,sunDirection,quality='high',aerialUniforms=createAerialUniforms(sunDirection),weatherUniforms=createWeatherUniforms()){
     this.scene=scene;this.flow=createFlowTexture();this.bed=createBedTexture();this.hydraulic=createHydraulicTexture();this.reflection=new PlanarReflection();this.wake=new WakeTrail();this.reflectionBudget=new ReflectionBudget();
     const uniforms=THREE.UniformsUtils.merge([THREE.UniformsLib.lights,{
       time:{value:0},textureMatrix:{value:new THREE.Matrix4()},mirrorSampler:{value:null},flowSampler:{value:null},bedSampler:{value:null},hydraulicSampler:{value:null},
@@ -422,7 +424,7 @@ export class RiverWater {
       wakeCount:{value:0},wakeTrail:{value:Array.from({length:MAX_WAKE},()=>new THREE.Vector4())},
       mirrorTexel:{value:new THREE.Vector2(1,1)},obstacleCount:{value:0},obstacles:{value:Array.from({length:MAX_OBSTACLES},()=>new THREE.Vector4())}
     }]);
-    Object.assign(uniforms,aerialUniforms);
+    Object.assign(uniforms,aerialUniforms,weatherUniforms);
     uniforms.flowSampler.value=this.flow;uniforms.bedSampler.value=this.bed;uniforms.hydraulicSampler.value=this.hydraulic;
     uniforms.mirrorSampler.value=this.reflection.target.texture;uniforms.textureMatrix.value=this.reflection.matrix;
     const material=new THREE.ShaderMaterial({name:'Refractive whitewater',uniforms,vertexShader,fragmentShader,lights:true,fog:false});

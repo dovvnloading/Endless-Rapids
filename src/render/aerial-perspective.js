@@ -36,9 +36,9 @@ uniform vec3 uAerialDensity;
 uniform int uAerialMode;
 vec3 skyAirlight(vec3 dir){
   float altitude=max(0.0,dir.y);
-  vec3 sky=mix(vec3(.28,.43,.50),vec3(.085,.24,.40),pow(altitude,.48));
+  vec3 sky=mix(vec3(.28,.43,.50),vec3(.060,.18,.34),pow(altitude,.53));
   float sun=max(dot(dir,uAerialSun),0.0);
-  return sky+vec3(.95,.69,.34)*pow(sun,16.0)*.24;
+  return sky+vec3(.95,.69,.34)*pow(sun,16.0)*.24+vec3(.027,.019,.009)*pow(sun,3.0)*(1.0-altitude);
 }
 vec3 aerialRayOrigin(vec3 eye,vec3 target){
   const float level=${WATER_LEVEL};
