@@ -1,0 +1,336 @@
+import * as THREE from 'three';
+import { random } from '../game/river.js';
+
+// One shared, tileable linear-data texture, in metres: R relief, G mineral
+// aggregate, B organic cover, A fine mineral/needle flecks. No network assets.
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const mix=(a,b,t)=>a+(b-a)*t;
+const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
+const TAU=Math.PI*2;
+function grid(seed,n){
+  const rng=random(seed),data=Float32Array.from({length:n*n},()=>rng());
+  const at=(x,y)=>data[((y%n+n)%n)*n+(x%n+n)%n];
+  return (u,v)=>{
+    const x=u*n,y=v*n,ix=Math.floor(x),iy=Math.floor(y);
+    const tx=smooth(0,1,x-ix),ty=smooth(0,1,y-iy);
+    return mix(mix(at(ix,iy),at(ix+1,iy),tx),mix(at(ix,iy+1),at(ix+1,iy+1),tx),ty);
+  };
+}
+function cellular(seed,n){
+  const rng=random(seed),points=Array.from({length:n*n},()=>[.16+rng()*.68,.16+rng()*.68,rng()]);
+  return (u,v)=>{
+    const x=u*n,y=v*n,ix=Math.floor(x),iy=Math.floor(y);
+    let d=10,second=10,tone=0;
+    for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){
+      const cx=ix+i,cy=iy+j,p=points[((cy%n+n)%n)*n+(cx%n+n)%n];
+      const dx=cx+p[0]-x,dy=cy+p[1]-y,dist=dx*dx+dy*dy;
+      if(dist<d){second=d;d=dist;tone=p[2];}else if(dist<second)second=dist;
+    }
+    return [Math.sqrt(d),Math.sqrt(second)-Math.sqrt(d),tone];
+  };
+}
+export function createGroundDetailTexture(size=256){
+  if(!Number.isInteger(size)||size<16||size>1024||(size&(size-1)))throw new RangeError('Ground texture size must be a power of two (16–1024)');
+  const organic=grid(841,7),earth=grid(9028,17),micro=grid(8152,71),grit=grid(1302,119),stone=cellular(615,25);
+  const data=new Uint8Array(size*size*4);
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const u=(x+.5)/size,v=(y+.5)/size,[d,edge,tone]=stone(u,v);
+    const grain=micro(u,v),fine=grit(u,v),soil=earth(u,v);
+    const chip=(1-smooth(.29,.62,d))*smooth(.025,.17,edge);
+    const moss=clamp(organic(u,v)*.72+soil*.28);
+    const relief=clamp(.23+soil*.24+chip*(.21+tone*.25)+grain*.10+fine*.045);
+    const fleck=smooth(.56,.85,grain*.55+fine*.45);
+    const k=(y*size+x)*4;
+    data[k]=Math.round(relief*255);
+    data[k+1]=Math.round(clamp(chip*(.65+.35*tone))*255);
+    data[k+2]=Math.round(moss*255);
+    data[k+3]=Math.round(fleck*255);
+  }
+  const texture=new THREE.DataTexture(data,size,size,THREE.RGBAFormat);
+  texture.name='Seamless mineral / forest floor detail';
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+  texture.magFilter=THREE.LinearFilter;
+  texture.minFilter=THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps=true;
+  texture.anisotropy=4;
+  texture.colorSpace=THREE.NoColorSpace;
+  texture.needsUpdate=true;
+  return texture;
+}
+
+// Extend the existing lit PBR terrain; aerial perspective can compose after
+// this hook. Existing world-space UVs span chunk/LOD boundaries exactly.
+export function attachGroundDetail(material,texture){
+  if(material.userData.groundDetail)return material;
+  material.bumpMap=texture;
+  material.bumpScale=.055;
+  const original=material.onBeforeCompile,key=material.customProgramCacheKey();
+  material.onBeforeCompile=function(shader,renderer){
+    original.call(this,shader,renderer);
+    shader.uniforms.uGroundDetail={value:texture};
+    shader.vertexShader='attribute float bankOffset;\nvarying vec2 vGroundUV;\nvarying float vBankOffset;\nvarying float vGroundUp;\n'+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vGroundUV=uv; vBankOffset=bankOffset; vGroundUp=normal.y;');
+    shader.fragmentShader='uniform sampler2D uGroundDetail;\nvarying vec2 vGroundUV;\nvarying float vBankOffset;\nvarying float vGroundUp;\n'+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>', [
+      '#include <color_fragment>',
+      'vec4 gdMacro=texture2D(uGroundDetail,vGroundUV*.137+vec2(.31,.67));',
+      'vec4 gdFine=texture2D(uGroundDetail,vGroundUV);',
+      // Smooth lateral ecotones: wet mineral margin, exposed slopes, moss
+      // colonies and dry organic litter. All RGB multipliers are linear.
+      'float gdWet=1.0-smoothstep(.5,3.2,vBankOffset+(gdMacro.b-.5)*2.0);',
+      'float gdSlope=1.0-smoothstep(.70,.94,vGroundUp);',
+      'float gdMineral=clamp(max(gdWet,gdSlope*.8)+(1.0-smoothstep(2.0,7.0,vBankOffset))*.35,0.0,1.0);',
+      'float gdMoss=smoothstep(.39,.67,gdMacro.b+.16*(gdFine.b-.5))*(1.0-gdMineral);',
+      'float gdLitter=(1.0-gdMoss)*(1.0-gdMineral);',
+      'vec3 gdShingle=mix(vec3(.72,.76,.77),vec3(1.36,1.33,1.24),gdFine.g);',
+      'vec3 gdDuff=mix(vec3(.82,.69,.53),vec3(1.30,1.12,.79),gdFine.b);',
+      'vec3 gdGreen=mix(vec3(.70,.84,.55),vec3(1.20,1.43,.83),gdFine.b);',
+      'vec3 gdTint=gdShingle*gdMineral+gdDuff*gdLitter+gdGreen*gdMoss;',
+      'float gdGrain=.87+.23*gdFine.r+.16*gdFine.a;',
+      'diffuseColor.rgb*=gdTint*gdGrain*mix(1.0,.63,gdWet);'
+    ].join('\n'));
+    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(.94,mix(.47,.68,gdFine.g),gdWet); roughnessFactor=mix(roughnessFactor,.83,gdMoss*.55);');
+  };
+  material.customProgramCacheKey=()=>key+'|ground-detail-v1';
+  material.userData.groundDetail=true;
+  material.needsUpdate=true;
+  return material;
+}
+
+// Sample the actual triangulated bank, not the analytic height field. The
+// bank is a row-major ribbon with an identical diagonal on both sides.
+export function sampleBankSurface(geometry,columns,side,x,z){
+  const p=geometry.attributes.position,n=geometry.attributes.normal;
+  const rows=p.count/columns,step=p.getZ(columns)-p.getZ(0);
+  const row=clamp(Math.floor(z/step),0,rows-2),v=clamp((z-p.getZ(row*columns))/step);
+  const left=row*columns,right=left+columns;
+  const at=i=>side*mix(p.getX(left+i),p.getX(right+i),v);
+  const target=side*x;
+  if(target<at(0)||target>at(columns-1))return null;
+  let col=0;
+  while(col<columns-2&&target>at(col+1))col++;
+  const u=clamp((target-at(col))/(at(col+1)-at(col)));
+  const a=left+col,b=right+col;
+  const ids=u+v<=1?[a,b,a+1]:[a+1,b,b+1];
+  const weights=u+v<=1?[1-u-v,v,u]:[1-v,1-u,u+v-1];
+  let y=0,nx=0,ny=0,nz=0;
+  for(let k=0;k<3;k++){
+    const i=ids[k],w=weights[k];y+=p.getY(i)*w;nx+=n.getX(i)*w;ny+=n.getY(i)*w;nz+=n.getZ(i)*w;
+  }
+  return {y,normal:new THREE.Vector3(nx,ny,nz).normalize()};
+}
+
+// All assets have a local ground contact at y=0, with a small buried portion
+// for stones and wood. Vertex color is linear, then multiplied by the biome tint.
+function sculptedPebble(seed,detail=0){
+  const g=new THREE.IcosahedronGeometry(1,detail),p=g.attributes.position,colors=[];
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+    const wave=Math.sin(x*9.1+z*4.7+seed)*Math.cos(z*7.2-y*3.1+seed);
+    const r=1+.13*wave+.065*Math.sin(y*11+x*5+seed);
+    p.setXYZ(i,x*.56*r,.13+y*.32*r,z*.48*r);
+    const band=.86+.12*Math.sin(y*11+x*2+z*3+seed)+.08*wave;
+    colors.push(band*.98,band,band*.97);
+  }
+  g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  g.computeVertexNormals();g.computeBoundingSphere();g.name='Water-worn angular pebble';
+  return g;
+}
+function builder(name){
+  const p=[],c=[];
+  return {
+    tri(a,b,d,shade,tint=[1,1,1]){
+      p.push(...a,...b,...d);
+      for(let i=0;i<3;i++)c.push(shade*tint[0],shade*tint[1],shade*tint[2]);
+    },
+    append(g,x,y,z,sx,sy,sz,angle){
+      const pos=g.attributes.position,col=g.attributes.color,cs=Math.cos(angle),sn=Math.sin(angle);
+      for(let i=0;i<pos.count;i++){
+        const px=pos.getX(i)*sx,pz=pos.getZ(i)*sz;
+        p.push(x+px*cs+pz*sn,y+pos.getY(i)*sy,z-px*sn+pz*cs);
+        c.push(col.getX(i),col.getY(i),col.getZ(i));
+      }
+    },
+    finish(){
+      const g=new THREE.BufferGeometry();g.name=name;
+      g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+      g.setAttribute('color',new THREE.Float32BufferAttribute(c,3));
+      g.computeVertexNormals();g.computeBoundingSphere();return g;
+    }
+  };
+}
+function gravelGeometry(){
+  const b=builder('Alluvial pebble clusters'),rng=random(1746),stones=[sculptedPebble(11),sculptedPebble(92),sculptedPebble(173)];
+  for(let i=0;i<7;i++){
+    const angle=i*2.399+rng()*.45,r=i===0?0:.20+rng()*.30,s=.13+rng()*.22;
+    b.append(stones[i%3],Math.cos(angle)*r,0,Math.sin(angle)*r,s,s*(.65+rng()*.5),s,rng()*TAU);
+  }
+  stones.forEach(g=>g.dispose());return b.finish();
+}
+function leaf(b,x,y,z,angle,length,width,rise,shade,tint){
+  const dx=Math.cos(angle),dz=Math.sin(angle);
+  const at=(t,w,h)=>[x+dx*length*t-dz*w,y+h,z+dz*length*t+dx*w];
+  const base=at(0,0,0),left=at(.46,width,rise*.55),tip=at(1,0,rise),right=at(.53,-width,rise*.45),ridge=at(.51,0,rise*.78+.008);
+  b.tri(base,left,ridge,shade*.86,tint);b.tri(left,tip,ridge,shade,tint);
+  b.tri(tip,right,ridge,shade*.94,tint);b.tri(right,base,ridge,shade*.76,tint);
+}
+function litterGeometry(){
+  const b=builder('Leaf litter and pine needles'),rng=random(91373);
+  for(let i=0;i<16;i++){
+    const angle=rng()*TAU,r=Math.sqrt(rng())*.54;
+    const needle=i%3!==0;
+    leaf(b,Math.cos(angle)*r,.012+rng()*.018,Math.sin(angle)*r,rng()*TAU,
+      needle?.10+rng()*.14:.14+rng()*.14,needle?.009:.035+rng()*.025,.008+rng()*.026,.62+rng()*.41,
+      i%4===0?[1,.85,.61]:[1,.93,.79]);
+  }
+  return b.finish();
+}
+function mossGeometry(){
+  const b=builder('Moss and low broadleaf ground cover'),rng=random(66281);
+  for(let i=0;i<6;i++){
+    const a=i*2.399,r=i===0?0:.14+rng()*.28,x=Math.cos(a)*r,z=Math.sin(a)*r;
+    for(let j=0;j<5;j++)leaf(b,x,.01,z,j*TAU/5+rng()*.7,.14+rng()*.11,.035+rng()*.022,.05+rng()*.11,.63+rng()*.48,[.91,1,.77]);
+  }
+  return b.finish();
+}
+// Irregular six-sided bark rings along a gently crooked main axis and two
+// broken branches; pale end grain is part of the mesh rather than a decal.
+function branch(b,a,end,r0,r1,seed){
+  const rng=random(seed),origin=new THREE.Vector3(...a),tip=new THREE.Vector3(...end),axis=tip.clone().sub(origin).normalize();
+  const u=new THREE.Vector3().crossVectors(axis,new THREE.Vector3(0,1,0)).normalize();
+  const v=new THREE.Vector3().crossVectors(axis,u);
+  const rings=[],sides=7;
+  for(let j=0;j<4;j++){
+    const t=j/3,center=origin.clone().lerp(tip,t);
+    center.y+=Math.sin(t*Math.PI)*r0*.36;
+    const ring=[];
+    for(let i=0;i<sides;i++){
+      const angle=i*TAU/sides,r=mix(r0,r1,t)*(.82+rng()*.36);
+      ring.push(center.clone().addScaledVector(u,Math.cos(angle)*r).addScaledVector(v,Math.sin(angle)*r).toArray());
+    }
+    rings.push(ring);
+  }
+  for(let j=0;j<3;j++)for(let i=0;i<sides;i++){
+    const next=(i+1)%sides,shade=.65+rng()*.33;
+    b.tri(rings[j][i],rings[j][next],rings[j+1][i],shade,[.83,.70,.55]);
+    b.tri(rings[j][next],rings[j+1][next],rings[j+1][i],shade,[.83,.70,.55]);
+  }
+  for(let i=0;i<sides;i++){
+    const next=(i+1)%sides;
+    b.tri(tip.toArray(),rings[3][next],rings[3][i],.93,[1.35,1.16,.80]);
+    b.tri(origin.toArray(),rings[0][i],rings[0][next],.87,[1.22,1.02,.73]);
+  }
+}
+function woodGeometry(){
+  const b=builder('Weathered driftwood and broken branches');
+  branch(b,[-.76,.045,-.04],[.77,.09,.05],.09,.045,581);
+  branch(b,[-.18,.075,0],[.10,.14,.35],.042,.013,662);
+  branch(b,[.35,.085,.025],[.55,.20,-.23],.036,.012,890);
+  return b.finish();
+}
+function flowersGeometry(){
+  const b=builder('Subtle alpine wildflower sprigs'),rng=random(904);
+  for(let i=0;i<4;i++){
+    const a=i*2.399,r=.08+rng()*.15,x=Math.cos(a)*r,z=Math.sin(a)*r,h=.18+rng()*.18,w=.012;
+    for(let j=0;j<2;j++){
+      const angle=j*Math.PI/2,dx=Math.cos(angle)*w,dz=Math.sin(angle)*w;
+      b.tri([x-dx,0,z-dz],[x+dx,0,z+dz],[x,h,z],.76,[.45,.69,.32]);
+    }
+    leaf(b,x,.05,z,a,.12,.032,.06,.87,[.49,.75,.35]);
+    for(let j=0;j<5;j++){
+      const angle=j*TAU/5,dx=Math.cos(angle),dz=Math.sin(angle);
+      b.tri([x,h,z],[x+dx*.066-dz*.022,h+.012,z+dz*.066+dx*.022],[x+dx*.066+dz*.022,h+.018,z+dz*.066-dx*.022],.93,[1,.91,.65]);
+    }
+  }
+  return b.finish();
+}
+export const GROUND_SCATTER=Object.freeze({
+  gravel:{count:56,patches:8,min:.65,max:6,scale:[.75,1.75],padding:0,fine:true},
+  cobble:{count:21,patches:6,min:1.3,max:8,scale:[.24,.71],padding:.35,fine:false},
+  litter:{count:56,patches:7,min:4,max:21,scale:[.60,1.34],padding:0,fine:true},
+  moss:{count:42,patches:6,min:2.5,max:17,scale:[.58,1.35],padding:0,fine:true},
+  wood:{count:5,patches:4,min:3,max:17,scale:[.68,1.5],padding:1,fine:false},
+  flowers:{count:8,patches:3,min:4,max:13,scale:[.62,1.1],padding:.2,fine:true}
+});
+const COLORS=[
+  {gravel:'#92978c',cobble:'#89938b',litter:'#87734d',moss:'#537845',wood:'#887255',flowers:'#f0e1bb'},
+  {gravel:'#87969a',cobble:'#78898e',litter:'#746e53',moss:'#50775d',wood:'#81776a',flowers:'#e5e6c6'},
+  {gravel:'#aaa08b',cobble:'#9b927e',litter:'#ab8650',moss:'#777b3c',wood:'#9b7953',flowers:'#e9c879'}
+];
+export function groundScatterLayout(index,side,biome,chunkSize=36){
+  const layout=[];
+  for(const [kind,spec] of Object.entries(GROUND_SCATTER)){
+    const rng=random(Math.imul(index+90813,71611)^Math.imul(side,9137)^Math.imul(kind.charCodeAt(0)+kind.length,4177));
+    const patches=Array.from({length:spec.patches},()=>({z:rng()*chunkSize,d:mix(spec.min,spec.max,kind==='gravel'?rng()**2:rng())}));
+    for(let i=0;i<spec.count;i++){
+      const patch=patches[i%patches.length];
+      const zz=patch.z+(rng()+rng()-1)*5.5,offset=patch.d+(rng()+rng()-1)*2.7;
+      const size=mix(...spec.scale,rng()**(kind==='cobble'?1.7:1));
+      const rotation=rng()*TAU,rank=rng(),variation=.78+rng()*.34,stretch=.80+rng()*.44;
+      if(zz<0||zz>=chunkSize||offset<spec.min||offset>spec.max)continue;
+      layout.push({kind,zz,offset,size,rotation,rank,variation,stretch,hex:COLORS[biome][kind]});
+    }
+  }
+  return layout;
+}
+export function groundDensity(quality,delta,fine){
+  const q=quality==='low'?.30:quality==='balanced'?.65:1;
+  const d=fine?(delta<=1?1:delta===2?.72:delta===3?.38:delta===4?.14:0):(delta<=3?1:delta<=5?.65:.30);
+  return q*d;
+}
+export class GroundDetails{
+  constructor(){
+    this.texture=createGroundDetailTexture();
+    this.pebble=sculptedPebble(561,1);
+    this.geometries={gravel:gravelGeometry(),cobble:sculptedPebble(81,1),litter:litterGeometry(),moss:mossGeometry(),wood:woodGeometry(),flowers:flowersGeometry()};
+    this.mineral=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.61,metalness:0});
+    this.organic=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.92,side:THREE.DoubleSide});
+    this.materials=[this.mineral,this.organic];
+  }
+  populate(group,index,biome,quality,chunkSize,columns,banks,shoreline,clearing){
+    const lists=Object.fromEntries(Object.keys(GROUND_SCATTER).map(kind=>[kind,[]]));
+    const start=index*chunkSize;
+    for(const {side,geometry} of banks)for(const item of groundScatterLayout(index,side,biome,chunkSize)){
+      const spec=GROUND_SCATTER[item.kind],z=start+item.zz,x=shoreline(z,side)+side*item.offset;
+      // Quality is a fixed rank threshold, never a prefix of the surviving
+      // count: removing a clearing cannot promote unrelated instances.
+      if(item.rank>groundDensity(quality,0,spec.fine)||clearing(x,z,side,spec.padding))continue;
+      const surface=sampleBankSurface(geometry,columns,side,x,item.zz);
+      if(!surface||surface.normal.y<.64)continue;
+      lists[item.kind].push({...item,x,y:surface.y,normal:surface.normal});
+    }
+    const up=new THREE.Vector3(0,1,0),position=new THREE.Vector3(),scale=new THREE.Vector3(),normal=new THREE.Vector3(),tilt=new THREE.Quaternion(),yaw=new THREE.Quaternion(),matrix=new THREE.Matrix4(),color=new THREE.Color();
+    for(const [kind,list] of Object.entries(lists)){
+      if(!list.length)continue;
+      list.sort((a,b)=>a.rank-b.rank);
+      const mineral=kind==='gravel'||kind==='cobble',g=this.geometries[kind];
+      const mesh=new THREE.InstancedMesh(g,mineral?this.mineral:this.organic,list.length);
+      mesh.name=g.name;mesh.userData.groundScatter=kind;mesh.userData.detailRanks=list.map(item=>item.rank);
+      for(let i=0;i<list.length;i++){
+        const a=list[i];
+        position.set(a.x,a.y+(kind==='litter'?.018:kind==='wood'?.012:0),a.zz);
+        scale.set(a.size*a.stretch,a.size,a.size/a.stretch);
+        normal.copy(a.normal).lerp(up,kind==='flowers'||kind==='moss'?.52:0).normalize();
+        tilt.setFromUnitVectors(up,normal);yaw.setFromAxisAngle(up,a.rotation);tilt.multiply(yaw);
+        matrix.compose(position,tilt,scale);mesh.setMatrixAt(i,matrix);
+        mesh.setColorAt(i,color.set(a.hex).multiplyScalar(a.variation));
+      }
+      mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;
+      mesh.receiveShadow=true;mesh.castShadow=false;
+      mesh.computeBoundingSphere();group.add(mesh);
+    }
+  }
+  updateMesh(mesh,quality,delta){
+    const kind=mesh.userData.groundScatter;
+    if(!kind)return;
+    const ranks=mesh.userData.detailRanks,limit=groundDensity(quality,delta,GROUND_SCATTER[kind].fine);
+    let count=0;
+    while(count<ranks.length&&ranks[count]<=limit)count++;
+    mesh.count=count;mesh.visible=count>0;
+  }
+  dispose(){
+    this.texture.dispose();this.pebble.dispose();
+    for(const g of Object.values(this.geometries))g.dispose();
+    for(const m of this.materials)m.dispose();
+  }
+}
