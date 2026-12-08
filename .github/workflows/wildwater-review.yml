@@ -1,0 +1,41 @@
+name: Wildwater gameplay and weather review
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/game/**'
+      - 'src/render/**'
+      - 'src/ui/**'
+      - 'src/main.js'
+      - 'tools/wildwater-review.html'
+      - 'scripts/wildwater-review.mjs'
+      - 'scripts/review-browser.mjs'
+      - '.github/workflows/wildwater-review.yml'
+      - 'package*.json'
+      - 'vite.config.js'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wildwater-review-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  weather-and-rapids:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Review clear skies, rain, mist, storms, Class V and mobile
+        run: node scripts/wildwater-review.mjs
+      - name: Upload weather and whitewater screenshots
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wildwater-visual-review
+          path: wildwater-review-output/
+          if-no-files-found: warn

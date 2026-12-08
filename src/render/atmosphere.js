@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { random, riverCenter } from '../game/river.js';
 import { aerialGLSL, createAerialUniforms, attachAerialPerspective } from './aerial-perspective.js';
 import { createWeatherTexture, createWeatherUniforms, weatherQuality, weatherGLSL } from './sky-weather.js';
+import { weatherVisualState } from './weather-effects.js';
+import { AERIAL_DEFAULTS } from './aerial-perspective.js';
 
 const skyFragment = /* glsl */`
 varying vec3 vDirection;
@@ -14,8 +16,8 @@ void main() {
   vec3 dir = normalize(vDirection);
   vec3 sky = skyAirlight(dir);
   float sun = max(dot(dir,sunDirection),0.0);
-  sky += vec3(1.0,.76,.42)*pow(sun,180.0)*.58;
-  sky += vec3(3.5,2.8,1.7)*smoothstep(.99935,.99975,sun);
+  sky += vec3(1.0,.76,.42)*pow(sun,180.0)*.58*(1.0-uWeatherFront*.92);
+  sky += vec3(3.5,2.8,1.7)*smoothstep(.99935,.99975,sun)*(1.0-uWeatherFront*.96);
   sky = weatherSky(dir,cameraPosition,sky,sunDirection);
   if(uAerialMode==1)sky=vec3(1.0);
   if(uAerialMode==2)sky=vec3(0.0);
@@ -65,17 +67,27 @@ export class Atmosphere {
       bird.userData={index:i};scene.add(bird);return bird;
     });
   }
-  update(z,time,camera) {
+  update(z,time,camera,weather=null,motion=true) {
     this.sky.material.uniforms.time.value=time;this.weatherUniforms.uWeatherTime.value=time;
+    const conditions=weatherVisualState(weather,motion);
+    const front=Math.min(1,conditions.storm*.82+conditions.rain*.34+conditions.fog*.20);
+    this.weatherUniforms.uWeatherFront.value=front;
+    this.weatherUniforms.uWeatherWind.value=conditions.wind;
+    this.weatherUniforms.uWeatherFlash.value=conditions.lightning;
+    this.aerialUniforms.uAerialWeather.value.set(front,conditions.lightning);
+    // Keep the first 22 metres clear in every front. Fog reduces scouting range
+    // while the immediate dodge window and near water remain readable.
+    this.aerialUniforms.uAerialDensity.value.set(AERIAL_DEFAULTS.air+conditions.fog*.0015+conditions.rain*.00055,
+      AERIAL_DEFAULTS.valley+conditions.fog*.016+conditions.rain*.003,AERIAL_DEFAULTS.falloff);
     for(const sprite of this.mist.children) {
       const d=sprite.userData;
       const dz=((d.offset-time*.5)%370+370)%370+100;
-      sprite.position.set(riverCenter(z+dz)+d.lateral+Math.sin(time*.07+d.offset)*3,d.height,z+dz);
+      sprite.position.set(riverCenter(z+dz)+d.lateral+Math.sin(time*.07+d.offset)*3+conditions.wind*3,d.height,z+dz);
       const fade=Math.min(1,(dz-100)/55,(470-dz)/65);
-      sprite.material.opacity=this.aerialUniforms.uAerialMode.value===0?.035*Math.max(0,fade):0;
+      sprite.material.opacity=this.aerialUniforms.uAerialMode.value===0?(.035+conditions.fog*.070+conditions.rain*.022)*Math.max(0,fade):0;
     }
     this.birds.forEach((b,i)=>{
-      b.visible=this.aerialUniforms.uAerialMode.value===0||this.aerialUniforms.uAerialMode.value===3;
+      b.visible=(this.aerialUniforms.uAerialMode.value===0||this.aerialUniforms.uAerialMode.value===3)&&conditions.storm<.6;
       b.position.set(riverCenter(z+220)+Math.sin(time*.08+i*.5)*40+i*3,49+i*2+Math.sin(time*.5+i),z+220+i*4);
       b.rotation.z=Math.sin(time*2.5+i)*.15;b.scale.setScalar(.55+i*.04);
     });

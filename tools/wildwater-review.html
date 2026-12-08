@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Endless Rapids · Wildwater review</title>
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <style>
+    .review-navigation{position:fixed;right:22px;top:156px;z-index:40;max-width:245px;background:#112d31ed;border:1px solid #7a9c8270;border-radius:4px;font:11px/1.5 system-ui;color:#e8efe1;box-shadow:0 5px 24px #071c2750}
+    .review-navigation summary{cursor:pointer;padding:9px 12px;letter-spacing:.07em;text-transform:uppercase}
+    .review-navigation .review-content{padding:0 12px 12px}.review-navigation p{margin:2px 0 9px;color:#c1d4c9}
+    .review-navigation nav{display:flex;gap:6px;flex-wrap:wrap}.review-navigation a{padding:4px 7px;border:1px solid #7995837a;border-radius:2px;text-decoration:none;color:inherit}.review-navigation a[aria-current="page"]{color:#ddf5a0;border-color:#ddf5a0}.review-navigation h2{font:600 10px/1.4 system-ui;letter-spacing:.1em;margin:12px 0 6px}
+    @media(max-width:700px){.review-navigation{top:auto;bottom:132px;right:15px;max-width:215px}.review-navigation summary{font-size:9px;padding:6px 9px}}
+  </style>
+</head>
+<body data-mode="playing">
+  <canvas id="world" tabindex="0" aria-label="Whitewater review snapshot"></canvas>
+  <main id="app"></main>
+  <details class="review-navigation">
+    <summary>Wildwater · <span id="review-label">Loading snapshot</span></summary>
+    <div class="review-content"><p>Seeded renderer snapshots. The river is held still for inspection.</p>
+      <h2>CONDITIONS</h2><nav id="review-scenes" aria-label="Review scene"></nav>
+      <h2>GRAPHICS</h2><nav id="review-quality" aria-label="Review graphics quality"></nav>
+      <h2>PLAY</h2><nav><a href="../">Return to the game</a></nav>
+    </div>
+  </details>
+  <script type="module">
+    import '@fontsource/barlow-condensed/latin-700.css';
+    import '@fontsource/barlow-condensed/latin-800.css';
+    import '@fontsource/inter/latin-400.css';
+    import '@fontsource/inter/latin-500.css';
+    import '@fontsource/inter/latin-600.css';
+    import { Interface } from '../src/ui/interface.js';
+    import { GameRenderer } from '../src/render/renderer.js';
+    import { Simulation } from '../src/game/simulation.js';
+    import { RiverEncounters } from '../src/game/encounters.js';
+    import { rapidLineAt } from '../src/game/whitewater.js';
+    import { riverCenter } from '../src/game/river.js';
+    import { getTrial } from '../src/game/trials.js';
+
+    const scenes={clear:{distance:165,label:'Clear / Class II'},rain:{distance:300,label:'Mountain rain'},fog:{distance:850,label:'River mist'},storm:{distance:1400,label:'Thunderstorm'},severe:{distance:2340,label:'Class V descent'}};
+    const params=new URLSearchParams(location.search);
+    const view=Object.hasOwn(scenes,params.get('view'))?params.get('view'):'clear';
+    const quality=['high','balanced','low'].includes(params.get('quality'))?params.get('quality'):'high';
+    const trial=getTrial(params.get('trial')),seed=trial?.seed??21765;
+    const errors=[];let renderer,simulation,ui,ready=false,screen='playing';
+    window.addEventListener('error',event=>errors.push(String(event.error?.stack||event.message)));
+    window.addEventListener('unhandledrejection',event=>errors.push(String(event.reason)));
+    const bounds=selector=>{
+      const node=document.querySelector(selector);if(!node||!node.getClientRects().length)return null;
+      const rect=node.getBoundingClientRect();return {x:rect.x,y:rect.y,width:rect.width,height:rect.height,right:rect.right,bottom:rect.bottom};
+    };
+    Object.defineProperty(window,'__wildwaterReview',{configurable:false,get(){
+      const s=simulation?.state;
+      return Object.freeze({ready,view,quality,shot:params.get('shot')||view,screen,seed,trialId:trial?.id??null,errors:[...errors],
+        distance:s?.distance,elapsed:s?.elapsed,weather:s?.weather?.id,rain:s?.weather?.rain,
+        grade:s?.rapid?.grade??null,rapid:s?.rapid?.name??null,wind:s?.weather?.wind,
+        types:simulation?[...new Set(simulation.objects.map(o=>o.type))]:[],
+        weatherClock:renderer?.weather.uniforms.clock.value,renderClock:renderer?.time,
+        conditions:bounds('[data-river="console"]'),trialHUD:bounds('[data-value="trial-hud"]'),canvas:bounds('#world'),
+        horizontalOverflow:document.documentElement.scrollWidth>innerWidth+1,
+        ...(renderer?.getStats()||{})});
+    }});
+    function sceneLink(nextView,nextQuality){const p=new URLSearchParams({view:nextView,quality:nextQuality});return '?'+p;}
+    for(const [id,scene] of Object.entries(scenes)){
+      const link=document.createElement('a');link.href=sceneLink(id,quality);link.textContent=scene.label;if(id===view)link.setAttribute('aria-current','page');document.querySelector('#review-scenes').append(link);
+    }
+    for(const preset of ['high','balanced','low']){
+      const link=document.createElement('a');link.href=sceneLink(view,preset);link.textContent=preset;if(preset===quality)link.setAttribute('aria-current','page');document.querySelector('#review-quality').append(link);
+    }
+    document.querySelector('#review-label').textContent=scenes[view].label+' / '+quality;
+    function render(dt=0){if(renderer&&simulation)renderer.update(dt,simulation.state,simulation.objects,screen,dt,encounters.sites,null,trial?.distance??null);}
+    const encounters=new RiverEncounters({seed});
+    try{
+      // This isolated review harness explicitly seeks a fresh simulation to an
+      // authored inspection distance. It never loads/saves records, ghosts or
+      // user settings and exposes no writable application debugging controls.
+      simulation=new Simulation({seed});
+      const state=simulation.state,z=scenes[view].distance;
+      Object.assign(state,{z,distance:z,elapsed:z/13,biomeIndex:Math.floor(z/1500)%3});
+      simulation._fill();
+      const rapid=simulation.rapids.find(item=>z>=item.start&&z<=item.end);
+      state.x=rapid?rapidLineAt(rapid,z):riverCenter(z);
+      simulation.step(1/120,{brake:view==='severe'});
+      simulation.consumeEvents();encounters.update(state,0,{discover:false});
+      ui=new Interface({onPause(){screen='paused';ui.setScreen(screen);render();},onResume(){screen='playing';ui.setScreen(screen);ui.update(state);render();},onRestart(){location.reload();},onMenu(){location.href='../';},onSettings(patch){
+        if(patch.quality)renderer.setQuality(patch.quality);if(patch.shake!==undefined)renderer.setShake(patch.shake);ui.setSettings({...ui.settings,...patch});render();
+      }});
+      ui.setSettings({quality,volume:0,muted:true,shake:false,ghost:false});ui.setTrial(trial);ui.setLoading(1,'Review ready');ui.setScreen('playing');ui.update(state);
+      // Completing past objectives is intentionally not fabricated: counters
+      // describe only the small live simulation step after the review seek.
+      renderer=new GameRenderer(document.querySelector('#world'),{quality,shake:false});
+      renderer.transition=1;renderer.time=state.elapsed;
+      renderer.camera.position.set(state.x*.72+riverCenter(z)*.28,5.2,z-10.5);
+      renderer.lookTarget.set(riverCenter(z+25)*.65+state.x*.35,.4,z+20);
+      for(let i=0;i<4;i++)render(.04);
+      await document.fonts.ready;
+      await new Promise(resolve=>setTimeout(resolve,700));
+      render(0);
+      ready=true;
+    }catch(error){errors.push(String(error.stack||error));document.querySelector('#review-label').textContent='Review failed';console.error(error);}
+    window.addEventListener('resize',()=>{if(ready)render(0);});
+    window.addEventListener('pagehide',()=>renderer?.dispose(),{once:true});
+  </script>
+</body>
+</html>

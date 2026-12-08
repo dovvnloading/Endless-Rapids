@@ -6,6 +6,20 @@ Reflective turquoise water, finely sculpted voxel riverbanks, mountain forests, 
 
 ![Endless Rapids live title scene: reflective alpine water, fine voxel banks, mountain forest, and an expedition kayak](docs/images/endless-rapids.jpg)
 
+## Wildwater — the 2.0 expansion
+
+The river now fights back. Six seeded rapid patterns bring **Class II–V whitewater**, stronger currents, unstable water outside the clean line, moving timber, and changing mountain weather to every new expedition.
+
+- **Six distinct reaches:** Glacier Staircase, Serpent Run, The Rock Garden, Needle Chute, Devil’s Cauldron, and Deadwood Gauntlet. Rapids start around 130 m; four of every five later sectors contain whitewater, with recovery reaches between them.
+- **New hazards:** tangled strainers, sweepers that move across their own part of the river, pulling whirlpools, and breaking standing waves join the existing rocks and driftwood.
+- **Read and react:** scout the class signs and downstream HUD, follow the clean channel, manage stability, and brace with **S / Down**, **LT / L2**, or the touch brace button. A brace started within 0.65 seconds before a wave impact earns a perfect-brace bonus; holding it remains protective. Surging through rough water costs stability.
+- **Live weather:** sunshine, mountain rain, canyon crosswinds, river mist, and thunderstorms transition along the course. Wind changes handling; fog changes sight distance. Rain, cloud cover, light, splash, and procedural sound respond together. Forecasts provide advance notice. Lightning is atmospheric and never deals surprise damage.
+- **More to master:** rapid clears and clean descents earn points and stamina; three expedition challenges reward five perfect gates, three clean rapids, and two timed braces. Three new trials extend the medal ladder into storms and Class V water.
+
+The first reaches teach the controls before the grades rise: Class III after 440 m, IV after 1.1 km, and V after 2.2 km. Every generated hazard layout reserves a navigable channel, including the full movement envelope of sweepers. All graphics presets retain the same gameplay hazards and warnings.
+
+New courses use **ER2**. Existing **ER1** links still recreate classic courses with the original physics, records, and ghosts. The original three trials keep their rules and medals. See [Wildwater design and verification](docs/WILDWATER.md) for the course contract and implementation details.
+
 ## Play
 
 **[Launch Endless Rapids](https://dovvnloading.github.io/Endless-Rapids/)**
@@ -90,7 +104,7 @@ preset retains the same characters and discoveries.
 ## Route planner
 
 Open **Route planner** from basecamp to paddle the daily route (the same UTC
-date everywhere), enter a shared code such as `ER1-00000000`, or preview
+date everywhere), enter a shared code such as `ER2-00000000`, or preview
 the first three sectors. The schematic shows the actual gate, hazard and
 energy positions in a straightened river, not a recommended racing line.
 
@@ -104,7 +118,8 @@ the course code, not your score or personal records. Opening a shared link
 shows the planner; it never launches a run without a player action.
 If clipboard permission is denied, the link can be selected and copied
 manually. Retry keeps the current seed. Route codes are versioned
-(`ER1` identifies this course-generation contract); daily routes are
+(`ER2` identifies the wildwater contract; `ER1` selects the original classic river).
+Records and ghosts are kept separately for the two rulesets. Daily routes use ER2 and are
 not a separate leaderboard.
 
 The planner also remembers your **32 most recently completed expedition
@@ -139,19 +154,23 @@ include recordings or scores.
 
 ### River Trials
 
-Select **Trials** from basecamp for three finite, fixed-seed challenges:
+Select **Trials** from basecamp for six finite, fixed-seed challenges. The original three retain classic physics; the new three use wildwater:
 
 | Trial | Finish | Bronze | Silver | Gold |
 | --- | ---: | --- | --- | --- |
 | First Descent | 330 m | Finish | 65% hull | 90% hull |
 | Thread the Needle | 550 m | 2 linked gates | 4 linked gates | 5 linked gates |
 | Race the Current | 660 m | 60 s | 46 s | 40 s |
+| Whitewater School | 880 m | 1 clean rapid | 3 clean rapids | 5 clean rapids |
+| Stormline | 1,650 m | Finish | 55% hull | 85% hull |
+| The Gauntlet | 2,750 m | 5 clean rapids | 10 clean rapids | 16 clean rapids |
 
 Survive the finish to qualify for a medal. The gate trial uses your longest
 unbroken gate streak (a miss or hit resets the current streak). The time
 trial compares elapsed simulation time and automatically saves its fastest
 completed run as a separate ghost; ordinary expedition ghosts do not replace
-it. All trials use the normal Expedition physics, damage and scoring.
+it. Each trial uses the Expedition physics, damage, and scoring of its stated ruleset.
+A clean rapid requires no hull impacts during the reach and stability kept at 35% or above.
 The finish is evaluated at the first simulation substep crossing the marked
 finish line. Wrecks count as attempts but never award medals; abandoned runs
 do not count. Trial bests and medals do not change endless-mode scores,

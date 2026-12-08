@@ -3,20 +3,21 @@ import { riverCenter, riverWidth } from './river.js';
 
 // The prefix identifies the course-generation contract, not the app version.
 // If generation changes incompatibly, preserve ER1 or introduce a new prefix.
-export const ROUTE_VERSION = 'ER1';
+export const ROUTE_VERSION = 'ER2';
+export const routeRuleset = value => typeof value === 'string' && /^ER1-/i.test(value.trim()) ? 'classic' : 'whitewater';
 const MAX_SEED = 0xffffffff;
 export const PREVIEW_DISTANCE = GAME.sectorLength * 3;
 
-export function formatRouteCode(seed) {
+export function formatRouteCode(seed, ruleset = 'whitewater') {
   if (!Number.isInteger(seed) || seed < 0 || seed > MAX_SEED) {
     throw new RangeError('Route seed must be an unsigned 32-bit integer');
   }
-  return ROUTE_VERSION + '-' + seed.toString(16).toUpperCase().padStart(8, '0');
+  return (ruleset === 'classic' ? 'ER1' : ROUTE_VERSION) + '-' + seed.toString(16).toUpperCase().padStart(8, '0');
 }
 
 export function parseRouteCode(value) {
   if (typeof value !== 'string') return null;
-  const match = /^ER1-([0-9A-F]{8})$/i.exec(value.trim());
+  const match = /^ER[12]-([0-9A-F]{8})$/i.exec(value.trim());
   return match ? Number.parseInt(match[1], 16) : null;
 }
 
@@ -36,18 +37,18 @@ export function readRouteLink(href) {
     const values = new URL(href).searchParams.getAll('route');
     if (values.length === 0) return { status: 'missing' };
     const seed = values.length === 1 ? parseRouteCode(values[0]) : null;
-    return seed === null ? { status: 'invalid' } : { status: 'valid', seed };
+    return seed === null ? { status: 'invalid' } : { status: 'valid', seed, ruleset: routeRuleset(values[0]) };
   } catch {
     return { status: 'invalid' };
   }
 }
 
 /** Keep the deployment path; omit unrelated query parameters and fragments. */
-export function routeLink(href, seed) {
+export function routeLink(href, seed, ruleset = 'whitewater') {
   const url = new URL(href);
   url.search = '';
   url.hash = '';
-  url.searchParams.set('route', formatRouteCode(seed));
+  url.searchParams.set('route', formatRouteCode(seed, ruleset));
   return url.href;
 }
 
@@ -56,9 +57,9 @@ export function routeLink(href, seed) {
  * Coordinates are normalized to the local bank width, not a steering guide.
  * Instantiating an isolated simulation never touches the player's run.
  */
-export function previewRoute(seed) {
+export function previewRoute(seed, ruleset = 'whitewater') {
   formatRouteCode(seed); // reject out-of-range seeds instead of silently wrapping
-  const simulation = new Simulation({ seed });
+  const simulation = new Simulation({ seed, ruleset });
   return simulation.objects.filter(object => object.z <= PREVIEW_DISTANCE).map(object => {
     const halfWidth = riverWidth(object.z);
     return {

@@ -433,7 +433,7 @@ export class RiverWater {
     this.mesh.onBeforeRender=(renderer,world,camera)=>{
       if(this.quality==='low'||uniforms.uAerialMode.value===1||uniforms.uAerialMode.value===2){uniforms.liveReflection.value=0;return;}
       if(!this.reflectionBudget.shouldUpdate(this.quality,camera))return;
-      const ok=this.reflection.render(renderer,world,camera,this.mesh,this.quality,[this.crests.mesh,this.foamRibbons.mesh]);
+      const ok=this.reflection.render(renderer,world,camera,this.mesh,this.quality,[this.crests.mesh,this.foamRibbons.mesh,...(this.reflectionExclusions||[])]);
       if(ok)this.reflectionBudget.captured(camera);
       else this.reflectionBudget.invalidate();
       uniforms.liveReflection.value=ok?1:0;
@@ -472,8 +472,8 @@ export class RiverWater {
     this.foamRibbons.update(state.z,time,objects,this.quality);
     let i=0;
     for(const o of objects){
-      if((o.type==='rock'||o.type==='log')&&o.z>state.z-30&&o.z<state.z+180&&i<MAX_OBSTACLES)
-        u.obstacles.value[i++].set(o.x,o.z,o.radius||.85,o.type==='log'?(o.length||3.5)*.45:0);
+      if(['rock','log','strainer','sweeper'].includes(o.type)&&o.z>state.z-30&&o.z<state.z+180&&i<MAX_OBSTACLES)
+        u.obstacles.value[i++].set(o.x,o.z,o.radius||.85,o.type!=='rock'?(o.length||3.5)*.45:0);
     }
     u.obstacleCount.value=i;
     while(i<MAX_OBSTACLES)u.obstacles.value[i++].set(0,0,0,0);

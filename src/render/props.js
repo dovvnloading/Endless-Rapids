@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { attachAerialToObject } from './aerial-perspective.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { random } from '../game/river.js';
+import { createHazardSurfaces } from './hazard-surfaces.js';
 
 function rockGeometry(seed) {
   const rng=random(seed), parts=[];
@@ -43,6 +44,8 @@ export class RiverProps {
     this.poleGeometry=new THREE.CylinderGeometry(.065,.065,.55,8);
     this.floatGeometry=new THREE.SphereGeometry(.23,12,8);
     this.energyGeometry=new THREE.OctahedronGeometry(.42,0);
+    this.hydraulics=createHazardSurfaces(aerialUniforms);
+    this.hazardAccent=new THREE.MeshStandardMaterial({color:0xd99c51,roughness:.72});
     const greenParts=[],whiteParts=[];
     for(const side of [-1,1]) {
       for(let j=0;j<7;j++) {
@@ -61,14 +64,36 @@ export class RiverProps {
     if(object.type==='rock') {
       const mesh=new THREE.Mesh(this.rockGeometries[(object.variant||0)%3],this.rockMaterial);
       mesh.scale.setScalar(object.radius||1);mesh.rotation.y=object.rotation||0;mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);
-    } else if(object.type==='log') {
+    } else if(object.type==='log'||object.type==='strainer'||object.type==='sweeper') {
       const log=new THREE.Group();const length=object.length||3;
       const wood=new THREE.Mesh(this.logGeometry,[this.wood,this.woodEnd,this.woodEnd]);
       wood.scale.set(object.radius/.37,length,object.radius/.37);wood.rotation.z=Math.PI/2;wood.castShadow=true;log.add(wood);
-      for(let i=0;i<3;i++) {
-        const branch=new THREE.Mesh(this.logGeometry,this.wood);branch.scale.set(.3,.75,.3);branch.position.set((i-1)*length*.25,.22,0);branch.rotation.z=(i-1)*.6;log.add(branch);
+      const branchCount=object.type==='strainer'?8:object.type==='sweeper'?5:3;
+      for(let i=0;i<branchCount;i++) {
+        const t=i/(branchCount-1),side=i%2?1:-1;
+        const branch=new THREE.Mesh(this.logGeometry,this.wood);
+        branch.scale.set(.24,object.type==='strainer'?1.2:.75,.24);
+        branch.position.set((t-.5)*length*.83,.20,side*.16);branch.rotation.set(side*.72,0,(t-.5)*1.6);
+        branch.castShadow=true;log.add(branch);
       }
-      log.rotation.y=-(object.rotation||0);group.add(log);group.position.y=.08;
+      if(object.type==='strainer') {
+        // Root fans and a dense tangle identify a trapped tree, distinct from
+        // loose driftwood, without extending its collision silhouette.
+        for(let i=0;i<7;i++) {
+          const root=new THREE.Mesh(this.logGeometry,this.woodEnd);
+          root.scale.set(.20,1.05,.20);root.position.set(-length*.40,.35,0);
+          root.rotation.set(Math.sin(i*2.4)*.70,0,(i-3)*.40);log.add(root);
+        }
+      } else if(object.type==='sweeper') {
+        const scar=new THREE.Mesh(this.logGeometry,this.hazardAccent);
+        scar.scale.set(object.radius/.37+.015,.22,object.radius/.37+.015);scar.rotation.z=Math.PI/2;scar.position.x=length*.3;log.add(scar);
+      }
+      log.rotation.y=-(object.rotation||0);group.add(log);group.userData.trunk=log;group.position.y=.08;
+    } else if(object.type==='whirlpool'||object.type==='wave') {
+      const wave=object.type==='wave';
+      const mesh=new THREE.Mesh(this.hydraulics.geometry,this.hydraulics.materials[wave?1:0]);
+      mesh.scale.set(wave?(object.length||object.width||4)*.5:object.radius,1,wave?Math.max(.85,object.radius*1.65):object.radius);
+      mesh.rotation.y=-(object.rotation||0);mesh.renderOrder=2;group.add(mesh);
     } else if(object.type==='gate') {
       const width=object.width||6.2;
       for(const [geometry,material] of [[this.gateGreenGeometry,this.green],[this.gateWhiteGeometry,this.white],[this.gateRopeGeometry,this.rope]]) {
@@ -85,18 +110,26 @@ export class RiverProps {
     group.position.x=object.x;group.position.z=object.z;this.scene.add(group);this.items.set(object.id,{group,extras,object});return group;
   }
   update(objects,time) {
+    this.hydraulics.update(time);
     const active=new Set();
     for(const object of objects) {
       active.add(object.id);const group=this.items.get(object.id)?.group||this.create(object);
       group.position.x=object.x;group.position.z=object.z;
       if(object.type==='energy') {group.rotation.y=time*1.6;group.position.y=Math.sin(time*2+object.z)*.12;group.visible=!object.collected;}
       if(object.type==='gate') {group.rotation.z=Math.sin(time*1.5+object.z)*.009;group.position.y=Math.sin(time*2+object.z)*.04;}
-      if(object.type==='log')group.rotation.z=Math.sin(time*1.5+object.z)*.025;
+      if(object.type==='log'||object.type==='strainer'||object.type==='sweeper') {
+        group.rotation.z=Math.sin(time*1.5+object.z)*.025;
+        group.userData.trunk.rotation.y=-(object.rotation||0);
+      }
     }
     for(const [id,item] of this.items)if(!active.has(id)){this.scene.remove(item.group);item.extras.forEach(a=>a.dispose());this.items.delete(id);}
   }
-  dispose() {
+  reset() {
     for(const item of this.items.values()){this.scene.remove(item.group);item.extras.forEach(a=>a.dispose());}this.items.clear();
+  }
+  dispose() {
+    this.reset();
+    this.hydraulics.dispose();this.hazardAccent.dispose();
     [...this.rockGeometries,this.rockMaterial,this.wood,this.woodEnd,this.green,this.white,this.rope,this.logGeometry,this.poleGeometry,this.floatGeometry,this.energyGeometry,this.gateGreenGeometry,this.gateWhiteGeometry,this.gateRopeGeometry].forEach(x=>x.dispose());
   }
 }

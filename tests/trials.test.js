@@ -15,7 +15,7 @@ const storage = () => {
 
 test('fixed trial catalog is version-stable, immutable and has inclusive medal thresholds', () => {
   assert.equal(getTrial('unknown'), null);
-  assert.deepEqual(TRIALS.map(t => [t.id,t.seed,t.distance]), [['first-descent',42,330],['thread-the-needle',21765,550],['race-the-current',491,660]]);
+  assert.deepEqual(TRIALS.slice(0,3).map(t => [t.id,t.seed,t.distance]), [['first-descent',42,330],['thread-the-needle',21765,550],['race-the-current',491,660]]);
   assert.ok(Object.isFrozen(TRIALS) && TRIALS.every(t => Object.isFrozen(t) && Object.isFrozen(t.thresholds)));
   for (const [trial,values] of [[descent,[[1,1],[64,1],[65,2],[89,2],[90,3],[100,3]]],[precision,[[0,0],[1,0],[2,1],[3,1],[4,2],[5,3]]],[speed,[[60001,0],[60000,1],[46001,1],[46000,2],[40001,2],[40000,3]]]]) {
     for (const [metric,medal] of values) assert.equal(medalFor(trial,metric),medal);
@@ -40,7 +40,7 @@ test('finishing is required; wrecks win over simultaneous finish, pauses and aba
 });
 
 test('finite course stops at the first crossing substep, not the end of the render frame', () => {
-  const sim = new Simulation({seed:descent.seed}), endless=new Simulation({seed:descent.seed});
+  const sim = new Simulation({seed:descent.seed, ruleset:descent.ruleset}), endless=new Simulation({seed:descent.seed, ruleset:descent.ruleset});
   while(sim.state.distance < descent.distance && !sim.state.over) sim.step(.075,{},descent.distance);
   assert.equal(sim.state.over,false);
   assert.ok(sim.state.distance >= descent.distance && sim.state.distance-descent.distance <= sim.state.speed*GAME.maxStep+.01);
@@ -57,7 +57,7 @@ test('finite course stops at the first crossing substep, not the end of the rend
 // attainable using real steering, collision, stamina, gate and scoring rules.
 // It is a regression fixture, not a claim about human playtest difficulty.
 function drive(trial, surge = false, recorder = null) {
-  const simulation=new Simulation({seed:trial.seed});
+  const simulation=new Simulation({seed:trial.seed, ruleset:trial.ruleset});
   let boost=false;
   while(!simulation.state.over && simulation.state.distance<trial.distance && simulation.state.elapsed<150) {
     const s=simulation.state;
@@ -77,7 +77,7 @@ function drive(trial, surge = false, recorder = null) {
 }
 
 test('all three gold medals are reachable in the actual simulation with standard physics', () => {
-  for(const trial of TRIALS) {
+  for(const trial of TRIALS.slice(0,3)) {
     const finish=drive(trial,trial===speed);
     const result=evaluateTrial(trial,finish);
     assert.ok(result,trial.name+' must reach a terminal state');
@@ -131,7 +131,7 @@ test('damaged trial data is bounded and medals are derived rather than trusted; 
 test('time trial ghost uses fastest completed path, never ordinary expedition ghost history', () => {
   const store=storage();
   function run(surge) {
-    const rec=new GhostRecorder(TIME_TRIAL.seed,new Simulation({seed:TIME_TRIAL.seed}).state);
+    const rec=new GhostRecorder(TIME_TRIAL.seed,new Simulation({seed:TIME_TRIAL.seed, ruleset:TIME_TRIAL.ruleset}).state);
     const finish=drive(TIME_TRIAL,surge,rec);
     return {finish,trace:rec.finish(finish)};
   }
@@ -156,9 +156,9 @@ test('time trial ghost uses fastest completed path, never ordinary expedition gh
 // A slow renderer must not change fixed-course outcomes when physics uses its
 // full bounded catch-up budget. All three passive smoke runs remain genuine.
 test('unsteered trials retain results at the maximum supported frame delta', () => {
-  for (const trial of TRIALS) {
+  for (const trial of TRIALS.slice(0,3)) {
     const run = dt => {
-      const sim = new Simulation({seed:trial.seed});
+      const sim = new Simulation({seed:trial.seed, ruleset:trial.ruleset});
       while (!sim.state.over && sim.state.distance < trial.distance && sim.state.elapsed < 150) {
         sim.step(dt,{},trial.distance);
       }

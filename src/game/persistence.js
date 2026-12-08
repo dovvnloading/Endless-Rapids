@@ -5,13 +5,22 @@ import { TRIALS, TIME_TRIAL, getTrial, evaluateTrial, validTrialMetric, medalFor
 export const PERSISTENCE_VERSION = 1;
 export const STORAGE_KEYS = Object.freeze({
   settings: 'endless-rapids.settings.v1',
-  records: 'endless-rapids.records.v1',
+  records: 'endless-rapids.records.er2.v1',
   journal: 'endless-rapids.journal.v1',
-  routeRecords: 'endless-rapids.route-records.er1.v1',
-  ghosts: 'endless-rapids.ghosts.er1.v1',
+  routeRecords: 'endless-rapids.route-records.er2.v1',
+  ghosts: 'endless-rapids.ghosts.er2.v1',
   trials: 'endless-rapids.trials.er1.v1',
   trialGhost: 'endless-rapids.trial-ghost.er1.v1',
 });
+
+// The original courses retain their own records; never race an ER1 ghost
+// against ER2 hydraulics or overwrite a player's classic bests.
+export const CLASSIC_STORAGE_KEYS = Object.freeze({
+  records: 'endless-rapids.records.v1',
+  routeRecords: 'endless-rapids.route-records.er1.v1',
+  ghosts: 'endless-rapids.ghosts.er1.v1',
+});
+const courseKey = (name, ruleset) => ruleset === 'classic' ? CLASSIC_STORAGE_KEYS[name] : STORAGE_KEYS[name];
 
 export const DEFAULT_SETTINGS = Object.freeze({
   quality: 'high',
@@ -97,7 +106,7 @@ function read(storage, key) {
     if (!storage || typeof storage.getItem !== 'function') return unavailable;
     const raw = storage.getItem(key);
     if (raw === null || raw === undefined || raw === '') return null;
-    const maxLength = key === STORAGE_KEYS.ghosts || key === STORAGE_KEYS.trialGhost ? MAX_GHOST_STORAGE_CHARS : 8192;
+    const maxLength = key === STORAGE_KEYS.ghosts || key === CLASSIC_STORAGE_KEYS.ghosts || key === STORAGE_KEYS.trialGhost ? MAX_GHOST_STORAGE_CHARS : 8192;
     if (typeof raw !== 'string' || raw.length > maxLength) return null;
     const data = JSON.parse(raw);
     if (!isObject(data) || data.version !== PERSISTENCE_VERSION || !isObject(data.value)) return null;
@@ -141,13 +150,13 @@ export function saveSettings(settings, storage = browserStorage()) {
   return { ...normalized };
 }
 
-export function loadRecords(storage = browserStorage()) {
-  return load(storage, STORAGE_KEYS.records, normalizeRecords, DEFAULT_RECORDS);
+export function loadRecords(storage = browserStorage(), ruleset = 'whitewater') {
+  return load(storage, courseKey('records', ruleset), normalizeRecords, DEFAULT_RECORDS);
 }
 
 /** Free paddle counts as an outing; only expedition runs set competitive records. */
 export function recordRun(state, storage = browserStorage()) {
-  const records = loadRecords(storage);
+  const records = loadRecords(storage, state?.ruleset);
   if (!isObject(state) || !['expedition', 'zen'].includes(state.mode)) return records;
   records.runs = Math.min(1e9, records.runs + 1);
   if (state.mode === 'expedition') {
@@ -155,7 +164,7 @@ export function recordRun(state, storage = browserStorage()) {
     records.bestScore = Math.max(records.bestScore, finiteNumber(state.score, 0, 0, 1e12, true));
     records.bestGates = Math.max(records.bestGates, finiteNumber(state.gates, 0, 0, 1e7, true));
   }
-  write(storage, STORAGE_KEYS.records, records);
+  write(storage, courseKey('records', state.ruleset), records);
   return { ...records };
 }
 
@@ -181,15 +190,15 @@ function normalizeRouteRecords(value) {
 }
 
 /** Local, recency-bounded expedition history; no network or personal identity. */
-export function loadRouteRecords(storage = browserStorage()) {
-  return normalizeRouteRecords(load(storage, STORAGE_KEYS.routeRecords, normalizeRouteRecords, DEFAULT_ROUTE_RECORDS)).entries;
+export function loadRouteRecords(storage = browserStorage(), ruleset = 'whitewater') {
+  return normalizeRouteRecords(load(storage, courseKey('routeRecords', ruleset), normalizeRouteRecords, DEFAULT_ROUTE_RECORDS)).entries;
 }
 
 /** Called once from the existing outing-finalization path, not on pause/resume. */
 export function recordRouteRun(state, storage = browserStorage()) {
   if (!isObject(state) || state.mode !== 'expedition' || !validRouteSeed(state.seed)
       || !Number.isFinite(state.distance) || state.distance <= 1) return null;
-  const entries = loadRouteRecords(storage);
+  const entries = loadRouteRecords(storage, state.ruleset);
   const previous = entries.find(entry => entry.seed === state.seed) ?? null;
   const current = {
     seed: state.seed,
@@ -199,7 +208,7 @@ export function recordRouteRun(state, storage = browserStorage()) {
     bestGates: Math.max(previous?.bestGates ?? 0, finiteNumber(state.gates, 0, 0, 1e7, true)),
   };
   const next = [current, ...entries.filter(entry => entry.seed !== state.seed)].slice(0, MAX_ROUTE_RECORDS);
-  write(storage, STORAGE_KEYS.routeRecords, { entries: next });
+  write(storage, courseKey('routeRecords', state.ruleset), { entries: next });
   return { previous: previous && { ...previous }, current: { ...current } };
 }
 
@@ -215,29 +224,29 @@ function normalizeGhosts(value) {
   return { entries };
 }
 
-function loadGhosts(storage) {
+function loadGhosts(storage, ruleset = 'whitewater') {
   // Detach nested samples from the storage fallback cache.
-  return normalizeGhosts(load(storage, STORAGE_KEYS.ghosts, normalizeGhosts, { entries: [] })).entries;
+  return normalizeGhosts(load(storage, courseKey('ghosts', ruleset), normalizeGhosts, { entries: [] })).entries;
 }
 
-export function loadGhost(seed, storage = browserStorage()) {
+export function loadGhost(seed, storage = browserStorage(), ruleset = 'whitewater') {
   if (!validRouteSeed(seed)) return null;
-  return loadGhosts(storage).find(trace => trace.seed === seed) ?? null;
+  return loadGhosts(storage, ruleset).find(trace => trace.seed === seed) ?? null;
 }
 
-export function loadGhostSummaries(storage = browserStorage()) {
-  return loadGhosts(storage).map(ghostSummary);
+export function loadGhostSummaries(storage = browserStorage(), ruleset = 'whitewater') {
+  return loadGhosts(storage, ruleset).map(ghostSummary);
 }
 
 /** Retain the longest recorded expedition per seed; ties never replace a ghost. */
-export function recordGhost(value, storage = browserStorage()) {
+export function recordGhost(value, storage = browserStorage(), ruleset = 'whitewater') {
   const trace = normalizeGhostTrace(value);
   if (!trace) return false;
-  const entries = loadGhosts(storage);
+  const entries = loadGhosts(storage, ruleset);
   const previous = entries.find(item => item.seed === trace.seed);
   if (previous && previous.finishDistance >= trace.finishDistance) return false;
   const next = [trace, ...entries.filter(item => item.seed !== trace.seed)].slice(0, MAX_GHOSTS);
-  write(storage, STORAGE_KEYS.ghosts, { entries: next });
+  write(storage, courseKey('ghosts', ruleset), { entries: next });
   return true;
 }
 

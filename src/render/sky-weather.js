@@ -58,7 +58,8 @@ export function createWeatherTexture(size=512){
   texture.generateMipmaps=true;texture.anisotropy=4;texture.needsUpdate=true;return texture;
 }
 export function createWeatherUniforms(texture=null){
-  return {uWeatherMap:{value:texture},uWeatherTime:{value:0},uWeatherQuality:{value:2},uWeatherEnabled:{value:texture?1:0}};
+  return {uWeatherMap:{value:texture},uWeatherTime:{value:0},uWeatherQuality:{value:2},uWeatherEnabled:{value:texture?1:0},
+    uWeatherFront:{value:0},uWeatherWind:{value:0},uWeatherFlash:{value:0}};
 }
 export function weatherQuality(quality){return quality==='low'?0:quality==='balanced'||quality==='medium'?1:2;}
 
@@ -76,18 +77,21 @@ uniform sampler2D uWeatherMap;
 uniform float uWeatherTime;
 uniform float uWeatherQuality;
 uniform float uWeatherEnabled;
+uniform float uWeatherFront;
+uniform float uWeatherWind;
+uniform float uWeatherFlash;
 vec2 weatherCoordinates(vec3 dir,vec3 origin,bool highLayer){
   float altitude=highLayer?3200.0:1250.0,scale=highLayer?13200.0:8200.0;
   float t=max(0.0,altitude-origin.y)/max(.055,dir.y+.025);
   vec2 wind=highLayer?vec2(-.00013,.00008):vec2(-.00036,.00019);
   vec2 shift=highLayer?vec2(.41,.26):vec2(.17,.63);
-  return (origin.xz+dir.xz*t)/scale+uWeatherTime*wind+shift;
+  return (origin.xz+dir.xz*t)/scale+uWeatherTime*wind+shift+vec2(uWeatherWind*uWeatherTime*.00008,0.0);
 }
 float weatherBody(vec4 field){
   return field.r*.89+field.a*.11;
 }
 float weatherOpacity(float body){
-  return smoothstep(.365,.625,body);
+  return smoothstep(.365-uWeatherFront*.18,.625-uWeatherFront*.14,body);
 }
 // Cheap approximation for the analytic water reflection when a planar
 // capture is unavailable. Same cloud field, projection and time as sky.
@@ -98,6 +102,7 @@ vec3 weatherReflection(vec3 dir,vec3 origin,vec3 sky,vec3 sunDir){
   float mask=weatherOpacity(weatherBody(cloud))*smoothstep(.008,.11,alt)*(1.0-.50*smoothstep(.96,.999,mu));
   vec3 shade=mix(vec3(.39,.47,.55),vec3(1.04,1.01,.92),smoothstep(.35,.72,cloud.g));
   shade+=vec3(.21,.13,.045)*pow(mu,14.0);
+  shade=mix(shade,vec3(.22,.31,.36)+shade*.15,uWeatherFront*.85)+uWeatherFlash*vec3(.26,.31,.34);
   return mix(sky,shade,mask*.68);
 }
 // Two independently advected layers. Directional density sampling gives
@@ -117,7 +122,7 @@ vec3 weatherSky(vec3 dir,vec3 origin,vec3 sky,vec3 sunDir){
   float body=weatherBody(field);
   float mask=weatherOpacity(body)*nearHorizon;
   // Keep the sun readable for the game's lighting and photographic lens.
-  mask*=1.0-.72*smoothstep(.973,.9995,mu);
+  mask*=1.0-(.72-uWeatherFront*.65)*smoothstep(.973,.9995,mu);
   float column=field.g;
   float edge=1.0-smoothstep(.45,.65,body);
   float illumination=smoothstep(.30,.72,column);
@@ -135,6 +140,7 @@ vec3 weatherSky(vec3 dir,vec3 origin,vec3 sky,vec3 sunDir){
   vec3 color=mix(bottom,top,clamp(illumination*.76+smoothstep(.38,.70,body)*.24,0.0,1.0));
   color+=vec3(.53,.37,.18)*edge*pow(mu,9.0);
   color=mix(vec3(.40,.54,.61),color,smoothstep(.02,.26,alt));
+  color=mix(color,vec3(.18,.25,.30)+color*.20,uWeatherFront*.90)+uWeatherFlash*vec3(.24,.30,.34);
   return mix(sky,color,mask*.88);
 }
 `;
