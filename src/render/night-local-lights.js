@@ -18,9 +18,24 @@ export function bankLightStrength(kind,distance,time,motion=true){
   const flicker=motion&&kind==='camp'?.88+.075*Math.sin(time*5.2)+.045*Math.sin(time*11.3):1;
   return (kind==='camp'?BANK.camp:kind==='cabin'?BANK.cabin:0)*fade*flicker;
 }
+// CPU reference for clipping the view ray to the finite lamp volume.
+// Distances are measured along the normalized ray, and never beyond a surface.
+export function lampRayInterval(eye,target,origin,radius=LAMP.range){
+  const direction=target.map((v,i)=>v-eye[i]),length=Math.hypot(...direction);
+  if(length<1e-6)return null;
+  const ray=direction.map(v=>v/length),offset=eye.map((v,i)=>v-origin[i]);
+  const b=offset.reduce((n,v,i)=>n+v*ray[i],0),c=offset.reduce((n,v)=>n+v*v,0)-radius*radius;
+  const discriminant=b*b-c;if(discriminant<=0)return null;
+  const root=Math.sqrt(discriminant),lo=Math.max(0,-b-root),hi=Math.min(length,-b+root);
+  return hi>lo?[lo,hi]:null;
+}
+export function lampFogDensity(weather){
+  const unit=v=>Number.isFinite(v)?clamp01(v):0;
+  return Math.min(.023,unit(weather?.fog)*.020+unit(weather?.rain)*.009+unit(weather?.storm)*.003);
+}
 export function createLocalLightUniforms(){
   return {uNightLamp:{value:new THREE.Vector4()},uNightAim:{value:new THREE.Vector3(0,-.11,1).normalize()},
-    uNightBanks:{value:[new THREE.Vector4(),new THREE.Vector4()]}};
+    uNightBanks:{value:[new THREE.Vector4(),new THREE.Vector4()]},uNightFog:{value:new THREE.Vector2(0,0)}};
 }
 // Generated constants keep the surface approximation synchronized with the
 // actual spot/point lights. Linear radiance, world space, no screen overlay.

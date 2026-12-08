@@ -86,3 +86,15 @@ test('night local lights share fixed shader uniforms, turn off by day and dispos
   }finally{lights.dispose();}
   assert.equal(boat.children.length,0);assert.equal(scene.children.length,2);
 });
+
+test('headlamp scattering clips to visible surfaces, and only activates in weather',async()=>{
+  const {lampRayInterval,lampFogDensity,LAMP}=await import('../src/render/night-local-lights.js');
+  assert.equal(lampRayInterval([0,0,-60],[0,0,-50],[0,0,0]),null);
+  assert.deepEqual(lampRayInterval([0,0,-60],[0,0,10],[0,0,0]),[60-LAMP.range,70]);
+  assert.deepEqual(lampRayInterval([0,0,0],[0,0,10],[0,0,0]),[0,10]);
+  assert.equal(lampRayInterval([0,0,0],[0,0,0],[0,0,0]),null);
+  assert.equal(lampRayInterval([50,0,-50],[50,0,50],[0,0,0]),null);
+  assert.equal(lampFogDensity(null),0);assert.equal(lampFogDensity({fog:0,rain:0,storm:0}),0);
+  assert.ok(lampFogDensity({fog:1})>lampFogDensity({rain:1}));
+  assert.ok(lampFogDensity({fog:1,rain:1,storm:1})<=.023);
+});

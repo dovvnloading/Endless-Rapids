@@ -248,6 +248,8 @@ try {
       if(shot.name==='night-clear-lamp')beamMean=result.luminance.riverMean;
       if(shot.name==='night-clear-natural')assert.ok(beamMean>result.luminance.riverMean,'Headlamp should brighten the same stretch of river');
       if(shot.quality==='low'){assert.equal(result.nightMotes,0);assert.equal(result.bankLights,0);}
+      if(shot.view==='fog'||shot.view==='storm')assert.ok(result.lampFog>0,'Weather should activate local lamp scattering');
+      if(shot.view==='clear')assert.equal(result.lampFog,0,'Clear air should not create a visible lamp shaft');
     }
     for(const view of ['camp','cabin']){
       await releaseScene();
@@ -273,6 +275,8 @@ try {
     await capture('night-mobile-basecamp',{stats:await stats()});
     await click('.menu-screen [data-action="zen"]');
     await until(async()=> (await state()).screen==='playing',15000,'night free paddle');
+    const hudLayout=await evaluate(`(()=>{const bounds=s=>document.querySelector(s).getBoundingClientRect(),a=bounds('.hud-score'),b=bounds('.hud-actions'),c=bounds('.hud-expedition');return {scoreClear:a.right<=b.left+1&&c.right<=a.left+1,controls:[...document.querySelectorAll('.hud-actions button:not([hidden])')].every(x=>{const r=x.getBoundingClientRect();return r.width>=40&&r.height>=40&&r.right<=innerWidth;})};})()`);
+    assert.equal(hudLayout.scoreClear,true,'Night score must not overlap controls');assert.equal(hudLayout.controls,true,'Night action touch targets must fit');
     await click('[data-action="headlamp"]');
     await until(async()=> (await stats()).headlamp===false,15000,'touch HUD headlamp off');
     assert.equal(await evaluate("JSON.parse(localStorage.getItem('endless-rapids.settings.v1')).value.headlamp"),false);

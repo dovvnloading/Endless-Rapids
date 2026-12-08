@@ -1036,3 +1036,26 @@ h2 { font-family: 'Barlow Condensed', sans-serif; font-size: 76px; line-height: 
   color: #d8eaff; border-color: rgba(179,217,255,.72);
   background-color: rgba(35,63,91,.72);
 }
+
+/* Night portrait HUD: four independent touch targets without covering score.
+   Keep the existing landscape and desktop compositions untouched. */
+@media (max-width:600px) and (orientation:portrait) {
+  #app[data-lighting="night"] .hud-top {
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;
+    gap:5px;align-items:start;padding-top:max(16px,env(safe-area-inset-top));
+  }
+  #app[data-lighting="night"] .hud-score {position:static;transform:none;min-width:0;}
+  #app[data-lighting="night"] .hud-score .hud-label {font-size:10px;letter-spacing:.07em;}
+  #app[data-lighting="night"] .hud-score .combo-display {font-size:10px;line-height:1.25;overflow-wrap:anywhere;}
+  #app[data-lighting="night"] .hud-expedition {min-width:0;}
+  #app[data-lighting="night"] .hud-expedition .hud-label {font-size:10px;letter-spacing:.07em;}
+  #app[data-lighting="night"] .hud-right {grid-column:3;gap:5px;}
+  #app[data-lighting="night"] .hud-actions {display:grid;grid-template-columns:repeat(2,42px);gap:4px;}
+  #app[data-lighting="night"] .hud-actions .icon-button {width:42px;height:42px;padding:10px;}
+  #app[data-lighting="night"] .hull-display {gap:3px;}
+  #app[data-lighting="night"] .hull-display .hud-label {font-size:9px;}
+  #app[data-lighting="night"] .has-river-conditions .gate-hint {top:137px;}
+  #app[data-lighting="night"] .river-conditions {top:168px;}
+  #app[data-lighting="night"] .has-river-conditions.is-trial .river-conditions {top:216px;}
+  #app[data-lighting="night"] .has-river-conditions.is-trial:has(.ghost-hud:not([hidden])) .river-conditions {top:244px;}
+}

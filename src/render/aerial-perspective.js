@@ -85,6 +85,31 @@ float aerialTransmission(vec3 eye,vec3 target){
   float terminal=smoothstep(1000.0,${HORIZON_DISTANCE.toFixed(1)},d)*exp(-max(0.0,target.y)*.09);
   return exp(-max(0.0,tau))*(1.0-terminal);
 }
+uniform vec2 uNightFog;
+// Bounded single scattering: integrate only the finite illuminated segment
+// between the eye and the opaque surface. No visible cone mesh or overlay;
+// nearer rocks and banks naturally terminate the integration.
+vec3 nightFogLight(vec3 eye,vec3 target){
+  if(uAerialNight<.5||uNightLamp.w<=0.0||uNightFog.x<=.001)return vec3(0.0);
+  vec3 origin=aerialRayOrigin(eye,target),delta=target-origin;
+  float extent=length(delta);if(extent<.001)return vec3(0.0);
+  vec3 ray=delta/extent,offset=origin-uNightLamp.xyz;
+  float b=dot(offset,ray),c=dot(offset,offset)-1936.0,discriminant=b*b-c;
+  if(discriminant<=0.0)return vec3(0.0);
+  float root=sqrt(discriminant),lo=max(0.0,-b-root),hi=min(extent,-b+root);
+  if(hi<=lo)return vec3(0.0);
+  float count=uNightFog.y,stepLength=(hi-lo)/max(count,1.0);
+  vec3 scatter=vec3(0.0);
+  for(int i=0;i<6;i++){
+    if(float(i)>=count)break;
+    float along=lo+(float(i)+.5)*stepLength;
+    vec3 p=origin+ray*along;
+    float heightFog=exp(-max(0.0,p.y)*.16);
+    float phase=.48+.52*pow(max(0.0,dot(ray,uNightAim)),2.0);
+    scatter+=min(vec3(2.0),localLamp(p))*heightFog*phase*exp(-uNightFog.x*along);
+  }
+  return min(vec3(.18,.21,.26),scatter*(stepLength*uNightFog.x*.31));
+}
 vec3 applyAerial(vec3 radiance,vec3 eye,vec3 target){
   if(uAerialMode==3)return radiance;
   float transmission=aerialTransmission(eye,target);
@@ -92,7 +117,7 @@ vec3 applyAerial(vec3 radiance,vec3 eye,vec3 target){
   if(uAerialMode==2)return vec3(transmission);
   vec3 ray=target-eye;
   ray/=max(length(ray),.0001);
-  return mix(skyAirlight(ray),radiance,transmission);
+  return mix(skyAirlight(ray),radiance,transmission)+nightFogLight(eye,target);
 }
 `;
 
