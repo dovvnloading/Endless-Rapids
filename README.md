@@ -36,6 +36,7 @@ Choose **Expedition** for an endless score chase, or **Free paddle** to explore 
 | River photography | **C**, or the camera icon while paddling |
 | Toggle sound | **M** |
 | Daylight / moonlit night | **N**, or Settings → Time of day |
+| Paddler headlamp (night) | **L**, the HUD lamp button, or Settings → Paddler headlamp |
 | Fullscreen | **F** |
 
 Touch controls provide steering, surge, and bracing. The in-game field guide explains the route markers and controls.
@@ -72,6 +73,16 @@ show the bounded firefly pool; Performance omits it but keeps moon, sky,
 water highlights and readable route markers. Disabling camera motion keeps
 the insects still and disables lightning flashes. Photography captures the
 selected time of day with the usual exposure and bloom controls.
+
+The paddler's helmet lamp casts a broad steering-linked light onto rocks,
+logs, spray and the water; the hull also carries a small rear position light.
+Toggle the headlamp with **L**, the HUD button, or the photography viewfinder.
+The preference persists independently of time of day. Warm local lights follow
+nearby cabin lanterns and campfires (one pooled source per bank on Cinematic
+and Balanced; Performance retains the headlamp). A soft procedural stereo
+insect chorus fades into the soundscape on clear nights and recedes in rain,
+storms, rapids and during pause. No external assets or additional gameplay
+mechanics are required.
 
 ### River photography
 

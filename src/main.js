@@ -80,6 +80,7 @@ ui.setRecords(records);
 ui.setJournal(loadJournal());
 audio.setVolume(settings.volume);
 audio.setMuted(settings.muted);
+audio.setLighting(settings.lighting);
 
 function freshSeed() {
   try { return crypto.getRandomValues(new Uint32Array(1))[0]; }
@@ -249,6 +250,7 @@ function applySettings(patch) {
   }
   audio.setVolume(settings.volume);
   audio.setMuted(settings.muted);
+  audio.setLighting(settings.lighting);
   ui.setSettings(settings);
   photoControls.setLighting(settings.lighting,settings.headlamp);
   if ('volume' in patch || 'muted' in patch) void activateAudio();
