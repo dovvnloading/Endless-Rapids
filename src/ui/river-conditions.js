@@ -1,3 +1,5 @@
+import { scoutModel, scoutDrawing, scoutMarkup } from './river-scout.js';
+
 /** HUD presentation stays separate from the authoritative river simulation. */
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const finite = (value, fallback = 0) => Number.isFinite(value) ? value : fallback;
@@ -63,6 +65,7 @@ export function riverConditionsMarkup() {
           <span class="brace-prompt" data-river="brace-prompt"></span>
         </div>
       </div>
+      ${scoutMarkup()}
       <div class="river-challenge" data-river="challenge" hidden><div class="challenge-heading"><span>THIS DESCENT</span><div class="challenge-marks" data-river="challenge-marks" aria-label="River challenges"></div><strong data-river="challenge-total"></strong></div><div class="challenge-current"><span data-river="challenge-label"></span><strong data-river="challenge-count"></strong></div></div>
     </aside>
     <div class="river-announcement" data-river="announcement" role="status" aria-live="polite" aria-atomic="true"></div>`;
@@ -95,13 +98,13 @@ export class RiverConditions {
     this.text('announcement', '');
   }
 
-  update(state, { trial = null, controller = false } = {}) {
+  update(state, { trial = null, controller = false, objects = [] } = {}) {
     const available = Boolean(state.weather) && state.ruleset !== 'classic';
     this.nodes.console.hidden = !available;
     this.root.classList.toggle('has-river-conditions', available);
     this.root.classList.toggle('in-rapid', available && Boolean(state.rapid));
     this.root.classList.toggle('is-bracing', available && Boolean(state.bracing));
-    if (!available) return;
+    if (!available) { this.nodes.scout.hidden = true; return; }
     const elapsed = finite(state.elapsed), key = `${state.seed}:${state.ruleset}:${state.mode}`;
     if (this.runKey !== key || elapsed < this.previousElapsed || elapsed === 0 && this.previousElapsed !== 0) this.reset();
     this.runKey = key;
@@ -139,6 +142,19 @@ export class RiverConditions {
       this.nodes['stability-fill'].style.transform = `scaleX(${stability / 100})`;
       this.nodes['stability-track'].setAttribute('aria-valuenow', String(stability));
       this.text('brace-prompt', state.bracing ? 'Hold your line · release to accelerate' : controller ? 'LT / L2 · brace before a wave' : this.touchLayout?.matches ? 'Hold BRACE before a wave' : 'S / ↓ · brace before a wave');
+    }
+    const scout = scoutModel(state, objects, trial?.distance ?? Infinity);
+    this.nodes.scout.hidden = !scout;
+    if (scout) {
+      this.nodes.scout.dataset.tone = scout.cue.tone;
+      this.text('scout-range', Math.ceil(scout.range) + ' m');
+      this.text('scout-title', scout.cue.title);
+      this.text('scout-detail', scout.cue.detail);
+      const drawing = scoutDrawing(scout);
+      if (this.scoutDrawing !== drawing) {
+        this.nodes['scout-drawing'].innerHTML = drawing;
+        this.scoutDrawing = drawing;
+      }
     }
     const objectives = riverObjectives(state), showChallenges = !trial && state.mode !== 'zen';
     this.nodes.challenge.hidden = !showChallenges;

@@ -157,7 +157,7 @@ function startRun(mode = 'expedition', seed = freshSeed(), trialId = null, rules
   previousTime = performance.now();
   hudClock = 0;
   setScreen('playing');
-  ui.update(simulation.state);
+  ui.update(simulation.state, simulation.objects);
   ui.updateGhost(settings.ghost ? ghostRace(ghostTrace, simulation.state) : null);
   void activateAudio('launch');
   ui.notify(activeTrial ? activeTrial.name : mode === 'zen' ? 'The river is yours.' : 'Find your line.', 'info');
@@ -501,7 +501,7 @@ function stepFrame(now) {
       if (screen === 'playing' && activeTrial && evaluateTrial(activeTrial, simulation.state)) finishRun();
       hudClock += dt;
       if (hudClock >= 1 / 16) {
-        ui.update(simulation.state);
+        ui.update(simulation.state, simulation.objects);
         ui.updateGhost(settings.ghost ? ghostRace(ghostTrace, simulation.state) : null);
         if (photo.active) photoControls.updateState(simulation.state);
         hudClock = 0;
