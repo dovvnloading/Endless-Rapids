@@ -1016,3 +1016,16 @@ h2 { font-family: 'Barlow Condensed', sans-serif; font-size: 76px; line-height: 
   .has-river-conditions .run-notice,.has-river-conditions.in-rapid .run-notice { top:36%;font-size:23px;left:60%;width:55%; }
   .has-river-conditions .gate-hint { top:85px; }
 }
+
+/* Keep the existing high-contrast HUD without doubling the darkness. */
+#app[data-lighting="night"] .scene-shade {
+  background: linear-gradient(90deg,rgba(3,10,25,.63),rgba(3,10,25,.25) 38%,transparent 75%),
+    linear-gradient(0deg,rgba(3,10,25,.54),transparent 32%,transparent 80%,rgba(3,10,25,.24));
+}
+#app[data-lighting="night"][data-screen="playing"] .scene-shade {
+  background: linear-gradient(180deg,rgba(3,10,25,.36),transparent 22%,transparent 77%,rgba(3,10,25,.34));
+}
+#app[data-lighting="night"] .route-card {
+  background: rgba(13,24,49,.46); border-color: rgba(172,204,247,.30);
+}
+#app[data-lighting="night"] .edition-mark { color: #d4e5ff; }

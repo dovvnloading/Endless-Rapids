@@ -10,6 +10,7 @@ export class RiverLifeAssets {
     this.resources=new Set();this.templates=new Map();
     this.solid=this.own(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.87,metalness:.015}));
     this.ember=this.own(new THREE.MeshStandardMaterial({vertexColors:true,emissive:'#ef6d22',emissiveIntensity:1.1,roughness:1}));
+    this.window=this.own(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.87,metalness:.015,emissive:0xffb45d,emissiveIntensity:0}));
     this.smoke=this.own(new THREE.MeshBasicMaterial({color:'#b8bbae',transparent:true,opacity:.1,depthWrite:false}));
     this.ripple=this.own(new THREE.MeshBasicMaterial({color:'#d3e4d6',transparent:true,opacity:.36,depthWrite:false,side:THREE.DoubleSide}));
     this.line=this.own(new THREE.LineBasicMaterial({color:'#d6d5b9',transparent:true,opacity:.62,depthWrite:false}));
@@ -135,7 +136,7 @@ function makeCabin(a,root){
   for(let i=0;i<7;i++)for(const z of [-1.43,1.43])p.box(i%2?'wood':'end',0,2.29+i*.13,z,3.2-i*.43,.135,.14);
   for(const side of [-1,1])p.box('darkWood',side*.88,2.65,0,2.12,.13,3.65,0,0,side*-.5);p.box('end',0,3.17,0,.14,.14,3.75);p.box('dark',.35,1.15,1.5,.85,1.72,.12);
   for(let i=0;i<5;i++)p.box('olive',.01+i*.17,1.13,1.58,.16,1.67,.04);p.sphere('metal',.64,1.12,1.63,.035);
-  p.box('cream',-.85,1.5,1.54,.83,.78,.07);p.box('blue',-.85,1.5,1.585,.66,.61,.04);p.box('end',-.85,1.5,1.62,.05,.67,.03);p.box('end',-.85,1.5,1.62,.71,.05,.03);p.box('rust',-.85,1.05,1.69,.88,.16,.28);
+  p.box('cream',-.85,1.5,1.54,.83,.78,.07);const pane=a.builder(house,'Cabin window glass',a.window);pane.box('blue',-.85,1.5,1.585,.66,.61,.04);pane.finish(false);p.box('end',-.85,1.5,1.62,.05,.67,.03);p.box('end',-.85,1.5,1.62,.71,.05,.03);p.box('rust',-.85,1.05,1.69,.88,.16,.28);
   for(let i=0;i<6;i++)p.stone('moss',-1.2+i*.14,1.2,1.69,.12,.13,.1);
   p.box('cream',.4,2.19,1.55,1.15,.25,.07);p.sphere('blue',.35,2.19,1.596,.28,.07,.016);p.cone('blue',.66,2.19,1.596,.085,.17,.025,0,0,-Math.PI/2);p.sphere('dark',.15,2.2,1.616,.014);
   p.box('stone',-.8,2.7,-.7,.43,1.45,.43);p.box('darkWood',-.8,3.46,-.7,.57,.12,.56);p.finish();

@@ -59,6 +59,12 @@ export class RiverProps {
     const catenary=new THREE.CatmullRomCurve3([new THREE.Vector3(-3.1,4.25,0),new THREE.Vector3(0,4.0,0),new THREE.Vector3(3.1,4.25,0)]);
     this.gateRopeGeometry=new THREE.TubeGeometry(catenary,16,.018,4,false);
   }
+  setNight(night) {
+    // Gates and pickups remain recognizable from the normal scouting range.
+    this.green.emissiveIntensity=night?.72:.12;
+    this.white.emissive.setHex(night?0xabc9d6:0x000000);
+    this.white.emissiveIntensity=night?.26:1;
+  }
   create(object) {
     const group=new THREE.Group();group.name=`${object.type} ${object.id}`;const extras=[];
     if(object.type==='rock') {

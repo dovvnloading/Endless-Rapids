@@ -64,6 +64,15 @@ during a descent, while paused, or in photography mode. The choice is saved
 on this device. Night is a rendering preference, not a new ruleset: route
 seeds, trial timing, hazards, weather, ghosts and score records are unchanged.
 
+A cratered moon and a stable star field sit behind moving weather layers.
+Moonlit haze, cool forest silhouettes, silver wave caps and reflected moonlight
+share the same lighting; gate poles remain bright. Warm cabin windows, glowing
+embers and weather-sensitive bank fireflies add detail. Cinematic and Balanced
+show the bounded firefly pool; Performance omits it but keeps moon, sky,
+water highlights and readable route markers. Disabling camera motion keeps
+the insects still and disables lightning flashes. Photography captures the
+selected time of day with the usual exposure and bloom controls.
+
 ### River photography
 
 Press **C** or tap the camera icon during Expedition or Free paddle. The
