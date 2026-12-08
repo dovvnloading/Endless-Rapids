@@ -91,7 +91,7 @@ const fragmentShader = /* glsl */`
     float alpha=clamp(foam*(.62+reach.z*.27),0.0,.90);
     if(alpha<.025||uAerialMode==1||uAerialMode==2)discard;
     vec3 color=mix(vec3(.20,.45,.44),vec3(.86,.94,.91),clamp(.42+crest*.30+field.a*.28,0.0,1.0));
-    gl_FragColor=vec4(applyAerial(color,cameraPosition,vAerialWorld),alpha);
+    gl_FragColor=vec4(applyAerial(moonlitSurface(color,vec3(.40,.57,.82)),cameraPosition,vAerialWorld),alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;

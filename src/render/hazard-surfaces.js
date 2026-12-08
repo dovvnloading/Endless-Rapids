@@ -55,7 +55,7 @@ export function createHazardSurfaces(aerialUniforms = createAerialUniforms()) {
           alpha=edge*lengthFade*(.65+crest*.30);
         }
         if(alpha<.02||uAerialMode==1||uAerialMode==2)discard;
-        gl_FragColor=vec4(applyAerial(tint,cameraPosition,vAerialWorld),alpha);
+        gl_FragColor=vec4(applyAerial(moonlitSurface(tint,vec3(.40,.57,.82)),cameraPosition,vAerialWorld),alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
