@@ -331,8 +331,8 @@ try {
     const before = await endless();
     await click('.menu-screen [data-action="trials"]');
     assert.equal(await evaluate("document.getElementById('trials-dialog').open && document.getElementById('trials-dialog').contains(document.activeElement)"),true);
-    assert.equal(await evaluate("document.querySelectorAll('[data-trial-card]').length"),3);
-    assert.equal(await evaluate("document.querySelector('[data-trials=summary]').textContent"),'0 / 9 medal points');
+    assert.equal(await evaluate("document.querySelectorAll('[data-trial-card]').length"),6);
+    assert.equal(await evaluate("document.querySelector('[data-trials=summary]').textContent"),'0 / 18 medal points');
     await capture('trials-desktop',{records:await records()});
     await setViewport(390,844,true);
     assert.equal(await evaluate("document.getElementById('trials-dialog').scrollWidth <= document.getElementById('trials-dialog').clientWidth + 1"),true);
@@ -416,7 +416,7 @@ try {
     assert.deepEqual(await evaluate('window.__ENDLESS_RAPIDS__.getTrialGhostSummary()'),ghost);
     await click('.menu-screen [data-action="trials"]');
     assert.match(await evaluate("document.querySelector('[data-trial-ghost]').textContent"),/Fastest-run ghost ready/);
-    assert.equal(await evaluate("document.querySelector('[data-trials=summary]').textContent"),'5 / 9 medal points');
+    assert.equal(await evaluate("document.querySelector('[data-trials=summary]').textContent"),'5 / 18 medal points');
     await capture('trials-medals-persisted',{records:saved});
     await setViewport(640,360);
     await click('[data-launch-trial="race-the-current"]');
@@ -437,7 +437,7 @@ try {
     await setViewport(390, 844, true);
     await send('Page.navigate', { url: origin + '/' });
     const state = () => evaluate('window.__ENDLESS_RAPIDS__?.getState()');
-    const history = () => evaluate('window.__ENDLESS_RAPIDS__.getRouteRecords()');
+    const history = () => evaluate('window.__ENDLESS_RAPIDS__.getRouteRecords("classic")');
     await until(async () => (await state())?.ready, 60000, 'route app startup');
     await click('.menu-screen [data-action="routes"]');
     assert.equal(await evaluate("document.getElementById('routes-dialog').open && document.getElementById('routes-dialog').contains(document.activeElement)"), true);
@@ -484,7 +484,7 @@ try {
     await until(async () => (await state()).screen === 'paused', 10000, 'pause retry');
     await click('.paused-screen [data-action="menu"]');
     assert.deepEqual(await history(), [], 'Free paddle must never add course records');
-    assert.deepEqual(await evaluate('window.__ENDLESS_RAPIDS__.getGhostSummaries()'), [], 'Free paddle must not record ghosts');
+    assert.deepEqual(await evaluate('window.__ENDLESS_RAPIDS__.getGhostSummaries("classic")'), [], 'Free paddle must not record ghosts');
     stage = 'route-link-desktop';
     await setViewport(960, 600);
     await send('Page.navigate', { url: sharedLink });
@@ -500,7 +500,7 @@ try {
     assert.deepEqual(await history(), [], 'Pausing must not finalize an outing');
     await click('.paused-screen [data-action="restart"]');
     assert.equal((await history())[0].attempts, 1, 'Retry finalizes exactly one expedition');
-    const ghosts = await evaluate('window.__ENDLESS_RAPIDS__.getGhostSummaries()');
+    const ghosts = await evaluate('window.__ENDLESS_RAPIDS__.getGhostSummaries("classic")');
     assert.equal(ghosts.length, 1);
     assert.equal(ghosts[0].seed, 0);
     assert.ok(ghosts[0].distance >= 30);
@@ -533,7 +533,7 @@ try {
     await send('Page.navigate', { url: origin + '/' });
     await until(() => evaluate('performance.timeOrigin !== ' + JSON.stringify(previousDocument) + " && window.__ENDLESS_RAPIDS__?.getState().ready && window.__ENDLESS_RAPIDS__?.getState().screen === 'menu'"), 60000, 'reload expedition history in a new document');
     assert.deepEqual(await history(), saved);
-    assert.equal((await evaluate('window.__ENDLESS_RAPIDS__.getGhostSummaries()'))[0].seed, 0);
+    assert.equal((await evaluate('window.__ENDLESS_RAPIDS__.getGhostSummaries("classic")'))[0].seed, 0);
     await click('.menu-screen [data-action="routes"]');
     await evaluate("(() => { const select = document.getElementById('route-recent'); select.value = 'ER1-00000000'; select.dispatchEvent(new Event('change', { bubbles: true })); })()");
     assert.equal(await evaluate("document.getElementById('route-code').value"), 'ER1-00000000');

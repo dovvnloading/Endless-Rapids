@@ -15,6 +15,8 @@ import { createAerialUniforms, AERIAL_MODES, attachAerialToObject } from './aeri
 import { RiverProps } from './props.js';
 import { RiverParticles } from './particles.js';
 import { RiverLife } from './river-life.js';
+import { WeatherEffects } from './weather-effects.js';
+import { RapidWater, rapidHullPose } from './rapid-water.js';
 import { riverCenter, damp } from '../game/river.js';
 
 export class GameRenderer {
@@ -28,7 +30,7 @@ export class GameRenderer {
     this.camera.position.set(riverCenter(0)+9,6.4,-12);this.camera.lookAt(riverCenter(30),1.4,30);
     this.cameraTarget=new THREE.Vector3();this.targetPosition=new THREE.Vector3();this.lookTarget=new THREE.Vector3(riverCenter(30),1.4,30);
     this.sunDirection=new THREE.Vector3(-.4,.38,.835).normalize();
-    this.scene.add(new THREE.HemisphereLight(0xd5eeeb,0x606647,1.65));
+    this.hemisphere=new THREE.HemisphereLight(0xd5eeeb,0x606647,1.65);this.scene.add(this.hemisphere);
     this.sun=new THREE.DirectionalLight(0xffdda9,3.2);this.sun.castShadow=true;
     this.sun.shadow.mapSize.set(2048,2048);Object.assign(this.sun.shadow.camera,{left:-55,right:55,top:65,bottom:-45,near:1,far:250});
     this.sun.shadow.bias=-.00035;this.sun.shadow.normalBias=.12;this.sun.shadow.radius=2;
@@ -38,6 +40,9 @@ export class GameRenderer {
     this.aerialUniforms=createAerialUniforms(this.sunDirection);
     this.atmosphere=new Atmosphere(this.scene,this.sunDirection,this.aerialUniforms);this.createEnvironment();
     this.water=new RiverWater(this.scene,this.sunDirection,quality,this.aerialUniforms,this.atmosphere.weatherUniforms);this.world=new RiverWorld(this.scene,{quality,aerialUniforms:this.aerialUniforms,bedTexture:this.water.bed,weatherUniforms:this.atmosphere.weatherUniforms});
+    this.rapids=new RapidWater(this.scene,this.water.flow,this.water.hydraulic,this.aerialUniforms);
+    this.weather=new WeatherEffects(this.scene,this.aerialUniforms,quality);
+    this.water.reflectionExclusions=[this.rapids.root,this.weather.ripples];
     this.props=new RiverProps(this.scene,this.aerialUniforms);this.kayak=createKayak();attachAerialToObject(this.kayak.group,this.aerialUniforms);this.scene.add(this.kayak.group);
     this.particles=new RiverParticles(this.scene,this.aerialUniforms);
     this.riverLife=new RiverLife(this.scene,{quality,aerialUniforms:this.aerialUniforms});
@@ -62,7 +67,7 @@ export class GameRenderer {
   setQuality(quality) {
     this.quality=quality;this.dynamicScale=1;this.renderer.shadowMap.enabled=quality!=='low';this.sun.castShadow=quality!=='low';
     this.syncPhotoEffects();
-    this.world?.setQuality(quality);this.water?.setQuality(quality);this.atmosphere?.setQuality(quality);this.riverLife?.setQuality(quality);this.resize();
+    this.world?.setQuality(quality);this.water?.setQuality(quality);this.weather?.setQuality(quality);this.atmosphere?.setQuality(quality);this.riverLife?.setQuality(quality);this.resize();
   }
   resize() {
     this.needsRender=true;
@@ -135,17 +140,28 @@ export class GameRenderer {
   event(event) {
     if(event.type==='hit'){this.hitShake=.4;this.particles.burst(event.x??this.kayak.group.position.x,event.z??this.kayak.group.position.z,'hit');}
     if(event.type==='gate'||event.type==='pickup')this.particles.burst(event.x??this.kayak.group.position.x,event.z??this.kayak.group.position.z,'gate');
+    if(event.type==='perfect-brace'||event.type==='brace')this.particles.burst(event.x??this.kayak.group.position.x,event.z??this.kayak.group.position.z,'brace');
   }
   invalidate(){this.needsRender=true;}
-  reset(){this.transition=0;this.hitShake=0;this.water?.reset();this.riverLife?.reset();if(this.ghost)this.ghost.group.visible=false;if(this.trialFinish)this.trialFinish.group.visible=false;this.needsRender=true;}
+  reset(){this.transition=0;this.hitShake=0;this.water?.reset();this.props?.reset();this.rapids?.reset();this.weather?.reset();this.particles?.reset();this.riverLife?.reset();if(this.ghost)this.ghost.group.visible=false;if(this.trialFinish)this.trialFinish.group.visible=false;this.needsRender=true;}
   update(dt,state,objects,screen='playing',frameDt=dt,encounters=[],ghostPose=null,finishDistance=null) {
     // Results, like pause, freeze the scene. Render once on entry or invalidation.
     if((screen==='paused'||screen==='results')&&this.lastScreen===screen&&!this.needsRender)return;
     const frameStart=performance.now();
-    const menu=screen==='menu',paused=screen==='paused',animate=paused?0:dt;
+    const menu=screen==='menu',paused=screen==='paused'||screen==='results',animate=paused?0:dt;
     this.time+=animate;this.transition=damp(this.transition,menu?0:1,2,dt);const t=this.time;
+    const weather=this.weather.update(state,this.shakeEnabled,this.pixelRatio);
+    const overcast=Math.min(1,weather.storm*.80+weather.rain*.36+weather.fog*.18);
+    this.sun.intensity=3.2*(1-overcast*.79)+weather.lightning*.9;
+    this.hemisphere.intensity=1.65-overcast*.26+weather.lightning*.25;
+    this.fill.intensity=1.35-overcast*.36+weather.lightning*.3;
+    this.scene.environmentIntensity=.45-overcast*.17;
+    this.atmosphere.update(state.z,t,this.camera,state.weather,this.shakeEnabled);
+    this.rapids.update(state,t);
     this.world.setEncounters(encounters);this.world.update(state.z,t,state.biomeIndex||0);this.props.update(objects,t);this.riverLife.update(encounters,t,state);
     const hull=kayakSurfacePose(state.x,state.z,t,state.steer||0);
+    const whitewater=rapidHullPose(state.x,state.z,t,state.rapids||[]),brace=state.bracing?.54:1;
+    hull.height+=whitewater.height;hull.pitch+=whitewater.pitch*brace;hull.roll+=whitewater.roll*brace;
     this.kayak.group.position.set(state.x,damp(this.kayak.group.position.y,hull.height,9,dt),state.z);
     this.kayak.group.rotation.y=damp(this.kayak.group.rotation.y,(state.steer||0)*.19,5,dt);
     this.kayak.group.rotation.z=damp(this.kayak.group.rotation.z,hull.roll,6,dt);
@@ -164,19 +180,19 @@ export class GameRenderer {
     this.cameraTarget.set(THREE.MathUtils.lerp(state.x-.2,riverCenter(state.z+25)*.65+state.x*.35,a),THREE.MathUtils.lerp(1.4,.4,a),state.z+THREE.MathUtils.lerp(26,20,a));
     this.lookTarget.lerp(this.cameraTarget,1-Math.exp(-3.5*dt));if(Math.abs(this.lookTarget.z-this.cameraTarget.z)>45)this.lookTarget.copy(this.cameraTarget);
     this.camera.lookAt(this.lookTarget);this.hitShake=Math.max(0,this.hitShake-dt*1.2);
-    if(this.shakeEnabled&&!paused&&!this.photoMode){const strength=this.hitShake+(state.boosting?.02:0);this.camera.position.x+=Math.sin(t*83)*strength*.24;this.camera.position.y+=Math.cos(t*69)*strength*.18;this.camera.rotateZ((state.steer||0)*-.009*a);}
+    if(this.shakeEnabled&&!paused&&!this.photoMode){const strength=this.hitShake+(state.boosting?.02:0);this.camera.position.x+=Math.sin(t*83)*strength*.24;this.camera.position.y+=Math.cos(t*69)*strength*.18+whitewater.height*.10;this.camera.rotateZ((state.steer||0)*-.009*a);}
     this.camera.fov=damp(this.camera.fov,menu?55:state.boosting&&this.shakeEnabled?67:59,2.5,dt);this.camera.updateProjectionMatrix();
     if(this.photoMode)this.applyPhotoCamera(state,center);
     this.sun.position.set(center+this.sunDirection.x*110,110*this.sunDirection.y,state.z+40+this.sunDirection.z*110);this.sun.target.position.set(center,0,state.z+40);
     this.fill.position.set(center+30,75,state.z-95);this.fill.target.position.set(center,0,state.z+100);
-    this.water.update(t,state,objects,this.camera);this.particles.update(animate,t,state,!menu&&!paused,objects,this.water.crests.emissionSites);this.atmosphere.update(state.z,t,this.camera);this.renderer.info.reset();this.updateMs=performance.now()-frameStart;
+    this.water.update(t,state,objects,this.camera);this.particles.update(animate,t,state,!menu&&!paused,objects,[...this.rapids.emissionSites,...this.water.crests.emissionSites]);this.renderer.info.reset();this.updateMs=performance.now()-frameStart;
     const drawStart=performance.now();this.composer.render();this.renderMs=performance.now()-drawStart;
     this.lastScreen=screen;this.needsRender=false;
     if(frameDt>.035&&screen==='playing')this.lowFrames+=Math.min(frameDt,.25);else this.lowFrames=Math.max(0,this.lowFrames-dt*.5);
     if(this.lowFrames>6&&this.dynamicScale>.72){this.dynamicScale=Math.max(.72,this.dynamicScale-.1);this.lowFrames=0;this.resize();}
   }
-  getStats(){return {photoLensEnabled:this.photoLens.enabled,drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.pixelRatio,updateMs:this.updateMs||0,renderMs:this.renderMs||0,riverLife:this.riverLife.getStats(),ghostVisible:Boolean(this.ghost?.group.visible),trialFinishVisible:Boolean(this.trialFinish?.group.visible)};}
+  getStats(){return {photoLensEnabled:this.photoLens.enabled,drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.pixelRatio,updateMs:this.updateMs||0,renderMs:this.renderMs||0,riverLife:this.riverLife.getStats(),ghostVisible:Boolean(this.ghost?.group.visible),trialFinishVisible:Boolean(this.trialFinish?.group.visible),rapidSurfaces:this.rapids.items.size,rainSegments:this.weather.rainGeometry.drawRange.count/2};}
   dispose(){
-    window.removeEventListener('resize',this._resize);this.world.dispose();this.riverLife.dispose();this.kayak.dispose();this.ghost?.dispose();this.trialFinish?.dispose();this.water.dispose();this.props.dispose();this.atmosphere.dispose();this.particles.dispose();this.environment.dispose();this.photoLens.dispose();this.bloom.dispose();this.output.dispose();this.composer.dispose();this.renderer.dispose();
+    window.removeEventListener('resize',this._resize);this.world.dispose();this.riverLife.dispose();this.kayak.dispose();this.ghost?.dispose();this.trialFinish?.dispose();this.rapids.dispose();this.weather.dispose();this.water.dispose();this.props.dispose();this.atmosphere.dispose();this.particles.dispose();this.environment.dispose();this.photoLens.dispose();this.bloom.dispose();this.output.dispose();this.composer.dispose();this.renderer.dispose();
   }
 }

@@ -1,4 +1,4 @@
-import { dailyRoute, formatRouteCode, parseRouteCode, PREVIEW_DISTANCE, previewRoute, readRouteLink, routeLink } from '../game/routes.js';
+import { dailyRoute, formatRouteCode, parseRouteCode, PREVIEW_DISTANCE, previewRoute, readRouteLink, routeLink, routeRuleset } from '../game/routes.js';
 
 export function routeDialogMarkup(closeIcon) {
   return [
@@ -13,8 +13,8 @@ export function routeDialogMarkup(closeIcon) {
     '<div class="route-daily"><div><span class="route-label">DAILY ROUTE · UTC</span><strong data-route="day"></strong><small>One course, wherever you paddle.</small></div><button type="button" class="secondary-button" data-route="daily">Use daily route</button></div>',
     '<div class="route-recent" hidden><label class="route-label" for="route-recent">RECENT EXPEDITIONS</label><select id="route-recent" class="route-input"><option value="">Revisit a course</option></select></div>',
     '<label class="route-label" for="route-code">ROUTE CODE</label>',
-    '<input id="route-code" class="route-input route-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="route-code-help route-error" placeholder="ER1-00000000">',
-    '<p id="route-code-help" class="route-help">Enter a code to recreate its gates, hazards and encounters.</p>',
+    '<input id="route-code" class="route-input route-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="route-code-help route-error" placeholder="ER2-00000000">',
+    '<p id="route-code-help" class="route-help">ER2 includes rapids and weather. ER1 replays the original classic river.</p>',
     '<p id="route-error" class="route-error" role="status" aria-live="polite"></p></div>',
     '<div class="route-briefing"><div class="route-preview"><div class="route-preview-header"><span class="route-label">FIRST 330 M</span><span>STRAIGHTENED SCHEMATIC</span></div>',
     '<svg viewBox="0 0 360 104" aria-hidden="true" class="route-chart"><rect x="12" y="12" width="336" height="80" rx="5" class="route-water"/><path d="M12 12H348M12 92H348" class="route-bank"/><path d="M12 52H348" class="route-current"/><g data-route="marks"></g></svg>',
@@ -66,7 +66,7 @@ export class RoutePlanner {
     this.ghostSummary = part('ghost-summary');
     this.startButtons = [part('expedition'), part('zen')];
     this.incoming = readRouteLink(location.href);
-    this.menuDraft = this.incoming.status === 'valid' ? formatRouteCode(this.incoming.seed) :
+    this.menuDraft = this.incoming.status === 'valid' ? formatRouteCode(this.incoming.seed, this.incoming.ruleset) :
       this.incoming.status === 'invalid' ? '' : null;
     this.generation = 0;
     this.previewSeed = null;
@@ -84,7 +84,7 @@ export class RoutePlanner {
     this.recent.addEventListener('change', () => {
       const seed = parseRouteCode(this.recent.value);
       if (seed === null || this.sharing) return;
-      this.code.value = this.menuDraft = formatRouteCode(seed);
+      this.code.value = this.menuDraft = formatRouteCode(seed, routeRuleset(this.recent.value));
       this.refresh();
     });
     this.copy.addEventListener('click', () => void this.copyLink());
@@ -93,8 +93,9 @@ export class RoutePlanner {
       if (this.sharing || this.ui.screen !== 'menu' || !this.ui.ready) return;
       const seed = parseRouteCode(this.code.value);
       if (seed === null) { this.refresh(); this.code.focus(); return; }
-      this.menuDraft = formatRouteCode(seed);
-      this.ui.callbacks.onStart?.(event.submitter?.value === 'zen' ? 'zen' : 'expedition', seed);
+      const ruleset = routeRuleset(this.code.value);
+      this.menuDraft = formatRouteCode(seed, ruleset);
+      this.ui.callbacks.onStart?.(event.submitter?.value === 'zen' ? 'zen' : 'expedition', seed, ruleset);
     });
   }
 
@@ -103,7 +104,7 @@ export class RoutePlanner {
     this.open();
     this.ui.previousFocus = this.ui.element.querySelector('.menu-screen [data-action="routes"]');
     if (this.incoming.status === 'invalid') {
-      this.error.textContent = 'This link has an invalid or unsupported route code. Try the daily route or enter a valid ER1 code.';
+      this.error.textContent = 'This link has an invalid or unsupported route code. Try the daily route or enter a valid ER2 or classic ER1 code.';
     }
     this.incoming = { status: 'missing' };
   }
@@ -125,7 +126,7 @@ export class RoutePlanner {
     this.dialog.querySelector('#routes-intro').textContent = this.sharing ?
       'Share the exact course from this outing. Your score and personal data are not included.' :
       'Choose today’s route or enter a shared code. The same code recreates the same course.';
-    this.code.value = this.sharing ? formatRouteCode(seed) : this.menuDraft ?? formatRouteCode(today.seed);
+    this.code.value = this.sharing ? formatRouteCode(seed, this.ui.callbacks.getRouteRuleset?.()) : this.menuDraft ?? formatRouteCode(today.seed);
     this.refresh();
     this.ui.openDialog('routes');
     this.dialog.querySelector('.route-dialog-body').scrollTop = 0;
@@ -134,23 +135,26 @@ export class RoutePlanner {
   refresh() {
     const seed = parseRouteCode(this.code.value);
     const valid = seed !== null;
+    this.ruleset = routeRuleset(this.code.value);
     this.code.setAttribute('aria-invalid', String(!valid));
-    this.error.textContent = valid ? '' : 'Enter ER1 followed by eight hexadecimal digits (0–9, A–F).';
-    this.link.value = valid ? routeLink(location.href, seed) : '';
+    this.error.textContent = valid ? '' : 'Enter ER2 (or classic ER1) followed by eight hexadecimal digits (0–9, A–F).';
+    this.link.value = valid ? routeLink(location.href, seed, this.ruleset) : '';
     this.copy.disabled = !valid;
     this.startButtons.forEach(button => button.disabled = !valid);
     this.status.textContent = '';
-    this.drawPreview(seed);
+    this.drawPreview(seed, this.ruleset);
     this.renderRecord(seed);
     this.renderGhost(seed);
   }
 
   refreshHistory() {
-    this.history = this.ui.callbacks.getRouteRecords?.() ?? [];
-    this.ghosts = this.ui.callbacks.getGhostSummaries?.() ?? [];
+    this.history = ['whitewater', 'classic'].flatMap(ruleset =>
+      (this.ui.callbacks.getRouteRecords?.(ruleset) ?? []).map(entry => ({ ...entry, ruleset })));
+    this.ghosts = ['whitewater', 'classic'].flatMap(ruleset =>
+      (this.ui.callbacks.getGhostSummaries?.(ruleset) ?? []).map(entry => ({ ...entry, ruleset })));
     this.recent.replaceChildren(new Option('Revisit a course', ''));
     for (const entry of this.history) {
-      const code = formatRouteCode(entry.seed);
+      const code = formatRouteCode(entry.seed, entry.ruleset);
       this.recent.add(new Option(code + ' · ' + this.distanceLabel(entry.bestDistance), code));
     }
     this.recentRow.hidden = this.sharing || !this.history.length;
@@ -161,8 +165,8 @@ export class RoutePlanner {
   }
 
   renderRecord(seed) {
-    const entry = this.history.find(item => item.seed === seed);
-    this.recent.value = entry ? formatRouteCode(seed) : '';
+    const entry = this.history.find(item => item.seed === seed && item.ruleset === this.ruleset);
+    this.recent.value = entry ? formatRouteCode(seed, this.ruleset) : '';
     this.recordStats.hidden = !entry;
     this.recordEmpty.hidden = Boolean(entry);
     this.attempts.textContent = entry ? entry.attempts.toLocaleString('en-US') + (entry.attempts === 1 ? ' outing' : ' outings') : '';
@@ -176,7 +180,7 @@ export class RoutePlanner {
   renderGhost(seed) {
     this.ghostCard.hidden = seed === null || this.sharing;
     if (this.ghostCard.hidden) return;
-    const ghost = this.ghosts.find(item => item.seed === seed);
+    const ghost = this.ghosts.find(item => item.seed === seed && item.ruleset === this.ruleset);
     if (!ghost) {
       this.ghostSummary.textContent = 'Paddle an expedition of at least 20 m to establish your ghost.';
       return;
@@ -186,15 +190,16 @@ export class RoutePlanner {
       ' recorded' + (ghost.truncated ? ' (first 5 min)' : '') + '.';
   }
 
-  drawPreview(seed) {
-    if (seed === this.previewSeed && this.summary.textContent) return;
-    this.previewSeed = seed;
+  drawPreview(seed, ruleset = 'whitewater') {
+    const key = ruleset + ':' + seed;
+    if (key === this.previewSeed && this.summary.textContent) return;
+    this.previewSeed = key;
     this.marks.replaceChildren();
     if (seed === null) {
       this.summary.textContent = 'Enter a valid code to preview';
       return;
     }
-    const objects = previewRoute(seed);
+    const objects = previewRoute(seed, ruleset);
     let gates = 0, hazards = 0, energy = 0;
     const y = lane => 52 - lane * 40;
     for (const object of objects) {

@@ -10,6 +10,8 @@ export class RiverAudio {
     this._started = false;
     this._lastPaddle = 0;
     this._runningTime = 0;
+    this._lastThunder = -20;
+    this._lightningHigh = false;
   }
 
   async start() {
@@ -115,11 +117,23 @@ export class RiverAudio {
     this.sprayGain.connect(this.ambience);
     this._loop(this.white, sprayFilter);
 
-    const windGain = this._gain(0.034);
-    const windFilter = this._filter('lowpass', 340, 0.4);
-    windFilter.connect(windGain);
-    windGain.connect(this.ambience);
-    this._loop(this.white, windFilter);
+    this.windGain = this._gain(0.034);
+    this.windFilter = this._filter('lowpass', 340, 0.4);
+    this.windFilter.connect(this.windGain);
+    this.windGain.connect(this.ambience);
+    this._loop(this.white, this.windFilter);
+
+    this.rainGain = this._gain(0);
+    const rainFilter = this._filter('highpass', 1500, 0.4);
+    rainFilter.connect(this.rainGain);
+    this.rainGain.connect(this.ambience);
+    this._loop(this.white, rainFilter);
+
+    this.rapidGain = this._gain(0);
+    this.rapidFilter = this._filter('bandpass', 520, 0.6);
+    this.rapidFilter.connect(this.rapidGain);
+    this.rapidGain.connect(this.ambience);
+    this._loop(this.brown, this.rapidFilter);
 
     this.padGain = this._gain(0.065);
     const padFilter = this._filter('lowpass', 450, 0.4);
@@ -157,25 +171,62 @@ export class RiverAudio {
     this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, now, Math.max(0.015, duration / 3));
   }
 
-  update({ speed = 0, boosting = false, steer = 0, mode = 'menu', paused = false } = {}, dt = 0) {
+  update({ speed = 0, boosting = false, steer = 0, mode = 'menu', paused = false, weather = null, rapid = null, bracing = false } = {}, dt = 0) {
     if (!this._started || !this.context || this.context.state !== 'running') return;
     const context = this.context;
     const now = context.currentTime;
     const running = !paused && mode !== 'menu' && mode !== 'title';
     const velocity = Math.max(0, Math.min(1, speed / 30));
+    const intensity = Math.max(0, Math.min(1, rapid?.intensity || 0));
+    const rain = Math.max(0, Math.min(1, weather?.rain || 0));
+    const wind = Math.max(0, Math.min(1, Math.abs(weather?.wind || 0) / 2));
     this.ambience.gain.setTargetAtTime(paused ? 0.34 : 1, now, 0.35);
     this.riverGain.gain.setTargetAtTime(running ? 0.22 + velocity * 0.28 : 0.16, now, 0.4);
-    this.riverFilter.frequency.setTargetAtTime(500 + velocity * 1000 + (boosting ? 300 : 0), now, 0.25);
-    this.sprayGain.gain.setTargetAtTime(running ? 0.012 + velocity * 0.043 : 0.012, now, 0.3);
+    this.riverFilter.frequency.setTargetAtTime(500 + velocity * 1000 + intensity * 800 + (boosting ? 300 : 0), now, 0.25);
+    this.sprayGain.gain.setTargetAtTime(running ? 0.012 + velocity * 0.043 + intensity * 0.045 : 0.012, now, 0.3);
+    this.rapidGain.gain.setTargetAtTime(running ? intensity * 0.25 : 0, now, 0.5);
+    this.rapidFilter.frequency.setTargetAtTime(400 + intensity * 650, now, 0.4);
+    this.rainGain.gain.setTargetAtTime(rain * 0.055, now, 1.2);
+    this.windGain.gain.setTargetAtTime(0.025 + wind * 0.055, now, 1);
+    this.windFilter.frequency.setTargetAtTime(300 + wind * 480, now, 0.8);
     this.padGain.gain.setTargetAtTime(paused || !running ? 0.075 : 0.045, now, 1);
     if (running) {
       this._runningTime += Math.max(0, Math.min(0.25, dt));
-      const interval = boosting ? 0.55 : 1.18 - Math.abs(steer) * 0.27;
+      const interval = bracing ? 1.8 : boosting ? 0.55 : 1.18 - Math.abs(steer) * 0.27;
       if (this._runningTime - this._lastPaddle > interval) {
         this._lastPaddle = this._runningTime;
         this._splash(0.055, 0.24, 900 + velocity * 600);
       }
+      const lightning = (weather?.lightning || 0) > 0.25;
+      if (lightning && !this._lightningHigh && this._runningTime - this._lastThunder > 6) {
+        this._lastThunder = this._runningTime;
+        this._thunder();
+      }
+      this._lightningHigh = lightning;
     }
+  }
+
+  _thunder() {
+    if (!this.context || !this.brown || this.muted) return;
+    const now = this.context.currentTime;
+    const source = this.context.createBufferSource();
+    source.buffer = this.brown;
+    const filter = this.context.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(480, now);
+    filter.frequency.exponentialRampToValueAtTime(75, now + 3.4);
+    const gain = this.context.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.44, now + 0.35);
+    gain.gain.exponentialRampToValueAtTime(0.12, now + 1.4);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 3.8);
+    source.connect(filter); filter.connect(gain); gain.connect(this.effects);
+    source.start(now); source.stop(now + 3.9);
+    this.sources.add(source);
+    source.onended = () => {
+      source.disconnect(); filter.disconnect(); gain.disconnect();
+      this.sources.delete(source);
+    };
   }
 
   _tone(frequency, start, length, volume = 0.1, type = 'sine', endFrequency, pan = 0) {
@@ -268,6 +319,17 @@ export class RiverAudio {
       this._tone(73.416, now, 0.65, 0.08, 'sine', 110);
     } else if (type === 'biome') {
       [146.83, 220, 293.66, 440].forEach((note, index) => this._tone(note, now + index * 0.18, 2.5, 0.055));
+    } else if (type === 'rapid-warning') {
+      this._tone(220, now, 0.32, 0.045, 'triangle');
+      this._tone(293.66, now + 0.22, 0.5, 0.035);
+    } else if (type === 'rapid-start') {
+      this._splash(0.13, 1.1, 580);
+    } else if (type === 'rapid-clear') {
+      const notes = detail.clean ? [440, 659.25, 880] : [440, 587.33];
+      notes.forEach((note, index) => this._tone(note, now + index * 0.10, 0.8, 0.055));
+    } else if (type === 'perfect-brace') {
+      this._splash(0.10, 0.3, 1900);
+      this._tone(740, now, 0.23, 0.05, 'sine', 1108);
     } else if (type === 'gameover') {
       [293.66, 220, 146.83].forEach((note, index) => this._tone(note, now + index * 0.22, 1.7, 0.075));
     } else if (type === 'start' || type === 'launch') {

@@ -1,6 +1,7 @@
 import { clamp, lerp, riverCenter, riverWidth } from './river.js';
 
-// ER1 recording stores the actual trajectory, not input or a second simulation.
+// A recording stores the actual trajectory, not input or a second simulation.
+// Persistence partitions ER1 and ER2 recordings; their physics never compete.
 // Integer fields: milliseconds, centimetres, thousandths of steering, boost bit.
 export const GHOST_INTERVAL_MS = 200;
 export const GHOST_LIMIT_MS = 300_000;

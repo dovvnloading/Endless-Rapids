@@ -8,6 +8,7 @@ export const AERIAL_MODES=Object.freeze({beauty:0,depth:1,transmittance:2,clear:
 export function createAerialUniforms(sunDirection=new THREE.Vector3(-.4,.38,.835).normalize()){
   return {uAerialSun:{value:sunDirection},
     uAerialDensity:{value:new THREE.Vector3(AERIAL_DEFAULTS.air,AERIAL_DEFAULTS.valley,AERIAL_DEFAULTS.falloff)},
+    uAerialWeather:{value:new THREE.Vector2(0,0)},
     uAerialMode:{value:0}};
 }
 
@@ -33,12 +34,15 @@ export function aerialTransmittance(origin,target,settings=AERIAL_DEFAULTS){
 export const aerialGLSL=/* glsl */`
 uniform vec3 uAerialSun;
 uniform vec3 uAerialDensity;
+uniform vec2 uAerialWeather;
 uniform int uAerialMode;
 vec3 skyAirlight(vec3 dir){
   float altitude=max(0.0,dir.y);
   vec3 sky=mix(vec3(.28,.43,.50),vec3(.060,.18,.34),pow(altitude,.53));
   float sun=max(dot(dir,uAerialSun),0.0);
-  return sky+vec3(.95,.69,.34)*pow(sun,16.0)*.24+vec3(.027,.019,.009)*pow(sun,3.0)*(1.0-altitude);
+  sky+=vec3(.95,.69,.34)*pow(sun,16.0)*.24+vec3(.027,.019,.009)*pow(sun,3.0)*(1.0-altitude);
+  vec3 overcast=mix(vec3(.23,.32,.36),vec3(.095,.14,.19),pow(altitude,.57));
+  return mix(sky,overcast,uAerialWeather.x*.84)+vec3(.30,.36,.40)*uAerialWeather.y;
 }
 vec3 aerialRayOrigin(vec3 eye,vec3 target){
   const float level=${WATER_LEVEL};

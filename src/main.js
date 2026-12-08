@@ -55,13 +55,14 @@ if (!hasSavedSettings) {
 }
 
 const ui = new Interface({
-  onStart: (mode, seed) => startRun(mode, seed),
+  onStart: (mode, seed, ruleset) => startRun(mode, seed, null, ruleset),
   getRouteSeed: () => simulation?.state.seed,
-  getRouteRecords: () => loadRouteRecords(),
+  getRouteRuleset: () => simulation?.state.ruleset,
+  getRouteRecords: ruleset => loadRouteRecords(undefined, ruleset),
   onTrial: id => startTrial(id),
   getTrialRecords: () => loadTrialRecords(),
   getTrialGhostSummary: () => ghostSummary(loadTrialGhost()),
-  getGhostSummaries: () => loadGhostSummaries(),
+  getGhostSummaries: ruleset => loadGhostSummaries(undefined, ruleset),
   onPause: () => pause(),
   onPhoto: () => togglePhoto(),
   onResume: () => resume(),
@@ -122,9 +123,9 @@ function saveCurrentRun() {
     return; // Trials never affect endless records or expedition ghosts.
   }
   if (simulation.state.distance <= 1) return;
-  const previousRecords = loadRecords();
+  const previousRecords = loadRecords(undefined, simulation.state.ruleset);
   const route = recordRouteRun(simulation.state);
-  const ghostSaved = ghostRecorder ? recordGhost(ghostRecorder.finish(simulation.state)) : false;
+  const ghostSaved = ghostRecorder ? recordGhost(ghostRecorder.finish(simulation.state), undefined, simulation.state.ruleset) : false;
   records = recordRun(simulation.state);
   runOutcome = { previousRecords, route, ghostSaved };
   ui.setRecords(records);
@@ -136,15 +137,15 @@ function startTrial(id) {
   startRun('expedition', trial.seed, trial.id);
 }
 
-function startRun(mode = 'expedition', seed = freshSeed(), trialId = null) {
+function startRun(mode = 'expedition', seed = freshSeed(), trialId = null, ruleset = 'whitewater') {
   if (!ready || (trialId !== null && !getTrial(trialId))) return;
   exitPhoto();
   saveCurrentRun();
   activeTrial = getTrial(trialId);
-  if (activeTrial) { mode = 'expedition'; seed = activeTrial.seed; }
-  simulation = new Simulation({ mode, seed });
+  if (activeTrial) { mode = 'expedition'; seed = activeTrial.seed; ruleset = activeTrial.ruleset; }
+  simulation = new Simulation({ mode, seed, ruleset });
   const timeTrial = activeTrial?.id === TIME_TRIAL.id;
-  ghostTrace = timeTrial ? loadTrialGhost() : !activeTrial && simulation.state.mode === 'expedition' ? loadGhost(simulation.state.seed) : null;
+  ghostTrace = timeTrial ? loadTrialGhost() : !activeTrial && simulation.state.mode === 'expedition' ? loadGhost(simulation.state.seed, undefined, simulation.state.ruleset) : null;
   ghostRecorder = simulation.state.mode === 'expedition' && (!activeTrial || timeTrial) ? new GhostRecorder(simulation.state.seed, simulation.state) : null;
   ui.setTrial(activeTrial);
   encounters = new RiverEncounters({ seed });
@@ -207,11 +208,13 @@ function resume() {
 function restart() {
   if (!simulation) return startRun();
   const { mode, seed } = simulation.state;
-  startRun(mode, seed, activeTrial?.id ?? null);
+  startRun(mode, seed, activeTrial?.id ?? null, simulation.state.ruleset);
 }
 
 function returnToMenu() {
   saveCurrentRun();
+  records = loadRecords();
+  ui.setRecords(records);
   activeTrial = null;
   ghostRecorder = ghostTrace = null;
   ui.setTrial(null);
@@ -263,7 +266,8 @@ async function toggleFullscreen() {
 function handleEvents() {
   for (const event of simulation.consumeEvents()) {
     renderer.event(event);
-    audio.play(event.type);
+    audio.play(event.type, event);
+    ui.riverEvent(event);
     if (event.type === 'gate') ui.notify(`${event.perfect ? 'Perfect line' : 'Gate cleared'}  +${event.score}`, 'gate');
     else if (event.type === 'hit') ui.notify(event.source === 'bank' ? 'Watch the riverbank' : 'Keep your hull clear', 'hit');
     else if (event.type === 'near-miss') ui.notify(`Close call  +${event.score}`, 'near-miss');
@@ -550,17 +554,17 @@ async function boot() {
 Object.defineProperty(window, '__ENDLESS_RAPIDS__', {
   configurable: true,
   value: Object.freeze({
-    version: '1.1.0',
+    version: '2.0.0',
     getPhotoState: () => photo.snapshot(),
-    getState: () => ({ screen, ready, photoMode: photo.active, trialId: activeTrial?.id ?? null, ...(simulation ? { ...simulation.state } : { ...menuSimulation.state }) }),
+    getState: () => ({ screen, ready, photoMode: photo.active, trialId: activeTrial?.id ?? null, ...structuredClone(simulation ? simulation.state : menuSimulation.state) }),
     getStats: () => renderer ? { ...renderer.getStats(), fps: Math.round(averageFPS), quality: settings.quality } : null,
     getEncounters: () => (screen === 'menu' ? menuEncounters : encounters)?.sites.map(site => ({ ...site })) ?? [],
     getJournal: () => loadJournal(),
-    getRouteRecords: () => loadRouteRecords(),
+    getRouteRecords: ruleset => loadRouteRecords(undefined, ruleset),
     getTrialRecords: () => loadTrialRecords(),
     getTrialResult: () => screen === 'results' && activeTrial ? runOutcome?.result ?? null : null,
     getTrialGhostSummary: () => ghostSummary(loadTrialGhost()),
-    getGhostSummaries: () => loadGhostSummaries(),
+    getGhostSummaries: ruleset => loadGhostSummaries(undefined, ruleset),
     getGhost: () => !['playing', 'paused'].includes(screen) || !simulation || !settings.ghost ? null : ghostRace(ghostTrace, simulation.state),
     getControllerActive: () => Boolean(controller.owner),
   }),

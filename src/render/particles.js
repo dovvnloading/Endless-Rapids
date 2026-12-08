@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { aerialGLSL, createAerialUniforms } from './aerial-perspective.js';
 import { riverCenter, riverWidth, random } from '../game/river.js';
 import { surfaceHeight, rapidStrength } from './water-field.js';
+import { rapidSurfaceOffset } from './rapid-water.js';
 
 const COUNT = 960;
 const WATER = 0;
@@ -122,7 +123,7 @@ export class RiverParticles {
   burst(x, z, type = 'hit') {
     const rng = this.random;
     const gate = type === 'gate';
-    const count = gate ? 32 : 72;
+    const count = gate ? 32 : type==='brace' ? 42 : 72;
     for (let i = 0; i < count; i++) {
       const angle = rng() * Math.PI * 2;
       const strength = gate ? 1.2 + rng() * 2.2 : 1.5 + rng() * 4.2;
@@ -148,17 +149,18 @@ export class RiverParticles {
     const x = state.x ?? riverCenter(state.z || 0);
     const z = state.z || 0;
     const speed = state.speed || 0;
+    const rapid = Math.min(1,state.rapid?.intensity||0);
     const activeSpeed = playing ? speed : Math.min(speed, 4);
-    this.sprayAccumulator += dt * (playing ? 35 + activeSpeed * 3.5 + (state.boosting ? 30 : 0) : 10);
+    this.sprayAccumulator += dt * (playing ? 35 + activeSpeed * 3.5 + (state.boosting ? 30 : 0) + rapid*48 : 10);
     while (this.sprayAccumulator >= 1) {
       this.sprayAccumulator -= 1;
       const side = rng() < 0.5 ? -1 : 1;
       const bow = rng() < 0.45;
       const sx=x+side*(bow?.20+rng()*.22:.39+rng()*.22),sz=z+(bow?1.25+rng()*.35:-1.05-rng()*.8);
       this.emit(
-        sx,surfaceHeight(sx,sz,time)+.055+rng()*.075,sz,
+        sx,surfaceHeight(sx,sz,time)+rapidSurfaceOffset(sx,sz,time,state.rapids||[])+.055+rng()*.075,sz,
         side*(.60+rng()*1.1+activeSpeed*.04),
-        .65+rng()*(state.boosting?2.3:1.55),
+        .65+rng()*((state.boosting?2.3:1.55)+rapid*.6),
         3.4-activeSpeed*.16-rng()*1.2,
         .65+rng()*.50,
         .022+rng()*.065,
@@ -168,24 +170,27 @@ export class RiverParticles {
 
     // Small breakers throw spray at actual wave crests and the upstream face
     // of nearby obstructions. Particle positions are anchored in world space.
-    this.breakerAccumulator+=dt*(playing?30:9);
-    const blockers=objects.filter(o=>(o.type==='rock'||o.type==='log')&&o.z>z-12&&o.z<z+48);
+    this.breakerAccumulator+=dt*(playing?30+rapid*35:9);
+    const blockers=objects.filter(o=>['rock','log','strainer','sweeper','wave'].includes(o.type)&&o.z>z-12&&o.z<z+48);
     while(this.breakerAccumulator>=1){
       this.breakerAccumulator-=1;
       let zz=z+3+rng()*43,xx=riverCenter(zz)+(rng()-.5)*riverWidth(zz)*1.45;
       const choice=rng();
       let strength=1;
+      let siteHeight=null;
       if(crestSites.length&&choice<.59){
         const site=crestSites[Math.floor(rng()*crestSites.length)];
         xx=site.x+(rng()-.5)*.42;
         zz=site.z+(rng()-.5)*.65;
         strength=.85+site.intensity*.65;
+        siteHeight=site.height??null;
       }else if(blockers.length&&choice<.88){
         const o=blockers[Math.floor(rng()*blockers.length)],angle=(rng()-.5)*2.45;
         const r=o.radius||.85;
-        xx=o.x+Math.sin(angle)*(r+(o.type==='log'?(o.length||3.5)*.35:0));zz=o.z-Math.cos(angle)*(r+.19);
+        xx=o.x+Math.sin(angle)*(r+(o.type!=='rock'?(o.length||3.5)*.35:0));zz=o.z-Math.cos(angle)*(r+.19);
+        if(o.type==='wave'){siteHeight=.55;strength=1.4;}
       }else if(rapidStrength(zz)<.55||surfaceHeight(xx,zz,time)<.135)continue;
-      const y=surfaceHeight(xx,zz,time);
+      const y=siteHeight??surfaceHeight(xx,zz,time)+rapidSurfaceOffset(xx,zz,time,state.rapids||[]);
       this.emit(xx,y+.04+rng()*.11,zz,(rng()-.5)*1.65,.75+rng()*1.6*strength,2.4+rng()*2.6,.45+rng()*.65,.025+rng()*.067,.53+rng()*.35);
       // A few short-lived, semi-translucent aeration puffs lift from real
       // breakers. Subtle depth-softened spray, not persistent screen-space fog.
@@ -197,7 +202,7 @@ export class RiverParticles {
     }
 
     // Sparse ambient particles catch the sun over nearby bank and riffles.
-    this.ambientAccumulator += dt * 4;
+    this.ambientAccumulator += dt * 4 * (1-(state.weather?.rain||0)*.85);
     while (this.ambientAccumulator >= 1) {
       this.ambientAccumulator -= 1;
       const zz = z + 4 + rng() * 65;
@@ -243,6 +248,12 @@ export class RiverParticles {
       }
     }
     for (const key of ['position', 'color', 'size', 'alpha', 'particleKind']) this.geometry.attributes[key].needsUpdate = true;
+  }
+
+  reset() {
+    this.life.fill(0);this.alphas.fill(0);this.age.fill(0);this.cursor=0;
+    this.sprayAccumulator=this.ambientAccumulator=this.breakerAccumulator=0;
+    this.geometry.attributes.alpha.needsUpdate=true;
   }
 
   dispose() {

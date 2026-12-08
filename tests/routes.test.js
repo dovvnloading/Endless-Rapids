@@ -8,10 +8,10 @@ test('canonical codes preserve every uint32 bit, including zero', () => {
   for (const seed of [0, 1, 42, 0x7fffffff, 0x80000000, 0xffffffff]) {
     assert.equal(parseRouteCode(formatRouteCode(seed)), seed);
   }
-  assert.equal(formatRouteCode(0), 'ER1-00000000');
-  assert.equal(formatRouteCode(0xffffffff), 'ER1-FFFFFFFF');
-  assert.equal(parseRouteCode(' er1-deadbeef '), 0xdeadbeef);
-  for (const invalid of [null, undefined, 42, '', 'ER2-00000000', 'ER1-123456789', 'ER1-1234567', 'ER1-0000000G', 'ER1-0x000001', 'ER1-00000001<script>']) {
+  assert.equal(formatRouteCode(0), 'ER2-00000000');
+  assert.equal(formatRouteCode(0xffffffff), 'ER2-FFFFFFFF');
+  assert.equal(parseRouteCode(' er2-deadbeef '), 0xdeadbeef);
+  for (const invalid of [null, undefined, 42, '', 'ER3-00000000', 'ER2-123456789', 'ER2-1234567', 'ER2-0000000G', 'ER2-0x000001', 'ER2-00000001<script>']) {
     assert.equal(parseRouteCode(invalid), null, String(invalid));
   }
   for (const invalid of [-1, 2 ** 32, NaN, Infinity, 1.25, '42']) {
@@ -32,11 +32,11 @@ test('daily routes roll over at midnight UTC, not local midnight', () => {
 
 test('share links are deployment-path safe, clean and strictly imported', () => {
   const url = routeLink('https://example.org/Endless-Rapids/?tracking=123#menu', 0);
-  assert.equal(url, 'https://example.org/Endless-Rapids/?route=ER1-00000000');
-  assert.deepEqual(readRouteLink(url), { status: 'valid', seed: 0 });
-  assert.deepEqual(readRouteLink('https://example.org/play?route=er1-ffffffff'), { status: 'valid', seed: 0xffffffff });
+  assert.equal(url, 'https://example.org/Endless-Rapids/?route=ER2-00000000');
+  assert.deepEqual(readRouteLink(url), { status: 'valid', seed: 0, ruleset: 'whitewater' });
+  assert.deepEqual(readRouteLink('https://example.org/play?route=er2-ffffffff'), { status: 'valid', seed: 0xffffffff, ruleset: 'whitewater' });
   assert.deepEqual(readRouteLink('https://example.org/play'), { status: 'missing' });
-  for (const href of ['https://example.org/?route=', 'https://example.org/?route=ER2-00000000', 'https://example.org/?route=ER1-00000000&route=ER1-00000001', 'https://example.org/?route=%3Cscript%3E', 'bad URL']) {
+  for (const href of ['https://example.org/?route=', 'https://example.org/?route=ER3-00000000', 'https://example.org/?route=ER2-00000000&route=ER2-00000001', 'https://example.org/?route=%3Cscript%3E', 'bad URL']) {
     assert.deepEqual(readRouteLink(href), { status: 'invalid' });
   }
 });
