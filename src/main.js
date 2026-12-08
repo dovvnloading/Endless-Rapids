@@ -70,10 +70,12 @@ const ui = new Interface({
   onMenu: () => returnToMenu(),
   onSettings: patch => applySettings(patch),
   onMute: () => toggleMute(),
+  onHeadlamp: () => toggleHeadlamp(),
   onFullscreen: () => toggleFullscreen(),
 });
-const photoControls = new PhotoControls(ui.element, photo, { onExit: exitPhoto, onCapture: capturePhoto });
+const photoControls = new PhotoControls(ui.element, photo, { onExit: exitPhoto, onCapture: capturePhoto, onHeadlamp: toggleHeadlamp });
 ui.setSettings(settings);
+photoControls.setLighting(settings.lighting,settings.headlamp);
 ui.setRecords(records);
 ui.setJournal(loadJournal());
 audio.setVolume(settings.volume);
@@ -240,6 +242,7 @@ function applySettings(patch) {
   if (renderer && settings.quality !== previousQuality) renderer.setQuality(settings.quality);
   renderer?.setShake(settings.shake);
   renderer?.setLighting(settings.lighting);
+  renderer?.setHeadlamp(settings.headlamp);
   if ('ghost' in patch) {
     renderer?.invalidate();
     ui.updateGhost(settings.ghost && simulation ? ghostRace(ghostTrace, simulation.state) : null);
@@ -247,11 +250,17 @@ function applySettings(patch) {
   audio.setVolume(settings.volume);
   audio.setMuted(settings.muted);
   ui.setSettings(settings);
+  photoControls.setLighting(settings.lighting,settings.headlamp);
   if ('volume' in patch || 'muted' in patch) void activateAudio();
 }
 
 function toggleLighting() {
   applySettings({ lighting: settings.lighting === 'night' ? 'day' : 'night' });
+}
+
+function toggleHeadlamp() {
+  if (settings.lighting !== 'night') return;
+  applySettings({ headlamp: !settings.headlamp });
 }
 
 function toggleMute() {
@@ -317,6 +326,8 @@ window.addEventListener('keydown', event => {
       event.preventDefault(); photo.resetAim(); photoControls.syncSettings();
     } else if (event.code === 'KeyJ') {
       event.preventDefault(); ui.openJournal();
+    } else if (event.code === 'KeyL') {
+      event.preventDefault(); toggleHeadlamp();
     } else if (event.code === 'KeyN') {
       event.preventDefault(); toggleLighting();
     } else if (event.code === 'KeyM') {
@@ -339,6 +350,9 @@ window.addEventListener('keydown', event => {
   } else if (event.code === 'KeyC' && screen === 'playing') {
     event.preventDefault();
     togglePhoto();
+  } else if (event.code === 'KeyL') {
+    event.preventDefault();
+    toggleHeadlamp();
   } else if (event.code === 'KeyN') {
     event.preventDefault();
     toggleLighting();

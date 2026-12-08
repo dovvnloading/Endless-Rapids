@@ -25,6 +25,7 @@ const courseKey = (name, ruleset) => ruleset === 'classic' ? CLASSIC_STORAGE_KEY
 export const DEFAULT_SETTINGS = Object.freeze({
   quality: 'high',
   lighting: 'day',
+  headlamp: true,
   volume: 0.65,
   muted: false,
   shake: true,
@@ -65,6 +66,7 @@ function normalizeSettings(value) {
   return {
     quality: ['high', 'balanced', 'low'].includes(settings.quality) ? settings.quality : DEFAULT_SETTINGS.quality,
     lighting: settings.lighting === 'night' ? 'night' : DEFAULT_SETTINGS.lighting,
+    headlamp: typeof settings.headlamp === 'boolean' ? settings.headlamp : DEFAULT_SETTINGS.headlamp,
     volume: finiteNumber(settings.volume, DEFAULT_SETTINGS.volume, 0, 1),
     muted: typeof settings.muted === 'boolean' ? settings.muted : DEFAULT_SETTINGS.muted,
     shake: typeof settings.shake === 'boolean' ? settings.shake : DEFAULT_SETTINGS.shake,

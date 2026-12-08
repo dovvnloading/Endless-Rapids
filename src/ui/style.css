@@ -1029,3 +1029,10 @@ h2 { font-family: 'Barlow Condensed', sans-serif; font-size: 76px; line-height: 
   background: rgba(13,24,49,.46); border-color: rgba(172,204,247,.30);
 }
 #app[data-lighting="night"] .edition-mark { color: #d4e5ff; }
+
+/* The photography controls retain their compact two-column footprint. */
+.night-photo .photo-reset { grid-column: auto; }
+.hud-lamp[aria-pressed="true"], .photo-lamp[aria-pressed="true"] {
+  color: #d8eaff; border-color: rgba(179,217,255,.72);
+  background-color: rgba(35,63,91,.72);
+}
