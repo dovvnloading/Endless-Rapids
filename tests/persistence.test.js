@@ -28,7 +28,7 @@ test('settings patches round-trip without resetting unrelated preferences', () =
   const store = storage();
   saveSettings({ volume: 0.23, quality: 'balanced' }, store);
   saveSettings({ muted: true, shake: false }, store);
-  assert.deepEqual(loadSettings(store), { quality: 'balanced', volume: 0.23, muted: true, shake: false, ghost: true });
+  assert.deepEqual(loadSettings(store), { quality: 'balanced', volume: 0.23, muted: true, shake: false, ghost: true, scout: true });
   const raw = JSON.parse(store.getItem(STORAGE_KEYS.settings));
   assert.equal(raw.version, PERSISTENCE_VERSION);
 });
@@ -46,7 +46,7 @@ test('corrupt data and unknown schema versions safely use defaults', () => {
 test('settings reject invalid types and constrain numeric volume', () => {
   const store = storage();
   seed(store, STORAGE_KEYS.settings, { quality: 'ultra', volume: 5, muted: 'false', shake: 0, extra: true });
-  assert.deepEqual(loadSettings(store), { quality: 'high', volume: 1, muted: false, shake: true, ghost: true });
+  assert.deepEqual(loadSettings(store), { quality: 'high', volume: 1, muted: false, shake: true, ghost: true, scout: true });
   saveSettings({ volume: -2 }, store);
   assert.equal(loadSettings(store).volume, 0);
   saveSettings({ volume: NaN, muted: true }, store);
@@ -109,4 +109,15 @@ test('invalid run arguments and absent browser storage never throw', () => {
   assert.doesNotThrow(() => loadSettings());
   assert.doesNotThrow(() => loadRecords());
   assert.doesNotThrow(() => saveSettings(null));
+});
+
+test('river scout defaults on for old settings, is independently optional and rejects invalid values', () => {
+  const store = storage();
+  seed(store, STORAGE_KEYS.settings, { quality:'low', ghost:false });
+  assert.equal(loadSettings(store).scout,true);
+  assert.equal(saveSettings({ scout:false },store).scout,false);
+  assert.equal(saveSettings({ volume:.2 },store).scout,false);
+  assert.equal(loadSettings(store).ghost,false);
+  assert.equal(saveSettings({ scout:'false' },store).scout,true);
+  assert.equal(loadSettings(store).quality,'low');
 });

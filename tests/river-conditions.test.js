@@ -32,3 +32,9 @@ test('weather instrument prioritizes storms and visibility over decorative condi
   assert.equal(weatherPresentation({ id: 'wind', wind: .7, rain: .12, storm: .28 }).icon, 'wind', 'overcast crosswinds must not show a lightning storm');
   assert.equal(weatherPresentation({ id: 'wind', wind: .3, rain: .5, storm: .24 }).icon, 'wind', 'the icon matches the named front as weather transitions');
 });
+
+test('a missing or non-finite forecast never displays a false immediate weather change', () => {
+  assert.equal(weatherPresentation({ nextName:'Mountain rain', distanceToChange:Infinity }).forecast,'');
+  assert.equal(weatherPresentation({ nextName:'Mountain rain' }).forecast,'');
+  assert.equal(weatherPresentation({ nextName:'Mountain rain', distanceToChange:0 }).forecast,'Mountain rain · 0 m');
+});

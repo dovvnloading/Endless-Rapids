@@ -125,16 +125,16 @@ export function scoutModel(state, objects = [], finishDistance = Infinity) {
     const wave = threat.type === 'wave', timing = wave && threat.contact <= braceDistance(state);
     const title = wave ? state.bracing ? 'Brace held' : timing ? 'Brace now' : 'Wave ahead' :
       threat.type === 'sweeper' ? 'Timber swing' : NAMES[threat.type] + ' ahead';
-    const detail = threat.contact <= .1 ? 'Alongside · ' : metres(threat.contact) + ' to contact · ';
+    const detail = threat.contact <= .1 ? 'Alongside · ' : metres(threat.contact) + ' ahead · ';
     cue = { tone: wave ? 'wave' : 'hazard', title,
-      detail: detail + (wave ? state.bracing ? 'hold steady' : timing ? 'brace the crest' : 'prepare to brace' : 'choose a gap'),
+      detail: detail + (wave ? state.bracing ? 'hold steady' : timing ? 'hold brace' : 'prepare to brace' : 'in your lane'),
       key: threat.id + ':' + (timing ? 'timing' : 'ahead'), urgent: wave ? timing && !state.bracing : threat.contact / speed <= 1.25 };
   } else if (active && finite(state.stability, 100) < 35 && !state.bracing) {
     cue = { tone: 'hazard', title: 'Recover stability', detail: 'Brace and steady the kayak', key: 'stability', urgent: true };
   } else if (target) {
     const side = direction(target.lane - boat, target.tolerance);
-    cue = { tone: 'target', title: target.kind + ' ' + side, direction: side,
-      detail: metres(target.distance) + (target.kind === 'Entry' ? ' to rapid' : target.kind === 'Gate' ? ' to gate' : ' look-ahead') };
+    cue = { tone: 'target', title: target.kind === 'Clean line' ? (side === 'aligned' ? 'On the line' : 'Line ' + side) : target.kind + ' ' + side, direction: side,
+      detail: metres(target.distance) + (target.kind === 'Entry' ? ' to rapid' : target.kind === 'Gate' ? ' to gate' : ' ahead') };
   } else {
     cue = { tone: 'neutral', title: finish ? 'Finish ahead' : 'Read the water',
       detail: finish ? metres(range) + ' to finish' : 'Watch the next bend' };
@@ -172,7 +172,14 @@ export function scoutGlyphs(model) {
       const kind = m.type === 'wave' ? 'wave' : m.type === 'sweeper' ? 'sweeper' : 'hazard';
       const danger = m === threat ? ' scout-threat' : '';
       const top = Y(Math.min(range, m.back)), bottom = Y(Math.max(0, m.front));
-      add(key, 'rect', 'scout-object scout-' + kind + danger, { x:left, y:top, width:Math.max(1, right-left), height:Math.max(1.8, bottom-top), rx:1.5 });
+      if (m.type === 'wave') {
+        // A crest has its own silhouette, not merely a blue hazard bar.
+        const mid = (top + bottom) / 2, w = Math.max(1, right-left);
+        const a = left + w / 4, b = left + w / 2;
+        add(key, 'path', 'scout-object scout-wave' + danger, { d:'M' + left + ' ' + mid + ' Q' + a + ' ' + (mid-2) + ' ' + b + ' ' + mid + ' T' + right + ' ' + mid });
+      } else {
+        add(key, 'rect', 'scout-object scout-' + kind + danger, { x:left, y:top, width:Math.max(1, right-left), height:Math.max(1.8, bottom-top), rx:1.5 });
+      }
       if (m.type === 'whirlpool') add(key + ':core', 'circle', 'scout-whirlpool', { cx:x, cy:y, r:2.7 });
       if (m.type === 'sweeper') add(key + ':timber', 'circle', 'scout-timber', { cx:x, cy:y, r:2 });
     }
@@ -205,10 +212,9 @@ export class ScoutChart {
 
 export function scoutMarkup() {
   return '<div class="river-scout" data-river="scout" hidden aria-label="Downstream scout">' +
-    '<svg class="scout-map" viewBox="0 0 124 104" aria-hidden="true"><g data-river="scout-drawing"></g>' +
-    '<g class="scout-scale" text-anchor="end"><text x="10" y="12">120</text><text x="10" y="54">60</text></g></svg>' +
-    '<div class="scout-copy"><div class="scout-heading"><span>RIVER SCOUT</span><strong data-river="scout-range"></strong></div>' +
+    '<svg class="scout-map" viewBox="4 5 116 97" aria-hidden="true"><g data-river="scout-drawing"></g></svg>' +
+    '<div class="scout-copy"><div class="scout-heading"><span>River Scout</span><strong data-river="scout-range"></strong></div>' +
     '<strong class="scout-title" data-river="scout-title"></strong><span class="scout-detail" data-river="scout-detail"></span>' +
-    '<span class="scout-legend"><i></i> LINE <i></i> HAZARD <i></i> WAVE</span></div></div>' +
+    '<div class="scout-legend" aria-hidden="true"><span><i class="legend-line"></i>Line</span><span><i class="legend-hazard"></i>Hazard</span><span><i class="legend-wave"></i>Wave</span></div></div></div>' +
     '<div class="river-announcement" data-river="scout-announcement" role="status" aria-live="polite" aria-atomic="true"></div>';
 }

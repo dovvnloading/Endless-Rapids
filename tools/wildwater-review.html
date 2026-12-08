@@ -39,6 +39,8 @@
 
     const scenes={clear:{distance:165,label:'Clear / Class II'},rain:{distance:300,label:'Mountain rain'},fog:{distance:850,label:'River mist'},storm:{distance:1400,label:'Thunderstorm'},severe:{distance:2340,label:'Class V descent'}};
     const params=new URLSearchParams(location.search);
+    // Automated captures show the game, not a review-tool overlay.
+    if(params.has('shot'))document.querySelector('.review-navigation').hidden=true;
     const view=Object.hasOwn(scenes,params.get('view'))?params.get('view'):'clear';
     const quality=['high','balanced','low'].includes(params.get('quality'))?params.get('quality'):'high';
     const trial=getTrial(params.get('trial')),seed=trial?.seed??21765;
@@ -58,6 +60,11 @@
         weatherClock:renderer?.weather.uniforms.clock.value,renderClock:renderer?.time,
         conditions:bounds('[data-river="console"]'),trialHUD:bounds('[data-value="trial-hud"]'),canvas:bounds('#world'),
         scout:bounds('[data-river="scout"]'),scoutMap:bounds('.scout-map'),hudBottom:bounds('.hud-bottom'),
+        headerBottom:Math.max(...['.hud-expedition','.hud-score','.hud-right'].map(s=>bounds(s)?.bottom??0)),
+        rapidLine:bounds('[data-river="rapid-line"]'),rapidCue:bounds('[data-river="rapid-cue"]'),
+        feedback:bounds('.hud-feedback'),notice:bounds('.run-notice'),sighting:bounds('.sighting-card'),
+        noticeText:document.querySelector('[data-value="run-notice"]')?.textContent,
+        reviewNavigation:bounds('.review-navigation'),
         scoutObjects:document.querySelectorAll('.scout-object,.scout-gate,.scout-energy').length,
         scoutCue:document.querySelector('[data-river="scout-title"]')?.textContent,
         scoutRange:document.querySelector('[data-river="scout-range"]')?.textContent,
@@ -65,6 +72,11 @@
         horizontalOverflow:document.documentElement.scrollWidth>innerWidth+1,
         ...(renderer?.getStats()||{})});
     }});
+    // UI-only fixtures live on this isolated review page, never in the game.
+    Object.defineProperty(window,'__wildwaterHudReview',{value:Object.freeze({
+      showFeedback(){ui.showSighting({kind:'bigfoot',side:1,distance:simulation.state.distance});ui.notify('Rock impact','hit');ui.notify('Gate cleared +150','gate');},
+      clearNotice(){ui.clearNotice();},clearFeedback(){ui.clearNotice();ui.clearSighting();}
+    })});
     function sceneLink(nextView,nextQuality){const p=new URLSearchParams({view:nextView,quality:nextQuality});return '?'+p;}
     for(const [id,scene] of Object.entries(scenes)){
       const link=document.createElement('a');link.href=sceneLink(id,quality);link.textContent=scene.label;if(id===view)link.setAttribute('aria-current','page');document.querySelector('#review-scenes').append(link);

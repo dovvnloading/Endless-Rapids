@@ -94,7 +94,7 @@ The scout prioritizes the next gate or clean-water entry, warns about nearby
 contact in your current lane (including the full swing of moving timber), and
 distinguishes preparing for a wave from the estimated moment to brace. Critical
 stability has its own cue. These are reading aids, not guarantees of a safe
-route or a perfect brace. A smaller chart remains visible on short screens.
+route or a perfect brace. A compact chart remains visible on short screens. The River Scout can be turned off in Settings for the original rapid guidance; the choice is saved locally. Score, stamina and hazard feedback use a shared, unobtrusive HUD, with damage taking precedence over routine score messages.
 ER1 classic outings, course generation, physics, scoring, ghosts and saved
 records are unchanged.
 

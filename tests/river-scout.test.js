@@ -183,3 +183,11 @@ test('brace-now cue produces a perfect brace at the live 16 Hz HUD cadence in co
     }
   }
 });
+
+test('wave glyphs have a crest shape, not a color-only distinction from rocks', () => {
+  const s = stateAt(), rock = objectAt('rock',15,.4), wave = objectAt('wave',20,0,{ radius:.62,length:4 });
+  const model = scoutModel(s,[rock,wave]);
+  assert.equal(glyph(model,'object:'+rock.id).tag,'rect');
+  assert.equal(glyph(model,'object:'+wave.id).tag,'path');
+  assert.match(glyph(model,'object:'+wave.id).attrs.d,/Q/);
+});

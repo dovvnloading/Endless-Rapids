@@ -4,6 +4,7 @@ import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-500.css';
 import '@fontsource/inter/latin-600.css';
 import { Interface } from './ui/interface.js';
+import { impactNotice } from './ui/hud-layout.js';
 import { PhotoControls } from './ui/photo-mode.js';
 import { PhotoMode } from './game/photo-mode.js';
 import { Simulation, GAME } from './game/simulation.js';
@@ -268,12 +269,12 @@ function handleEvents() {
     renderer.event(event);
     audio.play(event.type, event);
     ui.riverEvent(event);
-    if (event.type === 'gate') ui.notify(`${event.perfect ? 'Perfect line' : 'Gate cleared'}  +${event.score}`, 'gate');
-    else if (event.type === 'hit') ui.notify(event.source === 'bank' ? 'Watch the riverbank' : 'Keep your hull clear', 'hit');
-    else if (event.type === 'near-miss') ui.notify(`Close call  +${event.score}`, 'near-miss');
-    else if (event.type === 'pickup') ui.notify('Fresh energy  +75', 'pickup');
+    if (event.type === 'gate') ui.notify(`${event.perfect ? 'Perfect gate' : 'Gate cleared'}  +${event.score}`, 'gate');
+    else if (event.type === 'hit') ui.notify(impactNotice(event.source), 'hit');
+    else if (event.type === 'near-miss') ui.notify(`Near miss +${event.score}`, 'near-miss');
+    else if (event.type === 'pickup') ui.notify('Energy restored +75', 'pickup');
     else if (event.type === 'biome') ui.notify(event.name, 'biome');
-    else if (event.type === 'gate-missed') ui.notify('New gate. New line.', 'info');
+    else if (event.type === 'gate-missed') ui.notify('Gate missed', 'info');
     else if (event.type === 'gameover') finishRun();
   }
 }

@@ -40,33 +40,30 @@ export function weatherPresentation(weather = {}) {
   const icon = (weather.id === 'storm' && storm > .25) || storm > .55 ? 'storm' :
     weather.id === 'wind' ? 'wind' : rain > .12 ? 'rain' : fog > .28 ? 'fog' : Math.abs(wind) > .55 ? 'wind' : 'clear';
   const effect = storm > .4 ? 'STRONG CROSSWINDS' : fog > .32 ? 'REDUCED VISIBILITY' : rain > .35 ? 'HEAVY RAIN' : Math.abs(wind) > .3 ? 'CROSSWIND' : 'OPEN WATER';
-  const forecast = weather.nextName ? `${weather.nextName} · ${Math.max(0, Math.ceil(finite(weather.distanceToChange)))} m` : 'Watch the river ahead';
+  const forecast = weather.nextName && Number.isFinite(weather.distanceToChange) ? `${weather.nextName} · ${Math.max(0, Math.ceil(weather.distanceToChange))} m` : '';
   return { icon, effect, forecast };
 }
 
 export function riverConditionsMarkup() {
   return `
     <aside class="river-conditions" data-river="console" hidden aria-label="River conditions and upcoming rapids">
-      <div class="river-weather">
-        <span class="weather-symbol" data-river="weather-icon"></span>
-        <div class="weather-reading"><strong data-river="weather-name"></strong><span data-river="weather-effect"></span></div>
-        <span class="weather-live"><i></i> LIVE</span>
-      </div>
-      <div class="weather-forecast"><span>FORECAST</span><strong data-river="weather-next"></strong></div>
-      ${scoutMarkup()}
       <div class="rapid-instrument" data-river="rapid">
-        <div class="rapid-heading"><span class="rapid-class" data-river="rapid-grade"></span><span data-river="rapid-phase"></span><strong data-river="rapid-distance"></strong></div>
-        <strong class="rapid-name" data-river="rapid-name"></strong>
+        <div class="rapid-heading"><strong class="rapid-name" data-river="rapid-name"></strong><span class="rapid-class" data-river="rapid-grade"></span><strong class="rapid-distance" data-river="rapid-distance"></strong></div>
         <p class="rapid-cue" data-river="rapid-cue"></p>
         <div class="rapid-line" data-river="rapid-line"></div>
-        <div class="rapid-progress" data-river="rapid-progress" aria-hidden="true"><i data-river="rapid-progress-fill"></i></div>
-        <div class="stability-instrument" data-river="stability" hidden>
+      </div>
+      ${scoutMarkup()}
+      <div class="stability-instrument" data-river="stability" hidden>
           <div class="stability-heading"><span data-river="stability-label">STABILITY</span><strong data-river="stability-value"></strong></div>
           <div class="stability-track" role="progressbar" aria-label="Kayak stability" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" data-river="stability-track"><i data-river="stability-fill"></i></div>
           <span class="brace-prompt" data-river="brace-prompt"></span>
-        </div>
       </div>
-      <div class="river-challenge" data-river="challenge" hidden><div class="challenge-heading"><span>THIS DESCENT</span><div class="challenge-marks" data-river="challenge-marks" aria-label="River challenges"></div><strong data-river="challenge-total"></strong></div><div class="challenge-current"><span data-river="challenge-label"></span><strong data-river="challenge-count"></strong></div></div>
+      <div class="river-weather">
+        <span class="weather-symbol" data-river="weather-icon"></span>
+        <div class="weather-reading"><strong data-river="weather-name"></strong><span data-river="weather-effect"></span></div>
+        <span class="weather-forecast" data-river="forecast"><span>Next</span> <strong data-river="weather-next"></strong></span>
+      </div>
+      <div class="river-challenge" data-river="challenge" hidden><div class="challenge-heading"><span>Challenges</span><strong data-river="challenge-total"></strong></div><div class="challenge-current"><span data-river="challenge-label"></span><strong data-river="challenge-count"></strong></div></div>
     </aside>
     <div class="river-announcement" data-river="announcement" role="status" aria-live="polite" aria-atomic="true"></div>`;
 }
@@ -88,7 +85,7 @@ export class RiverConditions {
     this.runKey = null;
     this.weatherIcon = null;
     this.touchLayout = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse), (max-width: 700px)') : null;
-    this.nodes['challenge-marks'].innerHTML = RIVER_OBJECTIVES.map(objective => `<i data-objective="${objective.id}" title="${objective.label}"></i>`).join('');
+
   }
 
   text(name, value) {
@@ -105,7 +102,7 @@ export class RiverConditions {
     this.text('announcement', '');
   }
 
-  update(state, { trial = null, controller = false, objects = [] } = {}) {
+  update(state, { trial = null, controller = false, objects = [], scoutEnabled = true } = {}) {
     const available = Boolean(state.weather) && state.ruleset !== 'classic';
     this.nodes.console.hidden = !available;
     this.root.classList.toggle('has-river-conditions', available);
@@ -123,43 +120,46 @@ export class RiverConditions {
     }
     this.nodes.console.dataset.weather = view.icon;
     this.text('weather-name', weather.name || 'Clear skies');
-    this.text('weather-effect', view.effect);
+    this.text('weather-effect', view.effect === 'OPEN WATER' ? '' : view.effect.toLowerCase());
+    this.nodes['weather-effect'].hidden = view.effect === 'OPEN WATER';
+    this.nodes.forecast.hidden = !view.forecast;
     this.text('weather-next', view.forecast);
-    const scout = scoutModel(state, objects, trial?.distance ?? Infinity);
-    const active = state.rapid, upcoming = state.nextRapid, rapid = active || upcoming;
+    const scout = scoutEnabled ? scoutModel(state, objects, trial?.distance ?? Infinity) : null;
+    this.nodes.console.dataset.scout = scout ? 'on' : 'off';
+    const active = state.rapid, upcoming = state.nextRapid;
+    const rapid = active || (upcoming && upcoming.distance <= (trial ? Math.max(0, trial.distance - state.distance) : Infinity) ? upcoming : null);
     this.nodes.rapid.hidden = !rapid;
     this.nodes.console.dataset.rapid = active ? 'active' : 'ahead';
     if (rapid) {
       const grade = clamp(Math.round(finite(rapid.grade, 2)), 2, 5);
       this.nodes.rapid.dataset.grade = grade;
-      this.text('rapid-grade', 'CLASS ' + roman[grade]);
-      this.text('rapid-phase', active ? 'IN THE RAPID' : 'DOWNSTREAM');
-      this.text('rapid-distance', Math.max(0, Math.ceil(active ? finite(rapid.end) - finite(state.distance) : finite(rapid.distance))) + ' m');
+      this.text('rapid-grade', 'Class ' + roman[grade]);
+      this.text('rapid-distance', Math.max(0, Math.ceil(active ? finite(rapid.end) - finite(state.distance) : finite(rapid.distance))) + (active ? ' m left' : ' m ahead'));
       this.text('rapid-name', rapid.name || 'Whitewater');
       this.text('rapid-cue', rapid.cue || 'Read the current. Find your line.');
+      this.nodes['rapid-cue'].hidden = Boolean(scout);
       this.nodes['rapid-line'].hidden = Boolean(scout);
-      if (!scout) this.text('rapid-line', active ? rapidLineHint(state) : 'SCOUT YOUR ENTRY');
-      this.nodes['rapid-progress'].hidden = !active;
-      this.nodes['rapid-progress-fill'].style.transform = `scaleX(${clamp(finite(active?.progress), 0, 1)})`;
+      if (!scout) this.text('rapid-line', active ? rapidLineHint(state) : 'Scout your entry');
     }
     this.nodes.stability.hidden = !active;
     if (active) {
       const stability = clamp(Math.round(finite(state.stability, 100)), 0, 100);
       this.nodes.stability.dataset.level = stability < 35 ? 'critical' : stability < 65 ? 'low' : 'steady';
-      this.text('stability-label', state.bracing ? 'BRACE ENGAGED' : 'STABILITY');
+      this.text('stability-label', 'Stability');
       this.text('stability-value', stability + '%');
       this.nodes['stability-fill'].style.transform = `scaleX(${stability / 100})`;
       this.nodes['stability-track'].setAttribute('aria-valuenow', String(stability));
-      this.text('brace-prompt', state.bracing ? 'Brace engaged · steer gently' : controller ? 'LT / L2 · brace' : this.touchLayout?.matches ? 'Hold BRACE' : 'S / ↓ · brace');
+      this.text('brace-prompt', state.bracing ? 'Bracing' : controller ? 'LT / L2' : this.touchLayout?.matches ? 'Hold Brace' : 'S / ↓');
     }
     this.nodes.scout.hidden = !scout;
     this.chart.update(scout);
+    if (!scout) this.text('scout-announcement', '');
     if (scout) {
       const cue = scout.cue;
       this.nodes.scout.dataset.tone = cue.tone;
       this.nodes.scout.dataset.urgent = String(Boolean(cue.urgent));
       this.nodes.scout.dataset.direction = cue.direction || '';
-      this.text('scout-range', Math.ceil(scout.range) + ' m');
+      this.text('scout-range', Math.ceil(scout.range) + ' m view');
       this.text('scout-title', cue.title);
       this.text('scout-detail', cue.detail);
       // Speak important changes, never every metre or every chart frame.
@@ -178,14 +178,12 @@ export class RiverConditions {
       this.text('challenge-label', next ? next.label : 'All three challenges complete');
       this.text('challenge-count', next ? `${next.progress} / ${next.target}` : '✓');
       for (const objective of objectives) {
-        const mark = this.nodes['challenge-marks'].querySelector(`[data-objective="${objective.id}"]`);
-        mark.classList.toggle('complete', objective.complete);
         if (objective.complete && !this.completed.has(objective.id)) {
           this.completed.add(objective.id);
           this.notify(`${objective.result} · challenge complete`, 'challenge');
         }
       }
-      this.nodes['challenge-marks'].setAttribute('aria-label', `${total} of ${objectives.length} river challenges complete`);
+      this.nodes['challenge-total'].setAttribute('aria-label', `${total} of ${objectives.length} river challenges complete`);
     }
   }
 

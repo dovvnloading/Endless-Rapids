@@ -109,11 +109,21 @@ try{
     if(scenario.weather==='rain'||scenario.weather==='storm')assert.ok(result.rainSegments>100,'Rain must be rendered');
     assert.equal(result.horizontalOverflow,false,'Responsive layout must fit viewport');
     assert.ok(result.conditions&&result.conditions.x>=0&&result.conditions.y>=0&&result.conditions.right<=width+1&&result.conditions.bottom<=height+1,'Weather HUD must fit viewport');
-    assert.ok(result.scout&&result.scoutMap&&result.scoutMap.width>=55,'Scout chart must remain visible at every tested size');
+    assert.ok(result.scout&&result.scoutMap&&result.scoutMap.width>=75,'Scout chart must stay readable at every tested size');
+    assert.equal(result.reviewNavigation,null,'Review controls must not obscure game captures');
+    assert.equal(result.rapidCue,null,'Do not show competing rapid instructions alongside the scout');
+    assert.equal(result.rapidLine,null,'Do not duplicate directional instructions');
     assert.ok(result.scoutObjects>0&&result.scoutBoat===1&&result.scoutCue&&result.scoutRange,'Scout must render real course objects, one kayak and a cue');
     assert.ok(result.scout.right<=width+1&&result.scout.bottom<=height+1,'Scout must fit viewport');
     assert.ok(result.conditions.bottom<=result.hudBottom.y+1,'Conditions must not overlap lower instruments');
     if(scenario.trial)assert.ok(result.trialHUD&&result.trialHUD.x>=0&&result.trialHUD.y>=0&&result.trialHUD.right<=width+1&&result.trialHUD.bottom<=height+1,'Trial HUD must fit viewport');
+    if(scenario.mobile&&height>width){
+      assert.ok(result.conditions.y>=result.headerBottom+5,'River panel must clear the real header bounds');
+      if(scenario.trial){
+        assert.ok(result.trialHUD.y>=result.headerBottom+5,'Trial objective must clear the header');
+        assert.ok(result.conditions.y>=result.trialHUD.bottom+5,'River panel must clear the trial objective');
+      }
+    }
     health();
     const capture=await send('Page.captureScreenshot',{format:'png',fromSurface:true});
     await writeFile(join(output,scenario.name+'.png'),Buffer.from(capture.data,'base64'));
@@ -121,6 +131,27 @@ try{
     console.log('::group::Wildwater '+scenario.name+' preview');
     for(let offset=0;offset<preview.data.length;offset+=3500)console.log('WILDWATER_JPEG '+scenario.name+' '+preview.data.slice(offset,offset+3500));
     console.log('::endgroup::');
+    if(scenario.name==='small-phone-stormline-trial'){
+      await evaluate('window.__wildwaterHudReview.showFeedback();true');
+      const hit=await evaluate('window.__wildwaterReview');
+      assert.equal(hit.noticeText,'Rock impact','A score event must not overwrite a damage notice');
+      assert.ok(hit.notice&&hit.feedback.bottom<=hit.hudBottom.y&&hit.feedback.y>=hit.conditions.bottom,'Damage notice must fit the free HUD lane');
+      assert.equal(hit.sighting,null,'Small-screen feedback must not stack over the river');
+      await writeFile(join(output,'small-phone-damage.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png',fromSurface:true})).data,'base64'));
+      await evaluate('window.__wildwaterHudReview.clearNotice();true');
+      const sighting=await evaluate('window.__wildwaterReview');
+      assert.ok(sighting.sighting&&sighting.feedback.bottom<=sighting.hudBottom.y&&sighting.feedback.y>=sighting.conditions.bottom,'The sighting returns in the same lane');
+      await writeFile(join(output,'small-phone-sighting.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png',fromSurface:true})).data,'base64'));
+      await evaluate('window.__wildwaterHudReview.clearFeedback();true');
+      const toggleScout=async()=>evaluate(`document.querySelector('.hud-pause').click();document.querySelector('.paused-screen [data-action="settings"]').click();document.querySelector('#scout-setting').click();document.querySelector('#settings-dialog [data-action="close"]').click();document.querySelector('.paused-screen [data-action="resume"]').click();true`);
+      await toggleScout();
+      const off=await evaluate('window.__wildwaterReview');
+      assert.equal(off.scout,null,'Scout preference must hide the chart');
+      assert.ok(off.rapidLine&&off.rapidCue,'Disabling scout must restore normal rapid guidance');
+      await toggleScout();
+      const on=await evaluate('window.__wildwaterReview');
+      assert.ok(on.scout&&on.scoutObjects>0,'Re-enabling scout must restore the live chart');
+    }
     // Pause/resume through the actual public HUD controls. Neither renderer nor
     // weather time may advance while that snapshot is paused.
     await evaluate("document.querySelector('[data-action=\"pause\"]').click();true");
