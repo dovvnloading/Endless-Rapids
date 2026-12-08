@@ -104,7 +104,7 @@ void main(){
   vec3 cold=vec3(.42,.56,.61),white=vec3(.81,.89,.89);
   vec3 tint=mix(cold,white,clamp(.31+.42*breakup+.25*fringe,0.0,1.0));
   if(uAerialMode==1||uAerialMode==2)discard;
-  gl_FragColor=vec4(applyAerial(moonlitSurface(tint,vec3(.40,.57,.82)),cameraPosition,vAerialWorld),alpha);
+  gl_FragColor=vec4(applyAerial(moonlitSurfaceAt(tint,vec3(.40,.57,.82),vAerialWorld),cameraPosition,vAerialWorld),alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 
