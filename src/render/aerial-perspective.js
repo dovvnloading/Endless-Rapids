@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { WATER_LEVEL } from './water-field.js';
 import { nightGLSL } from './night-lighting.js';
+import { createLocalLightUniforms, localLightGLSL } from './night-local-lights.js';
 
 // Metres and linear HDR; shared by visible sky, material shading, reflections.
 export const HORIZON_DISTANCE=1440;
@@ -10,7 +11,7 @@ export function createAerialUniforms(sunDirection=new THREE.Vector3(-.4,.38,.835
   return {uAerialSun:{value:sunDirection},
     uAerialDensity:{value:new THREE.Vector3(AERIAL_DEFAULTS.air,AERIAL_DEFAULTS.valley,AERIAL_DEFAULTS.falloff)},
     uAerialWeather:{value:new THREE.Vector2(0,0)},
-    uAerialMode:{value:0},uAerialNight:{value:0}};
+    uAerialMode:{value:0},uAerialNight:{value:0},...createLocalLightUniforms()};
 }
 
 // CPU reference of the height-fog integral for regression tests.
@@ -39,9 +40,15 @@ uniform vec2 uAerialWeather;
 uniform int uAerialMode;
 uniform float uAerialNight;
 ${nightGLSL}
+${localLightGLSL}
 // Custom unlit water and particles only; standard meshes use real lights.
 vec3 moonlitSurface(vec3 radiance,vec3 tint){
   return mix(radiance,radiance*(tint+vec3(.75,.85,1.0)*uAerialWeather.y),uAerialNight);
+}
+vec3 moonlitSurfaceAt(vec3 radiance,vec3 tint,vec3 p){
+  vec3 lit=moonlitSurface(radiance,tint);
+  if(uAerialNight>.5)lit+=radiance*localNightLight(p)*.44;
+  return lit;
 }
 vec3 skyAirlight(vec3 dir){
   float altitude=max(0.0,dir.y);

@@ -104,7 +104,7 @@ vec3 weatherReflection(vec3 dir,vec3 origin,vec3 sky,vec3 sunDir){
   vec3 shade=mix(vec3(.39,.47,.55),vec3(1.04,1.01,.92),smoothstep(.35,.72,cloud.g));
   shade+=mix(vec3(.21,.13,.045),vec3(.18,.30,.51),uWeatherNight)*pow(mu,14.0);
   shade=mix(shade,vec3(.22,.31,.36)+shade*.15,uWeatherFront*.85);
-  shade=mix(shade,shade*vec3(.07,.12,.23),uWeatherNight)+uWeatherFlash*vec3(.26,.31,.34);
+  shade=mix(shade,shade*vec3(.05,.088,.16),uWeatherNight)+uWeatherFlash*vec3(.26,.31,.34);
   return mix(sky,shade,mask*mix(.68,.94,uWeatherNight));
 }
 // Two independently advected layers. Directional density sampling gives
@@ -144,7 +144,7 @@ vec3 weatherSky(vec3 dir,vec3 origin,vec3 sky,vec3 sunDir){
   color+=mix(vec3(.53,.37,.18),vec3(.25,.48,.90),uWeatherNight)*edge*pow(mu,9.0);
   color=mix(vec3(.40,.54,.61),color,smoothstep(.02,.26,alt));
   color=mix(color,vec3(.18,.25,.30)+color*.20,uWeatherFront*.90);
-  color=mix(color,color*vec3(.065,.115,.22),uWeatherNight)+uWeatherFlash*vec3(.24,.30,.34);
+  color=mix(color,color*vec3(.048,.083,.15),uWeatherNight)+uWeatherFlash*vec3(.24,.30,.34);
   return mix(sky,color,mask*mix(.88,.97,uWeatherNight));
 }
 `;

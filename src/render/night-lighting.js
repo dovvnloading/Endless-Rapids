@@ -2,7 +2,7 @@
 // daylight look; night uses a cool moon key, blue skylight and camera-side fill.
 export const LIGHTING_PROFILES = Object.freeze({
   day: Object.freeze({direction:Object.freeze([-.4,.38,.835]),sun:0xffdda9,key:3.2,sky:0xd5eeeb,ground:0x606647,hemi:1.65,fillColor:0xc7e1ed,fill:1.35,ambientColor:0xbcd7d0,ambient:.2,environment:.45,exposure:1.03,bloom:.16,threshold:1.15}),
-  night: Object.freeze({direction:Object.freeze([-.30,.28,.91]),sun:0xb6d5ff,key:1.05,sky:0x8fb8ed,ground:0x41485d,hemi:1.05,fillColor:0xaac8f2,fill:.74,ambientColor:0x8ca9cc,ambient:.18,environment:.48,exposure:1.12,bloom:.24,threshold:.94}),
+  night: Object.freeze({direction:Object.freeze([-.30,.28,.91]),sun:0xb6d5ff,key:1.05,sky:0x8fb8ed,ground:0x41485d,hemi:1.05,fillColor:0xaac8f2,fill:.74,ambientColor:0x8ca9cc,ambient:.18,environment:.48,exposure:1.06,bloom:.21,threshold:1.02}),
 });
 export const normalizeLighting=value=>value==='night'?'night':'day';
 export const lightingProfile=value=>LIGHTING_PROFILES[normalizeLighting(value)];

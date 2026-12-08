@@ -231,11 +231,25 @@ void main(){
   // Turbulent water scatters a little more light at wave crests, without paint.
   float crest=smoothstep(.045,.24,vHeight-${WATER_LEVEL});
   transmitted+=vec3(.018,.036,.030)*crest*rapid*(.5+.5*shadow);
-  transmitted=moonlitSurface(transmitted,vec3(.25,.39,.61));
+  transmitted=moonlitSurfaceAt(transmitted,vec3(.25,.39,.61),worldPosition.xyz);
   vec3 color=mix(transmitted,reflected,fresnel);
   float roughness=clamp(.16+rapid*.12+length(micro)*.10,.14,.36);
   float glint=min(.94,ggxSun(n,view,normalize(sunDirection),roughness)*2.0)*shadow;
   color+=sunColor*glint;
+  // The headlamp follows the boat, not the camera. Its broad moving
+  // reflection uses the same perturbed normals as the moon glints.
+  if(uAerialNight>.5&&uNightLamp.w>0.0){
+    vec3 l=normalize(uNightLamp.xyz-worldPosition.xyz);
+    color+=localLamp(worldPosition.xyz)*min(.75,ggxSun(n,view,l,max(.22,roughness))*2.2);
+  }
+  if(uAerialNight>.5){
+    for(int i=0;i<2;i++){
+      if(uNightBanks[i].w>0.0){
+        vec3 l=normalize(uNightBanks[i].xyz-worldPosition.xyz);
+        color+=localBank(worldPosition.xyz,i)*min(.85,ggxSun(n,view,l,max(.23,roughness))*2.4);
+      }
+    }
+  }
 
   // Aerated water: layered bubble networks, broken crest caps, foam rafts,
   // riverbank eddies and narrow trails downstream of real obstacles.
@@ -328,7 +342,7 @@ void main(){
   foam*=1.0-smoothstep(105.0,360.0,dist)*.50;
   vec3 foamColor=mix(vec3(.34,.43,.46),vec3(.87,.91,.91),.52+.48*lace);
   foamColor*=.63+.37*shadow;
-  foamColor=moonlitSurface(foamColor,vec3(.40,.57,.82));
+  foamColor=moonlitSurfaceAt(foamColor,vec3(.40,.57,.82),worldPosition.xyz);
   color=mix(color,foamColor,foam);
   color=mix(color,distant,smoothstep(200.0,350.0,dist));
   gl_FragColor=vec4(applyAerial(max(vec3(0.0),color),cameraPosition,worldPosition.xyz),1.0);
