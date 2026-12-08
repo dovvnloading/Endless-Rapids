@@ -77,7 +77,12 @@ selected time of day with the usual exposure and bloom controls.
 The paddler's helmet lamp casts a broad steering-linked light onto rocks,
 logs, spray and the water; the hull also carries a small rear position light.
 Toggle the headlamp with **L**, the HUD button, or the photography viewfinder.
-The preference persists independently of time of day. Warm local lights follow
+The preference persists independently of time of day. In mist and rain the lamp also illuminates the
+air along the view ray, clipped to the first visible surface. Each graphics
+preset has a bounded scattering sample count; clear air has no artificial
+shaft. Portrait night controls use a two-column action dock to preserve the
+score readout. Flowing foam has finer, interrupted bubble films and broader
+aeration pockets; direct moon glints recede under thick cloud cover. Warm local lights follow
 nearby cabin lanterns and campfires (one pooled source per bank on Cinematic
 and Balanced; Performance retains the headlamp). A soft procedural stereo
 insect chorus fades into the soundscape on clear nights and recedes in rain,

@@ -31,7 +31,9 @@ export function lampRayInterval(eye,target,origin,radius=LAMP.range){
 }
 export function lampFogDensity(weather){
   const unit=v=>Number.isFinite(v)?clamp01(v):0;
-  return Math.min(.023,unit(weather?.fog)*.020+unit(weather?.rain)*.009+unit(weather?.storm)*.003);
+  // The clear weather profile carries a small background haze (0.02).
+  // Treat that as the baseline, not as a visible headlamp beam.
+  return Math.min(.023,Math.max(0,unit(weather?.fog)-.02)*.020+unit(weather?.rain)*.009+unit(weather?.storm)*.003);
 }
 export function createLocalLightUniforms(){
   return {uNightLamp:{value:new THREE.Vector4()},uNightAim:{value:new THREE.Vector3(0,-.11,1).normalize()},

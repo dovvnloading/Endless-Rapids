@@ -95,6 +95,7 @@ test('headlamp scattering clips to visible surfaces, and only activates in weath
   assert.equal(lampRayInterval([0,0,0],[0,0,0],[0,0,0]),null);
   assert.equal(lampRayInterval([50,0,-50],[50,0,50],[0,0,0]),null);
   assert.equal(lampFogDensity(null),0);assert.equal(lampFogDensity({fog:0,rain:0,storm:0}),0);
+  assert.equal(lampFogDensity({fog:.02,rain:0,storm:0}),0);
   assert.ok(lampFogDensity({fog:1})>lampFogDensity({rain:1}));
   assert.ok(lampFogDensity({fog:1,rain:1,storm:1})<=.023);
 });
