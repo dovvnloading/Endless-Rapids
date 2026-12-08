@@ -157,3 +157,29 @@ test('live chart follows deterministic courses without changing physics, events,
     assert.deepEqual(a.consumeEvents(), b.consumeEvents());
   }
 });
+
+
+test('brace-now cue produces a perfect brace at the live 16 Hz HUD cadence in controlled wave encounters', () => {
+  for (const initialSpeed of [8, 13, 22, 36, 44]) {
+    for (const boost of [false, true]) {
+      const sim = new Simulation({ seed: 42 });
+      // Isolate one real collision capsule, leaving speed, steering, weather,
+      // brace duration, hit handling and scoring to the actual simulation.
+      sim.rapids = [];
+      sim.state.rapids = sim.rapids;
+      sim.state.speed = initialSpeed;
+      sim.objects = [objectAt('wave', 40, 0, { radius: .62, length: 4.8, rotation: 0 })];
+      let bracing = false, impact = null;
+      for (let i = 0; i < 180; i++) {
+        if (scoutModel(sim.state, sim.objects).cue.title === 'Brace now') bracing = true;
+        sim.step(1 / 16, { boost: boost && !bracing, brake: bracing });
+        impact = sim.consumeEvents().find(e => ['perfect-brace', 'brace', 'hit'].includes(e.type));
+        if (impact) break;
+      }
+      assert.ok(bracing, 'the cue must arrive before the crest');
+      assert.equal(impact?.type, 'perfect-brace', 'initial speed ' + initialSpeed + ', surge ' + boost);
+      assert.equal(sim.state.perfectBraces, 1);
+      assert.equal(sim.state.hits, 0);
+    }
+  }
+});
