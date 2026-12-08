@@ -8,9 +8,10 @@ import { join } from 'node:path';
 import { findReviewBrowser, readReviewDebugPort } from './review-browser.mjs';
 
 const photoOnly = process.argv.includes('--photo-only');
+const nightOnly = process.argv.includes('--night-only');
 const routesOnly = process.argv.includes('--routes-only');
 const trialsOnly = process.argv.includes('--trials-only');
-const output = photoOnly ? 'photo-review-output' : trialsOnly ? 'trials-review-output' : routesOnly ? 'route-review-output' : 'living-river-review-output';
+const output = nightOnly ? 'night-review-output' : photoOnly ? 'photo-review-output' : trialsOnly ? 'trials-review-output' : routesOnly ? 'route-review-output' : 'living-river-review-output';
 const port = 4177;
 const origin = `http://127.0.0.1:${port}`;
 const deadline = Date.now() + (trialsOnly ? 10.5 : 9) * 60 * 1000;
@@ -212,7 +213,89 @@ try {
   await send('Log.enable');
   await setViewport(1440, 900);
 
-  if (photoOnly) {
+  if (nightOnly) {
+    // Deterministic actual renderer, not a painted mock-up or a screenshot
+    // of a dark pause overlay. Compare the same clear-water scene with
+    // headlamp on/off and review the weather presets without a HUD.
+    await setViewport(1152,720);
+    const shots=[
+      {name:'night-clear-lamp',view:'clear',quality:'high',headlamp:'on'},
+      {name:'night-clear-natural',view:'clear',quality:'high',headlamp:'off'},
+      {name:'night-fog-balanced',view:'fog',quality:'balanced',headlamp:'on'},
+      {name:'night-storm-performance',view:'storm',quality:'low',headlamp:'on'}
+    ];
+    // A real navigation to a blank document between static fixtures releases
+    // the previous page and its compositor surfaces before allocating another.
+    async function releaseScene(){
+      await send('Page.navigate',{url:'about:blank'});
+      await until(()=>evaluate("location.href==='about:blank'"),10000,'release previous review context');
+    }
+    let beamMean=null;
+    for(const shot of shots){
+      await releaseScene();
+      stage=shot.name;
+      const query=new URLSearchParams({view:shot.view,quality:shot.quality,lighting:'night',headlamp:shot.headlamp,shot:shot.name,clean:'1'});
+      await send('Page.navigate',{url:origin+'/tools/wildwater-review.html?'+query});
+      const result=await until(async()=>{
+        const s=await evaluate('window.__wildwaterReview');
+        return s?.shot===shot.name&&s.ready?s:null;
+      },60000,shot.name);
+      assert.equal(result.lighting,'night');assert.equal(result.headlamp,shot.headlamp==='on');
+      assert.equal(result.errors.length,0);assert.ok(result.drawCalls>0&&result.triangles>0);
+      await capture(shot.name,result); // Record diagnostics even if the threshold fails.
+      assert.ok(result.luminance.max-result.luminance.min>22&&result.luminance.mean>12&&result.luminance.riverMean>8,shot.name+' must have readable contrast: '+JSON.stringify(result.luminance));
+      assert.ok(result.luminance.blackFraction<.12&&result.luminance.minTileMean>1,shot.name+' must contain a complete frame: '+JSON.stringify(result.luminance));
+      if(shot.name==='night-clear-lamp')beamMean=result.luminance.riverMean;
+      if(shot.name==='night-clear-natural')assert.ok(beamMean>result.luminance.riverMean,'Headlamp should brighten the same stretch of river');
+      if(shot.quality==='low'){assert.equal(result.nightMotes,0);assert.equal(result.bankLights,0);}
+      if(shot.view==='fog'||shot.view==='storm')assert.ok(result.lampFog>0,'Weather should activate local lamp scattering');
+      if(shot.view==='clear')assert.equal(result.lampFog,0,'Clear air should not create a visible lamp shaft');
+    }
+    for(const view of ['camp','cabin']){
+      await releaseScene();
+      stage='night-'+view;
+      const query=new URLSearchParams({view,quality:'high',lighting:'night',headlamp:'off',camera:'study',reaction:'.3',clean:'1'});
+      await send('Page.navigate',{url:origin+'/tools/living-river-review.html?'+query});
+      const result=await until(async()=>{
+        const s=await evaluate('window.__livingRiverReview');
+        return s?.view===view&&s.lighting==='night'&&s.ready?s:null;
+      },60000,stage);
+      await capture(stage,result);
+      assert.ok(result.luminance.max-result.luminance.min>22&&result.luminance.mean>12,stage+' must have readable contrast: '+JSON.stringify(result.luminance));
+      assert.ok(result.luminance.blackFraction<.12&&result.luminance.minTileMean>1,stage+' must contain a complete frame: '+JSON.stringify(result.luminance));
+      assert.equal(result.bankLights,1,'A nearby occupied landmark owns one pooled warm light');
+      assert.equal(result.headlamp,false);assert.ok(result.triangles>0);
+    }
+    stage='night-mobile-controls';
+    await evaluate("localStorage.setItem('endless-rapids.settings.v1',JSON.stringify({version:1,value:{quality:'low',lighting:'night',headlamp:true,volume:0,muted:true,shake:false}}))");
+    await setViewport(390,844,true);
+    await send('Page.navigate',{url:origin+'/'});
+    const state=()=>evaluate('window.__ENDLESS_RAPIDS__?.getState()'),stats=()=>evaluate('window.__ENDLESS_RAPIDS__?.getStats()');
+    await until(async()=> (await state())?.ready&&(await stats())?.headlamp,60000,'stored night and lamp at boot');
+    await capture('night-mobile-basecamp',{stats:await stats()});
+    await click('.menu-screen [data-action="zen"]');
+    await until(async()=> (await state()).screen==='playing',15000,'night free paddle');
+    const hudLayout=await evaluate(`(()=>{const bounds=s=>document.querySelector(s).getBoundingClientRect(),a=bounds('.hud-score'),b=bounds('.hud-actions'),c=bounds('.hud-expedition');return {scoreClear:a.right<=b.left+1&&c.right<=a.left+1,controls:[...document.querySelectorAll('.hud-actions button:not([hidden])')].every(x=>{const r=x.getBoundingClientRect();return r.width>=40&&r.height>=40&&r.right<=innerWidth;})};})()`);
+    assert.equal(hudLayout.scoreClear,true,'Night score must not overlap controls');assert.equal(hudLayout.controls,true,'Night action touch targets must fit');
+    await click('[data-action="headlamp"]');
+    await until(async()=> (await stats()).headlamp===false,15000,'touch HUD headlamp off');
+    assert.equal(await evaluate("JSON.parse(localStorage.getItem('endless-rapids.settings.v1')).value.headlamp"),false);
+    await click('[data-action="photo"]');
+    await until(async()=> (await stats()).photoLensEnabled,15000,'night photography');
+    await click('[data-photo-action="headlamp"]');
+    await until(async()=> (await stats()).headlamp,15000,'photo headlamp on');
+    await capture('night-mobile-photo',{stats:await stats()});
+    assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),true);
+    await key('KeyN','n',78);
+    await until(async()=> (await stats()).lighting==='day'&&(await stats()).headlamp===false,15000,'daylight removes local lights');
+    assert.equal(await evaluate("document.querySelector('[data-photo-action=headlamp]').hidden"),true);
+    await key('KeyN','n',78);
+    await until(async()=> (await stats()).lighting==='night'&&(await stats()).headlamp,15000,'night restores saved lamp');
+    await click('[data-photo-action="exit"]');
+    await capture('night-mobile-descent',{stats:await stats()});
+    checkHealth();stage='complete';await saveSummary(true);
+    console.log('NIGHT_REVIEW_PASSED '+JSON.stringify({screenshots:results.length,beamMean}));
+  } else if (photoOnly) {
     stage='photography-start';
     await send('Page.navigate',{url:origin+'/favicon.svg'});
     await until(()=>evaluate('location.origin === '+JSON.stringify(origin)),10000,'same-origin fixture');
@@ -275,6 +358,18 @@ try {
     assert.equal(await evaluate("document.querySelector('[data-photo-count]').textContent"),'2 / 2');
     assert.equal(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),true);
     await capture('photo-mobile',{photo:await photo(),export:mobile});
+    stage='photography-night';
+    await key('KeyN','n',78);
+    await until(async()=> (await stats()).lighting==='night',15000,'moonlit photo rendering');
+    assert.equal(await evaluate("document.querySelector('#lighting-setting').value"),'night');
+    await settle();
+    await capture('night-photo-viewfinder',{photo:await photo(),stats:await stats()});
+    await click('[data-photo-action="capture"]');
+    await until(()=>evaluate("document.querySelector('[data-photo-count]').textContent==='3 / 3'"),30000,'moonlit PNG');
+    const moonlit=await exportShot('photo-export-night');
+    assert.ok(moonlit.max-moonlit.min>25,'Night export preserves scene contrast');
+    await key('KeyN','n',78);
+    await until(async()=> (await stats()).lighting==='day',15000,'restore daylight');
     stage='photography-resume';
     await click('[data-photo-action="exit"]');
     assert.equal((await state()).screen,'playing');
@@ -287,6 +382,18 @@ try {
     await key('KeyC','c',67);assert.equal((await photo()).active,true);
     await key('KeyP','p',80);
     assert.equal((await state()).screen,'paused');assert.equal((await photo()).active,false);
+    stage='photography-night-paused';
+    const beforeNight=await state();
+    await click('.paused-screen [data-action="settings"]');
+    await evaluate("(()=>{const s=document.querySelector('#lighting-setting');s.value='night';s.dispatchEvent(new Event('change',{bubbles:true}));})()");
+    await until(async()=> (await stats()).lighting==='night',15000,'paused night switch');
+    assert.equal((await state()).distance,beforeNight.distance);
+    assert.equal(await evaluate("JSON.parse(localStorage.getItem('endless-rapids.settings.v1')).value.lighting"),'night');
+    await click('#settings-dialog [data-action="close"]');
+    await settle();
+    await capture('night-paused',{stats:await stats()});
+    await key('KeyN','n',78);
+    await until(async()=> (await stats()).lighting==='day',15000,'paused daylight restore');
     stage='photography-trial-lockout';
     await click('.paused-screen [data-action="menu"]');
     await click('.menu-screen [data-action="trials"]');

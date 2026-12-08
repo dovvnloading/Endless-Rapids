@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { WATER_LEVEL } from './water-field.js';
+import { nightGLSL } from './night-lighting.js';
+import { createLocalLightUniforms, localLightGLSL } from './night-local-lights.js';
 
 // Metres and linear HDR; shared by visible sky, material shading, reflections.
 export const HORIZON_DISTANCE=1440;
@@ -9,7 +11,7 @@ export function createAerialUniforms(sunDirection=new THREE.Vector3(-.4,.38,.835
   return {uAerialSun:{value:sunDirection},
     uAerialDensity:{value:new THREE.Vector3(AERIAL_DEFAULTS.air,AERIAL_DEFAULTS.valley,AERIAL_DEFAULTS.falloff)},
     uAerialWeather:{value:new THREE.Vector2(0,0)},
-    uAerialMode:{value:0}};
+    uAerialMode:{value:0},uAerialNight:{value:0},...createLocalLightUniforms()};
 }
 
 // CPU reference of the height-fog integral for regression tests.
@@ -36,13 +38,30 @@ uniform vec3 uAerialSun;
 uniform vec3 uAerialDensity;
 uniform vec2 uAerialWeather;
 uniform int uAerialMode;
+uniform float uAerialNight;
+${nightGLSL}
+${localLightGLSL}
+// Custom unlit water and particles only; standard meshes use real lights.
+vec3 moonlitSurface(vec3 radiance,vec3 tint){
+  return mix(radiance,radiance*(tint+vec3(.75,.85,1.0)*uAerialWeather.y),uAerialNight);
+}
+vec3 moonlitSurfaceAt(vec3 radiance,vec3 tint,vec3 p){
+  vec3 lit=moonlitSurface(radiance,tint);
+  if(uAerialNight>.5)lit+=radiance*localNightLight(p)*.44;
+  return lit;
+}
 vec3 skyAirlight(vec3 dir){
   float altitude=max(0.0,dir.y);
   vec3 sky=mix(vec3(.28,.43,.50),vec3(.060,.18,.34),pow(altitude,.53));
   float sun=max(dot(dir,uAerialSun),0.0);
   sky+=vec3(.95,.69,.34)*pow(sun,16.0)*.24+vec3(.027,.019,.009)*pow(sun,3.0)*(1.0-altitude);
   vec3 overcast=mix(vec3(.23,.32,.36),vec3(.095,.14,.19),pow(altitude,.57));
-  return mix(sky,overcast,uAerialWeather.x*.84)+vec3(.30,.36,.40)*uAerialWeather.y;
+  sky=mix(sky,overcast,uAerialWeather.x*.84);
+  vec3 night=mix(vec3(.040,.067,.115),vec3(.0035,.009,.027),pow(altitude,.53));
+  night+=vec3(.035,.065,.115)*pow(sun,16.0);
+  vec3 nightOvercast=mix(vec3(.025,.038,.063),vec3(.012,.020,.040),pow(altitude,.57));
+  night=mix(night,nightOvercast,uAerialWeather.x*.78);
+  return mix(sky,night,uAerialNight)+vec3(.30,.36,.40)*uAerialWeather.y;
 }
 vec3 aerialRayOrigin(vec3 eye,vec3 target){
   const float level=${WATER_LEVEL};
@@ -66,6 +85,31 @@ float aerialTransmission(vec3 eye,vec3 target){
   float terminal=smoothstep(1000.0,${HORIZON_DISTANCE.toFixed(1)},d)*exp(-max(0.0,target.y)*.09);
   return exp(-max(0.0,tau))*(1.0-terminal);
 }
+uniform vec2 uNightFog;
+// Bounded single scattering: integrate only the finite illuminated segment
+// between the eye and the opaque surface. No visible cone mesh or overlay;
+// nearer rocks and banks naturally terminate the integration.
+vec3 nightFogLight(vec3 eye,vec3 target){
+  if(uAerialNight<.5||uNightLamp.w<=0.0||uNightFog.x<=.001)return vec3(0.0);
+  vec3 origin=aerialRayOrigin(eye,target),delta=target-origin;
+  float extent=length(delta);if(extent<.001)return vec3(0.0);
+  vec3 ray=delta/extent,offset=origin-uNightLamp.xyz;
+  float b=dot(offset,ray),c=dot(offset,offset)-1936.0,discriminant=b*b-c;
+  if(discriminant<=0.0)return vec3(0.0);
+  float root=sqrt(discriminant),lo=max(0.0,-b-root),hi=min(extent,-b+root);
+  if(hi<=lo)return vec3(0.0);
+  float count=uNightFog.y,stepLength=(hi-lo)/max(count,1.0);
+  vec3 scatter=vec3(0.0);
+  for(int i=0;i<6;i++){
+    if(float(i)>=count)break;
+    float along=lo+(float(i)+.5)*stepLength;
+    vec3 p=origin+ray*along;
+    float heightFog=exp(-max(0.0,p.y)*.16);
+    float phase=.48+.52*pow(max(0.0,dot(ray,uNightAim)),2.0);
+    scatter+=min(vec3(2.0),localLamp(p))*heightFog*phase*exp(-uNightFog.x*along);
+  }
+  return min(vec3(.18,.21,.26),scatter*(stepLength*uNightFog.x*.31));
+}
 vec3 applyAerial(vec3 radiance,vec3 eye,vec3 target){
   if(uAerialMode==3)return radiance;
   float transmission=aerialTransmission(eye,target);
@@ -73,7 +117,7 @@ vec3 applyAerial(vec3 radiance,vec3 eye,vec3 target){
   if(uAerialMode==2)return vec3(transmission);
   vec3 ray=target-eye;
   ray/=max(length(ray),.0001);
-  return mix(skyAirlight(ray),radiance,transmission);
+  return mix(skyAirlight(ray),radiance,transmission)+nightFogLight(eye,target);
 }
 `;
 

@@ -85,13 +85,15 @@ const fragmentShader = /* glsl */`
     vec4 field=texture2D(flowSampler,p*vec2(.22,.17)+vec2(time*.018,-time*.63));
     vec4 fine=texture2D(flowSampler,p*vec2(.61,.43)+vec2(-time*.04,-time*1.10));
     float side=smoothstep(reach.w*.35,reach.w*1.15,abs(vRapid.x));
-    float broken=smoothstep(.26,.67,field.b*.63+fine.a*.37);
+    float broken=smoothstep(.19,.58,field.b*.48+fine.b*.28+fine.a*.24);
     float crest=smoothstep(-.01,.19,vLift);
-    float foam=(broken*(.19+.52*side)+crest*(.38+broken*.30))*vEnergy;
+    float pocket=smoothstep(.26,.72,field.a*.68+fine.a*.32);
+    float foam=(broken*(.16+.48*side)+crest*(.22+.39*broken+.18*pocket))*vEnergy;
+    foam*=.66+.34*pocket;
     float alpha=clamp(foam*(.62+reach.z*.27),0.0,.90);
     if(alpha<.025||uAerialMode==1||uAerialMode==2)discard;
     vec3 color=mix(vec3(.20,.45,.44),vec3(.86,.94,.91),clamp(.42+crest*.30+field.a*.28,0.0,1.0));
-    gl_FragColor=vec4(applyAerial(color,cameraPosition,vAerialWorld),alpha);
+    gl_FragColor=vec4(applyAerial(moonlitSurfaceAt(color,vec3(.40,.57,.82),vAerialWorld),cameraPosition,vAerialWorld),alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;

@@ -17,6 +17,10 @@ export class RiverLife {
     this.root=new THREE.Group();this.root.name='Living riverbanks';scene.add(this.root);
     this.bobber=new THREE.Group();const p=this.assets.builder(this.bobber,'Fishing float');p.sphere('cream',0,0,0,.065,.08,.065);p.sphere('red',0,.065,0,.043,.065,.043);p.rod('dark',[0,.08,0],[0,.2,0],.009);p.finish(false);
   }
+  setNight(night) {
+    this.assets.window.emissiveIntensity=night?1.35:0;
+    this.assets.ember.emissiveIntensity=night?2.0:1.1;
+  }
   setQuality(quality) {
     this.quality=qualityName(quality);
     for(const item of this.items.values()){item.shadowEnabled=null;this.applyQuality(item);}

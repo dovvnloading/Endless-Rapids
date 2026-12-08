@@ -144,7 +144,9 @@ float ggxSun(vec3 n,vec3 v,vec3 l,float rough){
   return D*Gv*Gl*fresnelWater(vh)/(4.0*nv+.0001);
 }
 vec3 skyReflection(vec3 r){
-  return weatherReflection(r,worldPosition.xyz,skyAirlight(r),sunDirection);
+  vec3 sky=skyAirlight(r);
+  if(uAerialNight>.5)sky+=moonRadiance(r,sunDirection)*(1.0-uWeatherFront*.86);
+  return weatherReflection(r,worldPosition.xyz,sky,sunDirection);
 }
 void main(){
   #include <logdepthbuf_fragment>
@@ -154,7 +156,7 @@ void main(){
   vec3 toEye=eye-worldPosition.xyz,view=normalize(toEye);
   float dist=length(toEye);
   // Resolve far water as a subdued reflection, skipping subpixel foam and wakes.
-  vec3 distant=mix(vec3(.038,.091,.102),skyAirlight(reflect(-view,vec3(0.0,1.0,0.0))),.55);
+  vec3 distant=mix(moonlitSurface(vec3(.038,.091,.102),vec3(.25,.42,.65)),skyAirlight(reflect(-view,vec3(0.0,1.0,0.0))),.55);
   if(dist>=350.0||uAerialMode==1||uAerialMode==2){
     gl_FragColor=vec4(applyAerial(distant,cameraPosition,worldPosition.xyz),1.0);
     #include <tonemapping_fragment>
@@ -170,7 +172,10 @@ void main(){
   vec4 mid=texture2D(flowSampler,flow*vec2(.275,.127)+drift-vec2(time*.014,time*.69));
   vec4 fine=texture2D(flowSampler,flow*vec2(.69,.49)+vec2(.28,.19)-vec2(time*.029,time*2.2));
   float detail=1.0-smoothstep(42.0,180.0,dist);
-  vec2 micro=(coarse.rg-.5)*.20+(mid.rg-.5)*.32+(fine.rg-.5)*.20*detail;
+  // Stretch the smallest ridges downstream and decorrelate them
+   // from the foam mask. Normal variance softens distant glitter.
+   vec2 micro=(coarse.rg-.5)*.20+(mid.rg-.5)*.32+(fine.rg-.5)*.20*detail;
+   micro+=vec2(fine.g-.5,mid.r-.5)*.065*detail;
   vec2 slope=vSlope+micro*(.37+rapid*.63);
   // Preserve the broad geometry while filtering tiny waves into the distance.
   vec3 n=normalize(vec3(-slope.x,1.0,-slope.y));
@@ -229,14 +234,32 @@ void main(){
   // Turbulent water scatters a little more light at wave crests, without paint.
   float crest=smoothstep(.045,.24,vHeight-${WATER_LEVEL});
   transmitted+=vec3(.018,.036,.030)*crest*rapid*(.5+.5*shadow);
+  transmitted=moonlitSurfaceAt(transmitted,vec3(.25,.39,.61),worldPosition.xyz);
   vec3 color=mix(transmitted,reflected,fresnel);
-  float roughness=clamp(.16+rapid*.12+length(micro)*.10,.14,.36);
+  float roughness=clamp(.16+rapid*.12+length(micro)*.10+(1.0-detail)*.035,.14,.39);
   float glint=min(.94,ggxSun(n,view,normalize(sunDirection),roughness)*2.0)*shadow;
-  color+=sunColor*glint;
+  // Direct moonlight must recede when the moon is behind a weather front.
+  float moonVisibility=mix(1.0,1.0-uWeatherFront*.72,uAerialNight);
+  color+=sunColor*glint*moonVisibility;
+  // The headlamp follows the boat, not the camera. Its broad moving
+  // reflection uses the same perturbed normals as the moon glints.
+  if(uAerialNight>.5&&uNightLamp.w>0.0){
+    vec3 l=normalize(uNightLamp.xyz-worldPosition.xyz);
+    color+=localLamp(worldPosition.xyz)*min(.75,ggxSun(n,view,l,max(.22,roughness))*2.2);
+  }
+  if(uAerialNight>.5){
+    for(int i=0;i<2;i++){
+      if(uNightBanks[i].w>0.0){
+        vec3 l=normalize(uNightBanks[i].xyz-worldPosition.xyz);
+        color+=localBank(worldPosition.xyz,i)*min(.85,ggxSun(n,view,l,max(.23,roughness))*2.4);
+      }
+    }
+  }
 
   // Aerated water: layered bubble networks, broken crest caps, foam rafts,
   // riverbank eddies and narrow trails downstream of real obstacles.
-  float lace=smoothstep(.26,.79,mid.b*.56+fine.b*.44);
+  float lace=smoothstep(.16,.59,mid.b*.47+fine.b*.53);
+  float aeration=smoothstep(.29,.68,mid.a*.64+coarse.a*.36);
   float raft=smoothstep(.49,.73,coarse.a*.62+mid.a*.38);
   float breakup=smoothstep(.32,.62,mid.a*.68+fine.a*.32);
   // Hydraulic breakup is anchored to individual, seeded 2D wave packets,
@@ -244,7 +267,7 @@ void main(){
   float fracture=breakerPotential(p);
   float steep=rapid*smoothstep(.18,.58,length(vSlope));
   float whitewater=fracture*.93+steep*.10;
-  float foam=whitewater*(lace*.73+breakup*.27)*(.38+.62*raft);
+  float foam=whitewater*(.26*aeration+.51*lace+.23*breakup)*(.42+.58*raft);
   foam+=fracture*crest*smoothstep(.38,.70,mid.a)*.37;
   // Short, advected downstream froth survives the stationary jump instead
   // of ending abruptly in a bright circular spot.
@@ -323,8 +346,11 @@ void main(){
   // Fine foam retains shadows and a blue-grey interior; sunlit bubble rims
   // remain white. Distance mips and fade suppress shimmering subpixel flecks.
   foam*=1.0-smoothstep(105.0,360.0,dist)*.50;
-  vec3 foamColor=mix(vec3(.34,.43,.46),vec3(.87,.91,.91),.52+.48*lace);
+  // Fine foam has volumetric blue-grey body and brighter broken rims,
+  // rather than a single emissive white lattice painted over the surface.
+  vec3 foamColor=mix(vec3(.29,.41,.46),vec3(.86,.91,.92),clamp(.24+.44*lace+.22*aeration+.10*crest,0.0,1.0));
   foamColor*=.63+.37*shadow;
+  foamColor=moonlitSurfaceAt(foamColor,vec3(.40,.57,.82),worldPosition.xyz);
   color=mix(color,foamColor,foam);
   color=mix(color,distant,smoothstep(200.0,350.0,dist));
   gl_FragColor=vec4(applyAerial(max(vec3(0.0),color),cameraPosition,worldPosition.xyz),1.0);

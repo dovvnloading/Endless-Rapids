@@ -28,7 +28,7 @@ test('settings patches round-trip without resetting unrelated preferences', () =
   const store = storage();
   saveSettings({ volume: 0.23, quality: 'balanced' }, store);
   saveSettings({ muted: true, shake: false }, store);
-  assert.deepEqual(loadSettings(store), { quality: 'balanced', volume: 0.23, muted: true, shake: false, ghost: true });
+  assert.deepEqual(loadSettings(store), { quality: 'balanced', lighting: 'day', headlamp: true, volume: 0.23, muted: true, shake: false, ghost: true });
   const raw = JSON.parse(store.getItem(STORAGE_KEYS.settings));
   assert.equal(raw.version, PERSISTENCE_VERSION);
 });
@@ -46,7 +46,7 @@ test('corrupt data and unknown schema versions safely use defaults', () => {
 test('settings reject invalid types and constrain numeric volume', () => {
   const store = storage();
   seed(store, STORAGE_KEYS.settings, { quality: 'ultra', volume: 5, muted: 'false', shake: 0, extra: true });
-  assert.deepEqual(loadSettings(store), { quality: 'high', volume: 1, muted: false, shake: true, ghost: true });
+  assert.deepEqual(loadSettings(store), { quality: 'high', lighting: 'day', headlamp: true, volume: 1, muted: false, shake: true, ghost: true });
   saveSettings({ volume: -2 }, store);
   assert.equal(loadSettings(store).volume, 0);
   saveSettings({ volume: NaN, muted: true }, store);
@@ -109,4 +109,24 @@ test('invalid run arguments and absent browser storage never throw', () => {
   assert.doesNotThrow(() => loadSettings());
   assert.doesNotThrow(() => loadRecords());
   assert.doesNotThrow(() => saveSettings(null));
+});
+
+test('lighting defaults to daylight for older saves and survives unrelated patches', () => {
+  const store=storage();
+  seed(store, STORAGE_KEYS.settings, {quality:'balanced',shake:false});
+  assert.equal(loadSettings(store).lighting,'day');
+  assert.equal(saveSettings({lighting:'night'},store).lighting,'night');
+  assert.equal(saveSettings({muted:true},store).lighting,'night');
+  assert.equal(loadSettings(store).quality,'balanced');
+  assert.equal(saveSettings({lighting:'invalid'},store).lighting,'day');
+  assert.equal(saveSettings({lighting:true},store).lighting,'day');
+});
+
+test('headlamp preference is independent of lighting and graphics settings',()=>{
+  const store=storage();
+  assert.equal(loadSettings(store).headlamp,true);
+  assert.equal(saveSettings({headlamp:false},store).headlamp,false);
+  assert.equal(saveSettings({lighting:'night',quality:'low'},store).headlamp,false);
+  assert.equal(saveSettings({lighting:'day'},store).headlamp,false);
+  assert.equal(saveSettings({headlamp:'off'},store).headlamp,true);
 });

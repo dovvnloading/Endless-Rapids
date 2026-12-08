@@ -62,7 +62,7 @@ export class WeatherEffects {
         ${aerialGLSL}
         void main() {
           if(uAerialMode==1||uAerialMode==2)discard;
-          gl_FragColor=vec4(applyAerial(vec3(.61,.75,.80),cameraPosition,vAerialWorld),vAlpha);
+          gl_FragColor=vec4(applyAerial(moonlitSurfaceAt(vec3(.61,.75,.80),vec3(.28,.45,.68),vAerialWorld),cameraPosition,vAerialWorld),vAlpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -101,7 +101,7 @@ export class WeatherEffects {
           float radius=length(p)*2.0;
           float ring=1.0-smoothstep(.09,.24,abs(radius-.68));
           if(ring<.02||uAerialMode==1||uAerialMode==2)discard;
-          gl_FragColor=vec4(applyAerial(vec3(.62,.78,.80),cameraPosition,vAerialWorld),ring*vAlpha);
+          gl_FragColor=vec4(applyAerial(moonlitSurfaceAt(vec3(.62,.78,.80),vec3(.32,.49,.72),vAerialWorld),cameraPosition,vAerialWorld),ring*vAlpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,

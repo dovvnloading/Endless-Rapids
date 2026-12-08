@@ -18,9 +18,12 @@ import { RiverLife } from './river-life.js';
 import { WeatherEffects } from './weather-effects.js';
 import { RapidWater, rapidHullPose } from './rapid-water.js';
 import { riverCenter, damp } from '../game/river.js';
+import { lightingProfile, normalizeLighting } from './night-lighting.js';
+import { NightLife } from './night-life.js';
+import { NightLocalLights, lampFogDensity } from './night-local-lights.js';
 
 export class GameRenderer {
-  constructor(canvas,{quality='high',shake=true}={}) {
+  constructor(canvas,{quality='high',shake=true,lighting='day',headlamp=true}={}) {
     this.canvas=canvas;this.quality=quality;this.shakeEnabled=shake;this.hitShake=0;this.time=0;this.transition=0;this.pointer={x:0,y:0};this.lowFrames=0;this.needsRender=true;
     this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false});
     this.renderer.outputColorSpace=THREE.SRGBColorSpace;this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.03;
@@ -36,33 +39,53 @@ export class GameRenderer {
     this.sun.shadow.bias=-.00035;this.sun.shadow.normalBias=.12;this.sun.shadow.radius=2;
     this.scene.add(this.sun);this.scene.add(this.sun.target);
     this.fill=new THREE.DirectionalLight(0xc7e1ed,1.35);this.scene.add(this.fill);this.scene.add(this.fill.target);
-    this.scene.add(new THREE.AmbientLight(0xbcd7d0,.2));
+    this.ambient=new THREE.AmbientLight(0xbcd7d0,.2);this.scene.add(this.ambient);
     this.aerialUniforms=createAerialUniforms(this.sunDirection);
-    this.atmosphere=new Atmosphere(this.scene,this.sunDirection,this.aerialUniforms);this.createEnvironment();
+    this.atmosphere=new Atmosphere(this.scene,this.sunDirection,this.aerialUniforms);this.environment=this.createEnvironment();this.scene.environment=this.environment.texture;this.scene.environmentIntensity=.45;
     this.water=new RiverWater(this.scene,this.sunDirection,quality,this.aerialUniforms,this.atmosphere.weatherUniforms);this.world=new RiverWorld(this.scene,{quality,aerialUniforms:this.aerialUniforms,bedTexture:this.water.bed,weatherUniforms:this.atmosphere.weatherUniforms});
     this.rapids=new RapidWater(this.scene,this.water.flow,this.water.hydraulic,this.aerialUniforms);
     this.weather=new WeatherEffects(this.scene,this.aerialUniforms,quality);
-    this.water.reflectionExclusions=[this.rapids.root,this.weather.ripples];
+    this.nightLife=new NightLife(this.scene);
+    this.water.reflectionExclusions=[this.rapids.root,this.weather.ripples,this.nightLife.points];
     this.props=new RiverProps(this.scene,this.aerialUniforms);this.kayak=createKayak();attachAerialToObject(this.kayak.group,this.aerialUniforms);this.scene.add(this.kayak.group);
+    this.localLights=new NightLocalLights(this.scene,this.kayak.group,this.aerialUniforms);
+    this.headlampEnabled=headlamp!==false;
     this.particles=new RiverParticles(this.scene,this.aerialUniforms);
     this.riverLife=new RiverLife(this.scene,{quality,aerialUniforms:this.aerialUniforms});
     this.composer=new EffectComposer(this.renderer);this.renderPass=new RenderPass(this.scene,this.camera);this.composer.addPass(this.renderPass);
     this.photoMode=null;this.photoLens=createPhotoLens();this.composer.addPass(this.photoLens);
     this.bloom=new UnrealBloomPass(new THREE.Vector2(1,1),.16,.45,1.15);this.composer.addPass(this.bloom);
     this.output=new OutputPass();this.composer.addPass(this.output);
-    this.setQuality(quality);this.resize();this._resize=()=>this.resize();window.addEventListener('resize',this._resize);
+    this.setLighting(lighting);this.setQuality(quality);this.resize();this._resize=()=>this.resize();window.addEventListener('resize',this._resize);
   }
-  createEnvironment() {
+  createEnvironment(night=false) {
     const width=256,height=128,data=new Uint8Array(width*height*4);
-    const horizon=new THREE.Color().setRGB(.28,.43,.50),zenith=new THREE.Color().setRGB(.060,.18,.34),ground=new THREE.Color(0x28372b),forest=new THREE.Color(0x7e9e7c),c=new THREE.Color();
+    const horizon=night?new THREE.Color().setRGB(.040,.067,.115):new THREE.Color().setRGB(.28,.43,.50),zenith=night?new THREE.Color().setRGB(.0035,.009,.027):new THREE.Color().setRGB(.060,.18,.34),ground=new THREE.Color(night?0x131b2c:0x28372b),forest=new THREE.Color(night?0x30465e:0x7e9e7c),c=new THREE.Color();
     for(let y=0;y<height;y++)for(let x=0;x<width;x++){
       const h=1-y/height,sky=h>.5,t=sky?(h-.5)*2:h*2;
       c.lerpColors(sky?horizon:ground,sky?zenith:forest,t);
       const i=(y*width+x)*4;data[i]=c.r*255;data[i+1]=c.g*255;data[i+2]=c.b*255;data[i+3]=255;
     }
     const texture=new THREE.DataTexture(data,width,height,THREE.RGBAFormat);texture.mapping=THREE.EquirectangularReflectionMapping;texture.needsUpdate=true;
-    const pmrem=new THREE.PMREMGenerator(this.renderer);this.environment=pmrem.fromEquirectangular(texture);this.scene.environment=this.environment.texture;
-    this.scene.environmentIntensity=.45;texture.dispose();pmrem.dispose();
+    const pmrem=new THREE.PMREMGenerator(this.renderer),environment=pmrem.fromEquirectangular(texture);
+    texture.dispose();pmrem.dispose();return environment;
+  }
+  setLighting(value) {
+    const lighting=normalizeLighting(value);
+    if(this.lighting===lighting)return;
+    this.lighting=lighting;const night=lighting==='night',profile=lightingProfile(lighting);
+    this.lightProfile=profile;this.aerialUniforms.uAerialNight.value=night?1:0;
+    this.sunDirection.fromArray(profile.direction).normalize();
+    this.sun.color.setHex(profile.sun);this.hemisphere.color.setHex(profile.sky);
+    this.hemisphere.groundColor.setHex(profile.ground);this.fill.color.setHex(profile.fillColor);
+    this.ambient.color.setHex(profile.ambientColor);this.ambient.intensity=profile.ambient;
+    // Lazy second PMREM; no extra texture allocation in daylight-only sessions.
+    if(night&&!this.nightEnvironment)this.nightEnvironment=this.createEnvironment(true);
+    this.scene.environment=(night?this.nightEnvironment:this.environment).texture;
+    const water=this.water.mesh.material.uniforms;
+    water.sunDirection.value.copy(this.sunDirection);water.sunColor.value.setHex(night?0xaecaff:0xffecd2).multiplyScalar(night?.66:1);
+    this.props.setNight(night);this.riverLife.setNight(night);
+    this.water.reflectionBudget.invalidate();this.syncPhotoEffects();this.needsRender=true;
   }
   setQuality(quality) {
     this.quality=quality;this.dynamicScale=1;this.renderer.shadowMap.enabled=quality!=='low';this.sun.castShadow=quality!=='low';
@@ -93,10 +116,11 @@ export class GameRenderer {
     const enabled=Boolean(this.photoMode)&&beauty,glow=enabled?this.photoMode.glow:0;
     this.photoLens.enabled=enabled;
     this.bloom.enabled=beauty&&(enabled||this.quality!=='low');
-    this.bloom.strength=.16+.74*glow;
+    const profile=this.lightProfile||lightingProfile('day');
+    this.bloom.strength=profile.bloom+(this.lighting==='night'?.40:.74)*glow;
     this.bloom.radius=.45+.20*Math.min(1,glow);
-    this.bloom.threshold=enabled?1.15-.42*Math.min(1,glow):1.15;
-    this.renderer.toneMappingExposure=1.03*(enabled?2**this.photoMode.exposure:1);
+    this.bloom.threshold=enabled?profile.threshold-.42*Math.min(1,glow):profile.threshold;
+    this.renderer.toneMappingExposure=profile.exposure*(enabled?2**this.photoMode.exposure:1);
   }
   setPhotoMode(photo){
     if(this.photoMode===photo)return;
@@ -121,6 +145,7 @@ export class GameRenderer {
     this.camera.fov=photo.fov;this.camera.updateProjectionMatrix();
     this.syncPhotoEffects();
     updatePhotoLens(this.photoLens,this.camera,this.sunDirection,photo,this.canvas.width,this.canvas.height);
+    if(this.lighting==='night')this.photoLens.uniforms.glare.value=0;
   }
   capturePhoto(){
     if(!this.photoMode||!this.photoLens.enabled)return Promise.reject(Error('Photography is not active'));
@@ -130,12 +155,17 @@ export class GameRenderer {
       try{
         this.syncPhotoEffects();
         updatePhotoLens(this.photoLens,this.camera,this.sunDirection,this.photoMode,this.canvas.width,this.canvas.height);
+        if(this.lighting==='night')this.photoLens.uniforms.glare.value=0;
         this.composer.render();
         this.canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Canvas capture failed')),'image/png');
       }catch(error){reject(error);}
     });
   }
-  setShake(enabled){this.shakeEnabled=enabled;}
+  setShake(enabled){if(this.shakeEnabled!==enabled)this.needsRender=true;this.shakeEnabled=enabled;}
+  setHeadlamp(enabled){
+    enabled=enabled!==false;if(enabled===this.headlampEnabled)return;
+    this.headlampEnabled=enabled;this.water.reflectionBudget.invalidate();this.needsRender=true;
+  }
   setPointer(x,y){this.pointer.x=x;this.pointer.y=y;}
   event(event) {
     if(event.type==='hit'){this.hitShake=.4;this.particles.burst(event.x??this.kayak.group.position.x,event.z??this.kayak.group.position.z,'hit');}
@@ -152,10 +182,11 @@ export class GameRenderer {
     this.time+=animate;this.transition=damp(this.transition,menu?0:1,2,dt);const t=this.time;
     const weather=this.weather.update(state,this.shakeEnabled,this.pixelRatio);
     const overcast=Math.min(1,weather.storm*.80+weather.rain*.36+weather.fog*.18);
-    this.sun.intensity=3.2*(1-overcast*.79)+weather.lightning*.9;
-    this.hemisphere.intensity=1.65-overcast*.26+weather.lightning*.25;
-    this.fill.intensity=1.35-overcast*.36+weather.lightning*.3;
-    this.scene.environmentIntensity=.45-overcast*.17;
+    const profile=this.lightProfile;
+    this.sun.intensity=profile.key*(1-overcast*.79)+weather.lightning*.9;
+    this.hemisphere.intensity=profile.hemi-overcast*.26+weather.lightning*.25;
+    this.fill.intensity=profile.fill-overcast*.36+weather.lightning*.3;
+    this.scene.environmentIntensity=profile.environment-overcast*.17;
     this.atmosphere.update(state.z,t,this.camera,state.weather,this.shakeEnabled);
     this.rapids.update(state,t);
     this.world.setEncounters(encounters);this.world.update(state.z,t,state.biomeIndex||0);this.props.update(objects,t);this.riverLife.update(encounters,t,state);
@@ -183,6 +214,10 @@ export class GameRenderer {
     if(this.shakeEnabled&&!paused&&!this.photoMode){const strength=this.hitShake+(state.boosting?.02:0);this.camera.position.x+=Math.sin(t*83)*strength*.24;this.camera.position.y+=Math.cos(t*69)*strength*.18+whitewater.height*.10;this.camera.rotateZ((state.steer||0)*-.009*a);}
     this.camera.fov=damp(this.camera.fov,menu?55:state.boosting&&this.shakeEnabled?67:59,2.5,dt);this.camera.updateProjectionMatrix();
     if(this.photoMode)this.applyPhotoCamera(state,center);
+    const night=this.lighting==='night',beauty=this.aerialUniforms.uAerialMode.value===AERIAL_MODES.beauty;
+    this.nightLife.update(state.z,t,{night,quality:this.quality,weather,pixelRatio:this.pixelRatio,motion:this.shakeEnabled,beauty});
+    this.localLights.update(state,t,this.riverLife,{night,enabled:this.headlampEnabled,quality:this.quality,motion:this.shakeEnabled,beauty});
+    this.aerialUniforms.uNightFog.value.set(night&&beauty?lampFogDensity(weather):0,this.quality==='high'?6:this.quality==='balanced'?4:2);
     this.sun.position.set(center+this.sunDirection.x*110,110*this.sunDirection.y,state.z+40+this.sunDirection.z*110);this.sun.target.position.set(center,0,state.z+40);
     this.fill.position.set(center+30,75,state.z-95);this.fill.target.position.set(center,0,state.z+100);
     this.water.update(t,state,objects,this.camera);this.particles.update(animate,t,state,!menu&&!paused,objects,[...this.rapids.emissionSites,...this.water.crests.emissionSites]);this.renderer.info.reset();this.updateMs=performance.now()-frameStart;
@@ -191,8 +226,8 @@ export class GameRenderer {
     if(frameDt>.035&&screen==='playing')this.lowFrames+=Math.min(frameDt,.25);else this.lowFrames=Math.max(0,this.lowFrames-dt*.5);
     if(this.lowFrames>6&&this.dynamicScale>.72){this.dynamicScale=Math.max(.72,this.dynamicScale-.1);this.lowFrames=0;this.resize();}
   }
-  getStats(){return {photoLensEnabled:this.photoLens.enabled,drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.pixelRatio,updateMs:this.updateMs||0,renderMs:this.renderMs||0,riverLife:this.riverLife.getStats(),ghostVisible:Boolean(this.ghost?.group.visible),trialFinishVisible:Boolean(this.trialFinish?.group.visible),rapidSurfaces:this.rapids.items.size,rainSegments:this.weather.rainGeometry.drawRange.count/2};}
+  getStats(){return {lighting:this.lighting,headlamp:this.localLights.activeLamp,lampFog:this.localLights.activeLamp?this.aerialUniforms.uNightFog.value.x:0,bankLights:this.localLights.activeBanks,nightMotes:this.nightLife.points.visible?this.nightLife.geometry.drawRange.count:0,photoLensEnabled:this.photoLens.enabled,drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:this.pixelRatio,updateMs:this.updateMs||0,renderMs:this.renderMs||0,riverLife:this.riverLife.getStats(),ghostVisible:Boolean(this.ghost?.group.visible),trialFinishVisible:Boolean(this.trialFinish?.group.visible),rapidSurfaces:this.rapids.items.size,rainSegments:this.weather.rainGeometry.drawRange.count/2};}
   dispose(){
-    window.removeEventListener('resize',this._resize);this.world.dispose();this.riverLife.dispose();this.kayak.dispose();this.ghost?.dispose();this.trialFinish?.dispose();this.rapids.dispose();this.weather.dispose();this.water.dispose();this.props.dispose();this.atmosphere.dispose();this.particles.dispose();this.environment.dispose();this.photoLens.dispose();this.bloom.dispose();this.output.dispose();this.composer.dispose();this.renderer.dispose();
+    window.removeEventListener('resize',this._resize);this.world.dispose();this.riverLife.dispose();this.localLights.dispose();this.kayak.dispose();this.ghost?.dispose();this.trialFinish?.dispose();this.rapids.dispose();this.weather.dispose();this.water.dispose();this.props.dispose();this.atmosphere.dispose();this.particles.dispose();this.environment.dispose();this.nightEnvironment?.dispose();this.nightLife.dispose();this.photoLens.dispose();this.bloom.dispose();this.output.dispose();this.composer.dispose();this.renderer.dispose();
   }
 }

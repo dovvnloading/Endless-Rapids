@@ -1016,3 +1016,46 @@ h2 { font-family: 'Barlow Condensed', sans-serif; font-size: 76px; line-height: 
   .has-river-conditions .run-notice,.has-river-conditions.in-rapid .run-notice { top:36%;font-size:23px;left:60%;width:55%; }
   .has-river-conditions .gate-hint { top:85px; }
 }
+
+/* Keep the existing high-contrast HUD without doubling the darkness. */
+#app[data-lighting="night"] .scene-shade {
+  background: linear-gradient(90deg,rgba(3,10,25,.63),rgba(3,10,25,.25) 38%,transparent 75%),
+    linear-gradient(0deg,rgba(3,10,25,.54),transparent 32%,transparent 80%,rgba(3,10,25,.24));
+}
+#app[data-lighting="night"][data-screen="playing"] .scene-shade {
+  background: linear-gradient(180deg,rgba(3,10,25,.36),transparent 22%,transparent 77%,rgba(3,10,25,.34));
+}
+#app[data-lighting="night"] .route-card {
+  background: rgba(13,24,49,.46); border-color: rgba(172,204,247,.30);
+}
+#app[data-lighting="night"] .edition-mark { color: #d4e5ff; }
+
+/* The photography controls retain their compact two-column footprint. */
+.night-photo .photo-reset { grid-column: auto; }
+.hud-lamp[aria-pressed="true"], .photo-lamp[aria-pressed="true"] {
+  color: #d8eaff; border-color: rgba(179,217,255,.72);
+  background-color: rgba(35,63,91,.72);
+}
+
+/* Night portrait HUD: four independent touch targets without covering score.
+   Keep the existing landscape and desktop compositions untouched. */
+@media (max-width:600px) and (orientation:portrait) {
+  #app[data-lighting="night"] .hud-top {
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;
+    gap:5px;align-items:start;padding-top:max(16px,env(safe-area-inset-top));
+  }
+  #app[data-lighting="night"] .hud-score {position:static;transform:none;min-width:0;}
+  #app[data-lighting="night"] .hud-score .hud-label {font-size:10px;letter-spacing:.07em;}
+  #app[data-lighting="night"] .hud-score .combo-display {font-size:10px;line-height:1.25;overflow-wrap:anywhere;}
+  #app[data-lighting="night"] .hud-expedition {min-width:0;}
+  #app[data-lighting="night"] .hud-expedition .hud-label {font-size:10px;letter-spacing:.07em;}
+  #app[data-lighting="night"] .hud-right {grid-column:3;gap:5px;}
+  #app[data-lighting="night"] .hud-actions {display:grid;grid-template-columns:repeat(2,42px);gap:4px;}
+  #app[data-lighting="night"] .hud-actions .icon-button {width:42px;height:42px;padding:10px;}
+  #app[data-lighting="night"] .hull-display {gap:3px;}
+  #app[data-lighting="night"] .hull-display .hud-label {font-size:9px;}
+  #app[data-lighting="night"] .has-river-conditions .gate-hint {top:137px;}
+  #app[data-lighting="night"] .river-conditions {top:168px;}
+  #app[data-lighting="night"] .has-river-conditions.is-trial .river-conditions {top:216px;}
+  #app[data-lighting="night"] .has-river-conditions.is-trial:has(.ghost-hud:not([hidden])) .river-conditions {top:244px;}
+}

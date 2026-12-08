@@ -49,13 +49,17 @@ export function createHazardSurfaces(aerialUniforms = createAerialUniforms()) {
           float edge=smoothstep(.0,.08,vUv.x)*(1.0-smoothstep(.92,1.0,vUv.x));
           float lengthFade=smoothstep(.0,.16,vUv.y)*(1.0-smoothstep(.81,1.0,vUv.y));
           float crest=exp(-pow((vUv.y-.50)*5.5,2.0));
-          float lace=sin(p.x*29.0+p.y*13.0-time*9.0)*sin(p.x*13.0-p.y*31.0+time*5.0);
-          float foam=smoothstep(-.24,.48,lace)*.5+crest*.65;
-          tint=mix(vec3(.09,.38,.37),vec3(.89,.96,.94),clamp(foam,0.0,1.0));
-          alpha=edge*lengthFade*(.65+crest*.30);
+          // Distorted, non-harmonic filaments travel over the face rather
+          // than repeating a rigid checkerboard. The lip stays legible.
+          float warp=sin(p.x*8.7+p.y*3.1+time*.8)*.62+sin(p.x*19.2-time*1.7)*.23;
+          float lace=sin(p.x*24.7+p.y*17.3+warp*3.6-time*6.2)*sin(p.x*11.3-p.y*31.9+warp*2.1+time*4.7);
+          float pockets=smoothstep(-.45,.65,sin(p.x*6.4+p.y*9.2+warp-time*2.0));
+          float foam=smoothstep(-.10,.68,lace)*(.24+.22*pockets)+crest*(.30+.40*pockets);
+          tint=mix(vec3(.07,.28,.31),vec3(.81,.90,.92),clamp(foam,0.0,1.0));
+          alpha=edge*lengthFade*(.48+crest*.42);
         }
         if(alpha<.02||uAerialMode==1||uAerialMode==2)discard;
-        gl_FragColor=vec4(applyAerial(tint,cameraPosition,vAerialWorld),alpha);
+        gl_FragColor=vec4(applyAerial(moonlitSurfaceAt(tint,vec3(.40,.57,.82),vAerialWorld),cameraPosition,vAerialWorld),alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

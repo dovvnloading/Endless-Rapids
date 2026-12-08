@@ -35,6 +35,8 @@ Choose **Expedition** for an endless score chase, or **Free paddle** to explore 
 | Open field journal / pause | **J**, or the book icon |
 | River photography | **C**, or the camera icon while paddling |
 | Toggle sound | **M** |
+| Daylight / moonlit night | **N**, or Settings → Time of day |
+| Paddler headlamp (night) | **L**, the HUD lamp button, or Settings → Paddler headlamp |
 | Fullscreen | **F** |
 
 Touch controls provide steering, surge, and bracing. The in-game field guide explains the route markers and controls.
@@ -55,6 +57,37 @@ Connect a standard-mapped gamepad (such as an Xbox or DualShock/DualSense contro
 | Settings | D-pad up / down to move focus, left / right to change a selected option |
 
 Steering has a small drift dead zone and a progressive response for fine lines. Keyboard and touch steering still work while a controller is active. A disconnected active controller pauses an outing; reconnect and release the controls before resuming. Gamepad support depends on the browser's standard mapping; unrecognized devices are ignored safely. Fullscreen and audio may still require a native browser gesture.
+
+### Moonlit expeditions
+
+Choose **Settings → Time of day → Moonlit night**, or press **N** in basecamp,
+during a descent, while paused, or in photography mode. The choice is saved
+on this device. Night is a rendering preference, not a new ruleset: route
+seeds, trial timing, hazards, weather, ghosts and score records are unchanged.
+
+A cratered moon and a stable star field sit behind moving weather layers.
+Moonlit haze, cool forest silhouettes, silver wave caps and reflected moonlight
+share the same lighting; gate poles remain bright. Warm cabin windows, glowing
+embers and weather-sensitive bank fireflies add detail. Cinematic and Balanced
+show the bounded firefly pool; Performance omits it but keeps moon, sky,
+water highlights and readable route markers. Disabling camera motion keeps
+the insects still and disables lightning flashes. Photography captures the
+selected time of day with the usual exposure and bloom controls.
+
+The paddler's helmet lamp casts a broad steering-linked light onto rocks,
+logs, spray and the water; the hull also carries a small rear position light.
+Toggle the headlamp with **L**, the HUD button, or the photography viewfinder.
+The preference persists independently of time of day. In mist and rain the lamp also illuminates the
+air along the view ray, clipped to the first visible surface. Each graphics
+preset has a bounded scattering sample count; clear air has no artificial
+shaft. Portrait night controls use a two-column action dock to preserve the
+score readout. Flowing foam has finer, interrupted bubble films and broader
+aeration pockets; direct moon glints recede under thick cloud cover. Warm local lights follow
+nearby cabin lanterns and campfires (one pooled source per bank on Cinematic
+and Balanced; Performance retains the headlamp). A soft procedural stereo
+insect chorus fades into the soundscape on clear nights and recedes in rain,
+storms, rapids and during pause. No external assets or additional gameplay
+mechanics are required.
 
 ### River photography
 

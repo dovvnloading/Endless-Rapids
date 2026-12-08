@@ -24,10 +24,13 @@ import { GameRenderer } from '../src/render/renderer.js';
 import { ENCOUNTER_CATALOG, generateEncounterSector } from '../src/game/encounters.js';
 import { riverCenter } from '../src/game/river.js';
 import { landHeight } from '../src/render/world.js';
+import { freezeReviewFrame } from './frozen-review-frame.js';
 const params=new URLSearchParams(location.search),requested=params.get('view')||'angler';
 const view=ENCOUNTER_CATALOG.some(entry=>entry.id===requested)?requested:'angler';
 const quality=['high','balanced','low'].includes(params.get('quality'))?params.get('quality'):'high';
 const cameraMode=params.get('camera')==='kayak'?'kayak':'study',form=document.querySelector('form');
+const lighting=params.get('lighting')==='night'?'night':'day',headlamp=params.get('headlamp')!=='off',clean=params.get('clean')==='1';
+if(clean){document.querySelector('header').style.display='none';form.style.display='none';}
 for(const entry of ENCOUNTER_CATALOG){const option=document.createElement('option');option.value=entry.id;option.textContent=entry.name;form.elements.view.append(option);}
 form.elements.view.value=view;form.elements.quality.value=quality;form.elements.camera.value=cameraMode;
 for(const name of ['view','quality','camera'])form.elements[name].addEventListener('change',()=>{location.search=new URLSearchParams({view:form.elements.view.value,quality:form.elements.quality.value,camera:form.elements.camera.value}).toString();});
@@ -37,7 +40,7 @@ try{
   const entry=ENCOUNTER_CATALOG.find(candidate=>candidate.id===view),reaction=Number(params.get('reaction')??.3);
   site.reaction=Number.isFinite(reaction)?Math.max(0,Math.min(1,reaction)):.3;site.observed=true;form.elements.reaction.value=site.reaction;
   const state={x:riverCenter(site.z-36),z:site.z-36,speed:12.5,steer:0,boosting:false,biomeIndex:site.biomeIndex};
-  const renderer=new GameRenderer(document.querySelector('canvas'),{quality,shake:false});renderer.transition=1;renderer.time=8.4;
+  const renderer=new GameRenderer(document.querySelector('canvas'),{quality,shake:false,lighting,headlamp});renderer.transition=1;renderer.time=8.4;
   if(cameraMode==='study'){
     renderer.camera.position.set(riverCenter(site.z-16)+site.side*3.2,3.1,site.z-16);
     renderer.lookTarget.set(site.x,landHeight(site.offset,site.z,site.side)+1.05,site.z);renderer.camera.fov=view==='cabin'?58:48;
@@ -45,17 +48,23 @@ try{
     renderer.camera.position.set(state.x,5.2,state.z-10.5);renderer.lookTarget.set(riverCenter(state.z+20)*.65+state.x*.35,.4,state.z+20);renderer.camera.fov=59;
   }
   renderer.camera.updateProjectionMatrix();document.querySelector('#title').textContent=entry.name;document.querySelector('#description').textContent=entry.description;
-  let playing=false,previous=performance.now(),frame;
+  let playing=false,previous=performance.now(),frame,frozen=false;
   const render=()=>{
+    if(frozen)return;
     renderer.needsRender=true;renderer.update(0,state,[],'playing',0,[site]);const stats=renderer.getStats();
-    window.__livingRiverReview={ready:true,view,quality,camera:cameraMode,reaction:site.reaction,site:{...site},...stats};
+    window.__livingRiverReview={ready:true,view,quality,lighting,headlampPreference:headlamp,camera:cameraMode,reaction:site.reaction,site:{...site},...stats};
     document.querySelector('#stats').textContent=`${quality} / ${cameraMode}\n${stats.drawCalls} draws / ${Math.round(stats.triangles/1000)}k triangles\n${site.side===1?'Left':'Right'} bank / ${Math.round(site.z)} m`;
   };
   form.elements.reaction.addEventListener('input',()=>{site.reaction=Number(form.elements.reaction.value);render();});
   const animate=now=>{if(!playing)return;renderer.time+=Math.min(.05,(now-previous)/1000);previous=now;render();frame=requestAnimationFrame(animate);};
   document.querySelector('#motion').addEventListener('click',event=>{playing=!playing;event.currentTarget.textContent=playing?'Pause animation':'Play animation';if(playing){previous=performance.now();frame=requestAnimationFrame(animate);}else cancelAnimationFrame(frame);});
-  window.addEventListener('resize',render);window.addEventListener('pagehide',()=>{cancelAnimationFrame(frame);renderer.dispose();},{once:true});
-  await document.fonts.ready;render();
+  window.addEventListener('resize',render);window.addEventListener('pagehide',()=>{cancelAnimationFrame(frame);if(!frozen)renderer.dispose();},{once:true});
+  await document.fonts.ready;
+  if(clean){
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    const shot=freezeReviewFrame(renderer,render);frozen=true;
+    window.__livingRiverReview={...window.__livingRiverReview,luminance:shot.luminance,...shot.stats};
+  }else render();
 }catch(error){window.__livingRiverReview={ready:false,view,error:String(error.stack||error)};const failure=document.createElement('pre');failure.id='failure';failure.textContent=String(error.stack||error);document.body.append(failure);throw error;}
 </script>
 </body></html>

@@ -36,13 +36,16 @@
     import { rapidLineAt } from '../src/game/whitewater.js';
     import { riverCenter } from '../src/game/river.js';
     import { getTrial } from '../src/game/trials.js';
+    import { freezeReviewFrame } from './frozen-review-frame.js';
 
     const scenes={clear:{distance:165,label:'Clear / Class II'},rain:{distance:300,label:'Mountain rain'},fog:{distance:850,label:'River mist'},storm:{distance:1400,label:'Thunderstorm'},severe:{distance:2340,label:'Class V descent'}};
     const params=new URLSearchParams(location.search);
     const view=Object.hasOwn(scenes,params.get('view'))?params.get('view'):'clear';
     const quality=['high','balanced','low'].includes(params.get('quality'))?params.get('quality'):'high';
+    const lighting=params.get('lighting')==='night'?'night':'day',headlamp=params.get('headlamp')!=='off';
+    const clean=params.get('clean')==='1';
     const trial=getTrial(params.get('trial')),seed=trial?.seed??21765;
-    const errors=[];let renderer,simulation,ui,ready=false,screen='playing';
+    const errors=[];let renderer,simulation,ui,ready=false,screen='playing',luminance=null,frozenStats=null,frozenClock=null;
     window.addEventListener('error',event=>errors.push(String(event.error?.stack||event.message)));
     window.addEventListener('unhandledrejection',event=>errors.push(String(event.reason)));
     const bounds=selector=>{
@@ -51,14 +54,14 @@
     };
     Object.defineProperty(window,'__wildwaterReview',{configurable:false,get(){
       const s=simulation?.state;
-      return Object.freeze({ready,view,quality,shot:params.get('shot')||view,screen,seed,trialId:trial?.id??null,errors:[...errors],
+      return Object.freeze({ready,view,quality,lighting,headlampPreference:headlamp,luminance,shot:params.get('shot')||view,screen,seed,trialId:trial?.id??null,errors:[...errors],
         distance:s?.distance,elapsed:s?.elapsed,weather:s?.weather?.id,rain:s?.weather?.rain,
         grade:s?.rapid?.grade??null,rapid:s?.rapid?.name??null,wind:s?.weather?.wind,
         types:simulation?[...new Set(simulation.objects.map(o=>o.type))]:[],
-        weatherClock:renderer?.weather.uniforms.clock.value,renderClock:renderer?.time,
+        weatherClock:frozenClock?.weather??renderer?.weather.uniforms.clock.value,renderClock:frozenClock?.render??renderer?.time,
         conditions:bounds('[data-river="console"]'),trialHUD:bounds('[data-value="trial-hud"]'),canvas:bounds('#world'),
         horizontalOverflow:document.documentElement.scrollWidth>innerWidth+1,
-        ...(renderer?.getStats()||{})});
+        ...(frozenStats||renderer?.getStats()||{})});
     }});
     function sceneLink(nextView,nextQuality){const p=new URLSearchParams({view:nextView,quality:nextQuality});return '?'+p;}
     for(const [id,scene] of Object.entries(scenes)){
@@ -83,12 +86,12 @@
       simulation.step(1/120,{brake:view==='severe'});
       simulation.consumeEvents();encounters.update(state,0,{discover:false});
       ui=new Interface({onPause(){screen='paused';ui.setScreen(screen);render();},onResume(){screen='playing';ui.setScreen(screen);ui.update(state);render();},onRestart(){location.reload();},onMenu(){location.href='../';},onSettings(patch){
-        if(patch.quality)renderer.setQuality(patch.quality);if(patch.shake!==undefined)renderer.setShake(patch.shake);ui.setSettings({...ui.settings,...patch});render();
+        if(patch.quality)renderer.setQuality(patch.quality);if(patch.shake!==undefined)renderer.setShake(patch.shake);if(patch.lighting)renderer.setLighting(patch.lighting);if(patch.headlamp!==undefined)renderer.setHeadlamp(patch.headlamp);ui.setSettings({...ui.settings,...patch});render();
       }});
-      ui.setSettings({quality,volume:0,muted:true,shake:false,ghost:false});ui.setTrial(trial);ui.setLoading(1,'Review ready');ui.setScreen('playing');ui.update(state);
+      ui.setSettings({quality,lighting,headlamp,volume:0,muted:true,shake:false,ghost:false});ui.setTrial(trial);ui.setLoading(1,'Review ready');ui.setScreen('playing');ui.update(state);
       // Completing past objectives is intentionally not fabricated: counters
       // describe only the small live simulation step after the review seek.
-      renderer=new GameRenderer(document.querySelector('#world'),{quality,shake:false});
+      renderer=new GameRenderer(document.querySelector('#world'),{quality,shake:false,lighting,headlamp});
       renderer.transition=1;renderer.time=state.elapsed;
       renderer.camera.position.set(state.x*.72+riverCenter(z)*.28,5.2,z-10.5);
       renderer.lookTarget.set(riverCenter(z+25)*.65+state.x*.35,.4,z+20);
@@ -96,6 +99,14 @@
       await document.fonts.ready;
       await new Promise(resolve=>setTimeout(resolve,700));
       render(0);
+      if(clean){
+        document.querySelector('#app').hidden=true;document.querySelector('.review-navigation').hidden=true;
+        // Let the layout settle before the final synchronous GPU readback.
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        frozenClock={weather:renderer.weather.uniforms.clock.value,render:renderer.time};
+        const frozen=freezeReviewFrame(renderer,()=>render(0));
+        luminance=frozen.luminance;frozenStats=frozen.stats;renderer=null;
+      }
       ready=true;
     }catch(error){errors.push(String(error.stack||error));document.querySelector('#review-label').textContent='Review failed';console.error(error);}
     window.addEventListener('resize',()=>{if(ready)render(0);});

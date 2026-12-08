@@ -4,7 +4,7 @@ export const PHOTO_GALLERY_LIMIT = 8;
 export const photoIcon = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="13" r="4" stroke="currentColor" stroke-width="1.5"/></svg>';
 
 export class PhotoControls {
-  constructor(root, model, { onExit, onCapture }) {
+  constructor(root, model, { onExit, onCapture, onHeadlamp }) {
     this.root = root;
     this.model = model;
     this.onCapture = onCapture;
@@ -29,7 +29,7 @@ export class PhotoControls {
           <label>Camera height <output data-photo-value="height"></output><input aria-label="Camera height" data-photo-setting="height" type="range" min="2.4" max="12" step=".2"></label>
           <label>Exposure <output data-photo-value="exposure"></output><input aria-label="Exposure" data-photo-setting="exposure" type="range" min="-1" max="1" step=".05"></label>
           <label>Lens glow <output data-photo-value="glow"></output><input aria-label="Lens glow" data-photo-setting="glow" type="range" min="0" max="1.5" step=".05"></label>
-          <button class="photo-reset" type="button" data-photo-action="reset">Reset framing</button>
+          <button class="photo-reset" type="button" data-photo-action="reset">Reset framing</button><button class="photo-reset photo-lamp" type="button" data-photo-action="headlamp" aria-pressed="true" hidden>Headlamp on</button>
         </div>
         <div class="photo-shutter-area"><button class="photo-shutter" type="button" data-photo-action="capture" aria-label="Take photograph (Space)">${photoIcon}</button><strong>TAKE PHOTO</strong><small><kbd>SPACE</kbd> / A</small></div>
         <div class="photo-contact" aria-label="Session photographs">
@@ -47,6 +47,7 @@ export class PhotoControls {
       const action = event.target.closest('[data-photo-action]')?.dataset.photoAction;
       if (action === 'exit') onExit();
       else if (action === 'capture') void this.capture();
+      else if (action === 'headlamp') onHeadlamp?.();
       else if (action === 'reset') { model.resetAim(); this.syncSettings(); }
       else if (action === 'previous' || action === 'next') {
         this.selected = Math.max(0, Math.min(this.photos.length-1, this.selected+(action==='next'?1:-1)));
@@ -79,6 +80,12 @@ export class PhotoControls {
       this.syncSettings();
     },{passive:false});
     this.updateGallery();
+  }
+  setLighting(lighting,enabled) {
+    const button=this.section.querySelector('[data-photo-action="headlamp"]');
+    button.hidden=lighting!=='night';button.setAttribute('aria-pressed',String(enabled));
+    button.textContent=enabled?'Headlamp on':'Headlamp off';
+    this.section.classList.toggle('night-photo',lighting==='night');
   }
   setActive(active) {
     this.root.classList.toggle('photo-active',active);

@@ -80,7 +80,7 @@ export class RiverParticles {
           float highlight=exp(-dot(uv-vec2(-.10,-.16),uv-vec2(-.10,-.16))*80.0);
           vec3 tint=drop?vTint*(.66+.43*highlight):vTint*(.88+.17*highlight);
           if(uAerialMode==1||uAerialMode==2)discard;
-          gl_FragColor=vec4(applyAerial(tint,cameraPosition,vAerialWorld),soft*vAlpha);
+          gl_FragColor=vec4(applyAerial(moonlitSurfaceAt(tint,vec3(.40,.57,.82),vAerialWorld),cameraPosition,vAerialWorld),soft*vAlpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }

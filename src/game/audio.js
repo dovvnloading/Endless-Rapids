@@ -1,3 +1,5 @@
+import { buildNightChorus, nightAmbienceGain } from './night-audio.js';
+
 /** A lightweight, entirely procedural soundscape. No network or audio files. */
 export class RiverAudio {
   constructor() {
@@ -12,6 +14,7 @@ export class RiverAudio {
     this._runningTime = 0;
     this._lastThunder = -20;
     this._lightningHigh = false;
+    this.lighting = 'day';
   }
 
   async start() {
@@ -135,6 +138,12 @@ export class RiverAudio {
     this.rapidGain.connect(this.ambience);
     this._loop(this.brown, this.rapidFilter);
 
+    this.nightGain = this._gain(0);
+    this.nightGain.connect(this.ambience);
+    // Build lazily when the first night is selected; day-only sessions do
+    // not allocate a second stereo ambience buffer.
+    if(this.lighting==='night')this._ensureNightChorus();
+
     this.padGain = this._gain(0.065);
     const padFilter = this._filter('lowpass', 450, 0.4);
     padFilter.connect(this.padGain);
@@ -153,6 +162,18 @@ export class RiverAudio {
     });
   }
 
+  _ensureNightChorus() {
+    if(this.nightSource||!this.nightGain||!this.context)return;
+    const channels=buildNightChorus(this.context.sampleRate);
+    const buffer=this.context.createBuffer(2,channels[0].length,this.context.sampleRate);
+    for(let i=0;i<2;i++)buffer.copyToChannel(channels[i],i);
+    this.nightSource=this._loop(buffer,this.nightGain);
+  }
+  setLighting(value) {
+    this.lighting=value==='night'?'night':'day';
+    if(this.lighting==='night')this._ensureNightChorus();
+    else if(this.nightGain&&this.context)this.nightGain.gain.setTargetAtTime(0,this.context.currentTime,.35);
+  }
   setMuted(value) {
     this.muted = Boolean(value);
     this._applyVolume();
@@ -190,6 +211,7 @@ export class RiverAudio {
     this.windGain.gain.setTargetAtTime(0.025 + wind * 0.055, now, 1);
     this.windFilter.frequency.setTargetAtTime(300 + wind * 480, now, 0.8);
     this.padGain.gain.setTargetAtTime(paused || !running ? 0.075 : 0.045, now, 1);
+    this.nightGain.gain.setTargetAtTime(nightAmbienceGain({lighting:this.lighting,paused,weather,rapid,speed}),now,.7);
     if (running) {
       this._runningTime += Math.max(0, Math.min(0.25, dt));
       const interval = bracing ? 1.8 : boosting ? 0.55 : 1.18 - Math.abs(steer) * 0.27;
@@ -353,6 +375,7 @@ export class RiverAudio {
     this.nodes = [];
     if (this.context && this.context.state !== 'closed') this.context.close().catch(() => {});
     this.context = null;
+    this.nightSource=null;this.nightGain=null;
     this._started = false;
   }
 }
