@@ -35,6 +35,7 @@ Choose **Expedition** for an endless score chase, or **Free paddle** to explore 
 | Open field journal / pause | **J**, or the book icon |
 | River photography | **C**, or the camera icon while paddling |
 | Toggle sound | **M** |
+| Daylight / moonlit night | **N**, or Settings → Time of day |
 | Fullscreen | **F** |
 
 Touch controls provide steering, surge, and bracing. The in-game field guide explains the route markers and controls.
@@ -55,6 +56,13 @@ Connect a standard-mapped gamepad (such as an Xbox or DualShock/DualSense contro
 | Settings | D-pad up / down to move focus, left / right to change a selected option |
 
 Steering has a small drift dead zone and a progressive response for fine lines. Keyboard and touch steering still work while a controller is active. A disconnected active controller pauses an outing; reconnect and release the controls before resuming. Gamepad support depends on the browser's standard mapping; unrecognized devices are ignored safely. Fullscreen and audio may still require a native browser gesture.
+
+### Moonlit expeditions
+
+Choose **Settings → Time of day → Moonlit night**, or press **N** in basecamp,
+during a descent, while paused, or in photography mode. The choice is saved
+on this device. Night is a rendering preference, not a new ruleset: route
+seeds, trial timing, hazards, weather, ghosts and score records are unchanged.
 
 ### River photography
 

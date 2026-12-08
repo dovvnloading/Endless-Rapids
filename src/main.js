@@ -239,6 +239,7 @@ function applySettings(patch) {
   settings = saveSettings({ ...settings, ...patch });
   if (renderer && settings.quality !== previousQuality) renderer.setQuality(settings.quality);
   renderer?.setShake(settings.shake);
+  renderer?.setLighting(settings.lighting);
   if ('ghost' in patch) {
     renderer?.invalidate();
     ui.updateGhost(settings.ghost && simulation ? ghostRace(ghostTrace, simulation.state) : null);
@@ -247,6 +248,10 @@ function applySettings(patch) {
   audio.setMuted(settings.muted);
   ui.setSettings(settings);
   if ('volume' in patch || 'muted' in patch) void activateAudio();
+}
+
+function toggleLighting() {
+  applySettings({ lighting: settings.lighting === 'night' ? 'day' : 'night' });
 }
 
 function toggleMute() {
@@ -312,6 +317,8 @@ window.addEventListener('keydown', event => {
       event.preventDefault(); photo.resetAim(); photoControls.syncSettings();
     } else if (event.code === 'KeyJ') {
       event.preventDefault(); ui.openJournal();
+    } else if (event.code === 'KeyN') {
+      event.preventDefault(); toggleLighting();
     } else if (event.code === 'KeyM') {
       event.preventDefault(); toggleMute();
     } else if (event.code === 'KeyF') {
@@ -332,6 +339,9 @@ window.addEventListener('keydown', event => {
   } else if (event.code === 'KeyC' && screen === 'playing') {
     event.preventDefault();
     togglePhoto();
+  } else if (event.code === 'KeyN') {
+    event.preventDefault();
+    toggleLighting();
   } else if (event.code === 'KeyM') {
     event.preventDefault();
     toggleMute();
