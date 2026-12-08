@@ -86,15 +86,17 @@ Personal bests and preferences stay on the current browser. Free paddle counts a
 
 Wildwater outings include a live, straightened downstream chart. Your orange kayak
 sits at the bottom, with lime gates and clean-water channels, amber hazard
-envelopes, blue standing waves and white energy diamonds ahead. The chart reads
-the actual streamed course, extends farther at speed, shortens in fog and stops
-at trial finishes. A dashed line marks your current lane, not a prediction.
+footprints, blue standing waves and white energy diamonds ahead. The chart uses
+a fixed 120 m scale; the visible horizon extends at speed, shortens in rain and
+fog, and clips at trial finishes. A dashed line marks your current lane, not a prediction.
 
-The scout calls out entry or gate alignment before you arrive and prioritizes
-nearby hazards in your current lane, including the full swing of moving timber.
-It is a reading aid, not a guaranteed safe route or automatic steering. On short
-screens, a compact text-only instrument preserves the view. ER1 classic outings,
-course generation, physics, scoring, ghosts and saved records are unchanged.
+The scout prioritizes the next gate or clean-water entry, warns about nearby
+contact in your current lane (including the full swing of moving timber), and
+distinguishes preparing for a wave from the estimated moment to brace. Critical
+stability has its own cue. These are reading aids, not guarantees of a safe
+route or a perfect brace. A smaller chart remains visible on short screens.
+ER1 classic outings, course generation, physics, scoring, ghosts and saved
+records are unchanged.
 
 ### A living river
 

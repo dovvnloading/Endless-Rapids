@@ -17,6 +17,7 @@ const scenarios=[
   {name:'storm-low',view:'storm',quality:'low',weather:'storm',grade:4},
   {name:'mobile-storm',view:'storm',quality:'low',weather:'storm',grade:4,mobile:true,width:390,height:844},
   {name:'mobile-stormline-trial',view:'storm',quality:'low',weather:'storm',grade:4,mobile:true,width:390,height:844,trial:'stormline-er2'},
+  {name:'small-phone-stormline-trial',view:'storm',quality:'low',weather:'storm',grade:4,mobile:true,width:360,height:640,trial:'stormline-er2'},
   {name:'landscape-stormline-trial',view:'storm',quality:'low',weather:'storm',grade:4,mobile:true,width:844,height:390,trial:'stormline-er2'},
 ];
 const deadline=Date.now()+9*60*1000,errors=[],results=[],pending=new Map();
@@ -108,6 +109,10 @@ try{
     if(scenario.weather==='rain'||scenario.weather==='storm')assert.ok(result.rainSegments>100,'Rain must be rendered');
     assert.equal(result.horizontalOverflow,false,'Responsive layout must fit viewport');
     assert.ok(result.conditions&&result.conditions.x>=0&&result.conditions.y>=0&&result.conditions.right<=width+1&&result.conditions.bottom<=height+1,'Weather HUD must fit viewport');
+    assert.ok(result.scout&&result.scoutMap&&result.scoutMap.width>=55,'Scout chart must remain visible at every tested size');
+    assert.ok(result.scoutObjects>0&&result.scoutBoat===1&&result.scoutCue&&result.scoutRange,'Scout must render real course objects, one kayak and a cue');
+    assert.ok(result.scout.right<=width+1&&result.scout.bottom<=height+1,'Scout must fit viewport');
+    assert.ok(result.conditions.bottom<=result.hudBottom.y+1,'Conditions must not overlap lower instruments');
     if(scenario.trial)assert.ok(result.trialHUD&&result.trialHUD.x>=0&&result.trialHUD.y>=0&&result.trialHUD.right<=width+1&&result.trialHUD.bottom<=height+1,'Trial HUD must fit viewport');
     health();
     const capture=await send('Page.captureScreenshot',{format:'png',fromSurface:true});

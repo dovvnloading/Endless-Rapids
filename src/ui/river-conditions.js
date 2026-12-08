@@ -1,4 +1,4 @@
-import { scoutModel, scoutDrawing, scoutMarkup } from './river-scout.js';
+import { scoutModel, ScoutChart, scoutMarkup } from './river-scout.js';
 
 /** HUD presentation stays separate from the authoritative river simulation. */
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -53,6 +53,7 @@ export function riverConditionsMarkup() {
         <span class="weather-live"><i></i> LIVE</span>
       </div>
       <div class="weather-forecast"><span>FORECAST</span><strong data-river="weather-next"></strong></div>
+      ${scoutMarkup()}
       <div class="rapid-instrument" data-river="rapid">
         <div class="rapid-heading"><span class="rapid-class" data-river="rapid-grade"></span><span data-river="rapid-phase"></span><strong data-river="rapid-distance"></strong></div>
         <strong class="rapid-name" data-river="rapid-name"></strong>
@@ -65,7 +66,6 @@ export function riverConditionsMarkup() {
           <span class="brace-prompt" data-river="brace-prompt"></span>
         </div>
       </div>
-      ${scoutMarkup()}
       <div class="river-challenge" data-river="challenge" hidden><div class="challenge-heading"><span>THIS DESCENT</span><div class="challenge-marks" data-river="challenge-marks" aria-label="River challenges"></div><strong data-river="challenge-total"></strong></div><div class="challenge-current"><span data-river="challenge-label"></span><strong data-river="challenge-count"></strong></div></div>
     </aside>
     <div class="river-announcement" data-river="announcement" role="status" aria-live="polite" aria-atomic="true"></div>`;
@@ -81,6 +81,9 @@ export class RiverConditions {
     this.notify = notify;
     this.nodes = Object.fromEntries([...root.querySelectorAll('[data-river]')].map(node => [node.dataset.river, node]));
     this.completed = new Set();
+    this.chart = new ScoutChart(this.nodes['scout-drawing']);
+    this.scoutAnnouncement = null;
+    this.lastScoutAnnouncement = -Infinity;
     this.previousElapsed = Infinity;
     this.runKey = null;
     this.weatherIcon = null;
@@ -95,6 +98,10 @@ export class RiverConditions {
 
   reset() {
     this.completed.clear();
+    this.chart.update(null);
+    this.scoutAnnouncement = null;
+    this.lastScoutAnnouncement = -Infinity;
+    this.text('scout-announcement', '');
     this.text('announcement', '');
   }
 
@@ -104,7 +111,7 @@ export class RiverConditions {
     this.root.classList.toggle('has-river-conditions', available);
     this.root.classList.toggle('in-rapid', available && Boolean(state.rapid));
     this.root.classList.toggle('is-bracing', available && Boolean(state.bracing));
-    if (!available) { this.nodes.scout.hidden = true; return; }
+    if (!available) { this.nodes.scout.hidden = true; this.chart.update(null); return; }
     const elapsed = finite(state.elapsed), key = `${state.seed}:${state.ruleset}:${state.mode}`;
     if (this.runKey !== key || elapsed < this.previousElapsed || elapsed === 0 && this.previousElapsed !== 0) this.reset();
     this.runKey = key;
@@ -118,6 +125,7 @@ export class RiverConditions {
     this.text('weather-name', weather.name || 'Clear skies');
     this.text('weather-effect', view.effect);
     this.text('weather-next', view.forecast);
+    const scout = scoutModel(state, objects, trial?.distance ?? Infinity);
     const active = state.rapid, upcoming = state.nextRapid, rapid = active || upcoming;
     this.nodes.rapid.hidden = !rapid;
     this.nodes.console.dataset.rapid = active ? 'active' : 'ahead';
@@ -129,7 +137,8 @@ export class RiverConditions {
       this.text('rapid-distance', Math.max(0, Math.ceil(active ? finite(rapid.end) - finite(state.distance) : finite(rapid.distance))) + ' m');
       this.text('rapid-name', rapid.name || 'Whitewater');
       this.text('rapid-cue', rapid.cue || 'Read the current. Find your line.');
-      this.text('rapid-line', active ? rapidLineHint(state) : 'SCOUT YOUR ENTRY');
+      this.nodes['rapid-line'].hidden = Boolean(scout);
+      if (!scout) this.text('rapid-line', active ? rapidLineHint(state) : 'SCOUT YOUR ENTRY');
       this.nodes['rapid-progress'].hidden = !active;
       this.nodes['rapid-progress-fill'].style.transform = `scaleX(${clamp(finite(active?.progress), 0, 1)})`;
     }
@@ -141,19 +150,23 @@ export class RiverConditions {
       this.text('stability-value', stability + '%');
       this.nodes['stability-fill'].style.transform = `scaleX(${stability / 100})`;
       this.nodes['stability-track'].setAttribute('aria-valuenow', String(stability));
-      this.text('brace-prompt', state.bracing ? 'Hold your line · release to accelerate' : controller ? 'LT / L2 · brace before a wave' : this.touchLayout?.matches ? 'Hold BRACE before a wave' : 'S / ↓ · brace before a wave');
+      this.text('brace-prompt', state.bracing ? 'Brace engaged · steer gently' : controller ? 'LT / L2 · brace' : this.touchLayout?.matches ? 'Hold BRACE' : 'S / ↓ · brace');
     }
-    const scout = scoutModel(state, objects, trial?.distance ?? Infinity);
     this.nodes.scout.hidden = !scout;
+    this.chart.update(scout);
     if (scout) {
-      this.nodes.scout.dataset.tone = scout.cue.tone;
+      const cue = scout.cue;
+      this.nodes.scout.dataset.tone = cue.tone;
+      this.nodes.scout.dataset.urgent = String(Boolean(cue.urgent));
+      this.nodes.scout.dataset.direction = cue.direction || '';
       this.text('scout-range', Math.ceil(scout.range) + ' m');
-      this.text('scout-title', scout.cue.title);
-      this.text('scout-detail', scout.cue.detail);
-      const drawing = scoutDrawing(scout);
-      if (this.scoutDrawing !== drawing) {
-        this.nodes['scout-drawing'].innerHTML = drawing;
-        this.scoutDrawing = drawing;
+      this.text('scout-title', cue.title);
+      this.text('scout-detail', cue.detail);
+      // Speak important changes, never every metre or every chart frame.
+      if (cue.urgent && cue.key !== this.scoutAnnouncement && elapsed - this.lastScoutAnnouncement >= .8) {
+        this.scoutAnnouncement = cue.key;
+        this.lastScoutAnnouncement = elapsed;
+        this.text('scout-announcement', cue.title + '. ' + cue.detail);
       }
     }
     const objectives = riverObjectives(state), showChallenges = !trial && state.mode !== 'zen';

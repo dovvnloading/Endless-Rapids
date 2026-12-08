@@ -57,6 +57,11 @@
         types:simulation?[...new Set(simulation.objects.map(o=>o.type))]:[],
         weatherClock:renderer?.weather.uniforms.clock.value,renderClock:renderer?.time,
         conditions:bounds('[data-river="console"]'),trialHUD:bounds('[data-value="trial-hud"]'),canvas:bounds('#world'),
+        scout:bounds('[data-river="scout"]'),scoutMap:bounds('.scout-map'),hudBottom:bounds('.hud-bottom'),
+        scoutObjects:document.querySelectorAll('.scout-object,.scout-gate,.scout-energy').length,
+        scoutCue:document.querySelector('[data-river="scout-title"]')?.textContent,
+        scoutRange:document.querySelector('[data-river="scout-range"]')?.textContent,
+        scoutBoat:document.querySelectorAll('.scout-boat').length,
         horizontalOverflow:document.documentElement.scrollWidth>innerWidth+1,
         ...(renderer?.getStats()||{})});
     }});
@@ -82,10 +87,10 @@
       state.x=rapid?rapidLineAt(rapid,z):riverCenter(z);
       simulation.step(1/120,{brake:view==='severe'});
       simulation.consumeEvents();encounters.update(state,0,{discover:false});
-      ui=new Interface({onPause(){screen='paused';ui.setScreen(screen);render();},onResume(){screen='playing';ui.setScreen(screen);ui.update(state);render();},onRestart(){location.reload();},onMenu(){location.href='../';},onSettings(patch){
+      ui=new Interface({onPause(){screen='paused';ui.setScreen(screen);render();},onResume(){screen='playing';ui.setScreen(screen);ui.update(state,simulation.objects);render();},onRestart(){location.reload();},onMenu(){location.href='../';},onSettings(patch){
         if(patch.quality)renderer.setQuality(patch.quality);if(patch.shake!==undefined)renderer.setShake(patch.shake);ui.setSettings({...ui.settings,...patch});render();
       }});
-      ui.setSettings({quality,volume:0,muted:true,shake:false,ghost:false});ui.setTrial(trial);ui.setLoading(1,'Review ready');ui.setScreen('playing');ui.update(state);
+      ui.setSettings({quality,volume:0,muted:true,shake:false,ghost:false});ui.setTrial(trial);ui.setLoading(1,'Review ready');ui.setScreen('playing');ui.update(state,simulation.objects);
       // Completing past objectives is intentionally not fabricated: counters
       // describe only the small live simulation step after the review seek.
       renderer=new GameRenderer(document.querySelector('#world'),{quality,shake:false});
