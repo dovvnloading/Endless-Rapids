@@ -44,12 +44,18 @@ export function createFlowTexture(){
   for(let y=0;y<SIZE;y++)for(let x=0;x<SIZE;x++){
     const u=x/SIZE,v=y/SIZE,i=(y*SIZE+x)*4;
     const dx=(h(u+e,v)-h(u-e,v))/(e*2),dy=(h(u,v+e)-h(u,v-e))/(e*2);
-    const wx=u+(n0(u,v)-.5)*.095+(n2(u,v)-.5)*.019;
-    const wy=v+(n1(u+.31,v+.17)-.5)*.075;
+    const wx=u+(n0(u,v)-.5)*.13+(n2(u,v)-.5)*.032+(n3(u,v)-.5)*.012;
+    const wy=v+(n1(u+.31,v+.17)-.5)*.11+(n3(u+.13,v)-.5)*.018;
     const [d,gap]=cell(wx,wy),[md,mgap]=micro(wx+.017,wy-.013);
     // Foam strands accumulate along distorted cell boundaries, with perforated
     // interiors and fine bubbles. The shader decides where aeration exists.
-    const filament=(1-smooth(.016,.13,gap))*.77+(1-smooth(.012,.075,mgap))*.23;
+    // Variable-width interrupted films, fine bubbles and soft aerated
+    // clusters replace the continuous high-contrast polygon outlines.
+    const erosion=smooth(.25,.68,n2(wx+.13,wy)*.57+n3(wx,wy)*.43);
+    const film=(1-smooth(.018,.17,gap))*(.28+.72*erosion);
+    const bubbles=(1-smooth(.025,.12,mgap))*(.38+.62*n4(u,v));
+    const froth=smooth(.42,.75,n1(wx,wy)*.40+n3(wx,wy)*.60)*(1-smooth(.22,.72,md));
+    const filament=clamp(film*.58+bubbles*.27+froth*.55);
     const turbulence=.46*n0(u,v)+.31*n1(u+.23,v)+.16*n2(u,v)+.07*n3(u,v);
     data[i]=byte(.5+dx*.036);data[i+1]=byte(.5+dy*.036);
     data[i+2]=byte(filament);data[i+3]=byte(turbulence*.84+(1-smooth(.20,.64,Math.min(d,md)))*.16);

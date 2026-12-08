@@ -243,7 +243,8 @@ try {
       assert.equal(result.lighting,'night');assert.equal(result.headlamp,shot.headlamp==='on');
       assert.equal(result.errors.length,0);assert.ok(result.drawCalls>0&&result.triangles>0);
       await capture(shot.name,result); // Record diagnostics even if the threshold fails.
-      assert.ok(result.luminance.max-result.luminance.min>22&&result.luminance.mean>5,shot.name+' must have readable contrast: '+JSON.stringify(result.luminance));
+      assert.ok(result.luminance.max-result.luminance.min>22&&result.luminance.mean>12&&result.luminance.riverMean>8,shot.name+' must have readable contrast: '+JSON.stringify(result.luminance));
+      assert.ok(result.luminance.blackFraction<.12&&result.luminance.minTileMean>1,shot.name+' must contain a complete frame: '+JSON.stringify(result.luminance));
       if(shot.name==='night-clear-lamp')beamMean=result.luminance.riverMean;
       if(shot.name==='night-clear-natural')assert.ok(beamMean>result.luminance.riverMean,'Headlamp should brighten the same stretch of river');
       if(shot.quality==='low'){assert.equal(result.nightMotes,0);assert.equal(result.bankLights,0);}
@@ -258,7 +259,8 @@ try {
         return s?.view===view&&s.lighting==='night'&&s.ready?s:null;
       },60000,stage);
       await capture(stage,result);
-      assert.ok(result.luminance.max-result.luminance.min>22&&result.luminance.mean>5,stage+' must have readable contrast: '+JSON.stringify(result.luminance));
+      assert.ok(result.luminance.max-result.luminance.min>22&&result.luminance.mean>12,stage+' must have readable contrast: '+JSON.stringify(result.luminance));
+      assert.ok(result.luminance.blackFraction<.12&&result.luminance.minTileMean>1,stage+' must contain a complete frame: '+JSON.stringify(result.luminance));
       assert.equal(result.bankLights,1,'A nearby occupied landmark owns one pooled warm light');
       assert.equal(result.headlamp,false);assert.ok(result.triangles>0);
     }
