@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WATER_LEVEL } from './water-field.js';
+import { nightGLSL } from './night-lighting.js';
 
 // Metres and linear HDR; shared by visible sky, material shading, reflections.
 export const HORIZON_DISTANCE=1440;
@@ -9,7 +10,7 @@ export function createAerialUniforms(sunDirection=new THREE.Vector3(-.4,.38,.835
   return {uAerialSun:{value:sunDirection},
     uAerialDensity:{value:new THREE.Vector3(AERIAL_DEFAULTS.air,AERIAL_DEFAULTS.valley,AERIAL_DEFAULTS.falloff)},
     uAerialWeather:{value:new THREE.Vector2(0,0)},
-    uAerialMode:{value:0}};
+    uAerialMode:{value:0},uAerialNight:{value:0}};
 }
 
 // CPU reference of the height-fog integral for regression tests.
@@ -36,13 +37,24 @@ uniform vec3 uAerialSun;
 uniform vec3 uAerialDensity;
 uniform vec2 uAerialWeather;
 uniform int uAerialMode;
+uniform float uAerialNight;
+${nightGLSL}
+// Custom unlit water and particles only; standard meshes use real lights.
+vec3 moonlitSurface(vec3 radiance,vec3 tint){
+  return mix(radiance,radiance*(tint+vec3(.75,.85,1.0)*uAerialWeather.y),uAerialNight);
+}
 vec3 skyAirlight(vec3 dir){
   float altitude=max(0.0,dir.y);
   vec3 sky=mix(vec3(.28,.43,.50),vec3(.060,.18,.34),pow(altitude,.53));
   float sun=max(dot(dir,uAerialSun),0.0);
   sky+=vec3(.95,.69,.34)*pow(sun,16.0)*.24+vec3(.027,.019,.009)*pow(sun,3.0)*(1.0-altitude);
   vec3 overcast=mix(vec3(.23,.32,.36),vec3(.095,.14,.19),pow(altitude,.57));
-  return mix(sky,overcast,uAerialWeather.x*.84)+vec3(.30,.36,.40)*uAerialWeather.y;
+  sky=mix(sky,overcast,uAerialWeather.x*.84);
+  vec3 night=mix(vec3(.040,.067,.115),vec3(.0035,.009,.027),pow(altitude,.53));
+  night+=vec3(.035,.065,.115)*pow(sun,16.0);
+  vec3 nightOvercast=mix(vec3(.025,.038,.063),vec3(.012,.020,.040),pow(altitude,.57));
+  night=mix(night,nightOvercast,uAerialWeather.x*.78);
+  return mix(sky,night,uAerialNight)+vec3(.30,.36,.40)*uAerialWeather.y;
 }
 vec3 aerialRayOrigin(vec3 eye,vec3 target){
   const float level=${WATER_LEVEL};

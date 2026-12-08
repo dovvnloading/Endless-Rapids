@@ -144,7 +144,9 @@ float ggxSun(vec3 n,vec3 v,vec3 l,float rough){
   return D*Gv*Gl*fresnelWater(vh)/(4.0*nv+.0001);
 }
 vec3 skyReflection(vec3 r){
-  return weatherReflection(r,worldPosition.xyz,skyAirlight(r),sunDirection);
+  vec3 sky=skyAirlight(r);
+  if(uAerialNight>.5)sky+=moonRadiance(r,sunDirection)*(1.0-uWeatherFront*.86);
+  return weatherReflection(r,worldPosition.xyz,sky,sunDirection);
 }
 void main(){
   #include <logdepthbuf_fragment>
@@ -154,7 +156,7 @@ void main(){
   vec3 toEye=eye-worldPosition.xyz,view=normalize(toEye);
   float dist=length(toEye);
   // Resolve far water as a subdued reflection, skipping subpixel foam and wakes.
-  vec3 distant=mix(vec3(.038,.091,.102),skyAirlight(reflect(-view,vec3(0.0,1.0,0.0))),.55);
+  vec3 distant=mix(moonlitSurface(vec3(.038,.091,.102),vec3(.25,.42,.65)),skyAirlight(reflect(-view,vec3(0.0,1.0,0.0))),.55);
   if(dist>=350.0||uAerialMode==1||uAerialMode==2){
     gl_FragColor=vec4(applyAerial(distant,cameraPosition,worldPosition.xyz),1.0);
     #include <tonemapping_fragment>
@@ -229,6 +231,7 @@ void main(){
   // Turbulent water scatters a little more light at wave crests, without paint.
   float crest=smoothstep(.045,.24,vHeight-${WATER_LEVEL});
   transmitted+=vec3(.018,.036,.030)*crest*rapid*(.5+.5*shadow);
+  transmitted=moonlitSurface(transmitted,vec3(.25,.39,.61));
   vec3 color=mix(transmitted,reflected,fresnel);
   float roughness=clamp(.16+rapid*.12+length(micro)*.10,.14,.36);
   float glint=min(.94,ggxSun(n,view,normalize(sunDirection),roughness)*2.0)*shadow;
@@ -325,6 +328,7 @@ void main(){
   foam*=1.0-smoothstep(105.0,360.0,dist)*.50;
   vec3 foamColor=mix(vec3(.34,.43,.46),vec3(.87,.91,.91),.52+.48*lace);
   foamColor*=.63+.37*shadow;
+  foamColor=moonlitSurface(foamColor,vec3(.40,.57,.82));
   color=mix(color,foamColor,foam);
   color=mix(color,distant,smoothstep(200.0,350.0,dist));
   gl_FragColor=vec4(applyAerial(max(vec3(0.0),color),cameraPosition,worldPosition.xyz),1.0);

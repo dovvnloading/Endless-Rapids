@@ -16,8 +16,13 @@ void main() {
   vec3 dir = normalize(vDirection);
   vec3 sky = skyAirlight(dir);
   float sun = max(dot(dir,sunDirection),0.0);
-  sky += vec3(1.0,.76,.42)*pow(sun,180.0)*.58*(1.0-uWeatherFront*.92);
-  sky += vec3(3.5,2.8,1.7)*smoothstep(.99935,.99975,sun)*(1.0-uWeatherFront*.96);
+  if(uAerialNight>.5){
+    sky+=starRadiance(dir,sunDirection)*(1.0-uWeatherFront*.88);
+    sky+=moonRadiance(dir,sunDirection)*(1.0-uWeatherFront*.86);
+  }else{
+    sky += vec3(1.0,.76,.42)*pow(sun,180.0)*.58*(1.0-uWeatherFront*.92);
+    sky += vec3(3.5,2.8,1.7)*smoothstep(.99935,.99975,sun)*(1.0-uWeatherFront*.96);
+  }
   sky = weatherSky(dir,cameraPosition,sky,sunDirection);
   if(uAerialMode==1)sky=vec3(1.0);
   if(uAerialMode==2)sky=vec3(0.0);
@@ -41,6 +46,7 @@ export class Atmosphere {
   constructor(scene, sunDirection, aerialUniforms=createAerialUniforms(sunDirection)) {
     this.scene=scene;this.aerialUniforms=aerialUniforms;
     this.cloudTexture=createWeatherTexture();this.weatherUniforms=createWeatherUniforms(this.cloudTexture);
+    this.weatherUniforms.uWeatherNight=aerialUniforms.uAerialNight;
     this.sky=new THREE.Mesh(new THREE.SphereGeometry(1800,48,24),new THREE.ShaderMaterial({
       uniforms:{...aerialUniforms,...this.weatherUniforms,sunDirection:{value:sunDirection},time:{value:0}},
       vertexShader:'varying vec3 vDirection; void main(){ vDirection=position; vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.0); gl_Position=p.xyww; }',
@@ -79,15 +85,17 @@ export class Atmosphere {
     // while the immediate dodge window and near water remain readable.
     this.aerialUniforms.uAerialDensity.value.set(AERIAL_DEFAULTS.air+conditions.fog*.0015+conditions.rain*.00055,
       AERIAL_DEFAULTS.valley+conditions.fog*.016+conditions.rain*.003,AERIAL_DEFAULTS.falloff);
+    const night=this.aerialUniforms.uAerialNight.value>.5;
     for(const sprite of this.mist.children) {
+      sprite.material.color.setRGB(night?.055:.28,night?.092:.43,night?.16:.50);
       const d=sprite.userData;
       const dz=((d.offset-time*.5)%370+370)%370+100;
       sprite.position.set(riverCenter(z+dz)+d.lateral+Math.sin(time*.07+d.offset)*3+conditions.wind*3,d.height,z+dz);
       const fade=Math.min(1,(dz-100)/55,(470-dz)/65);
-      sprite.material.opacity=this.aerialUniforms.uAerialMode.value===0?(.035+conditions.fog*.070+conditions.rain*.022)*Math.max(0,fade):0;
+      sprite.material.opacity=this.aerialUniforms.uAerialMode.value===0?(.035+conditions.fog*.070+conditions.rain*.022)*Math.max(0,fade)*(night?1.30:1):0;
     }
     this.birds.forEach((b,i)=>{
-      b.visible=(this.aerialUniforms.uAerialMode.value===0||this.aerialUniforms.uAerialMode.value===3)&&conditions.storm<.6;
+      b.visible=(this.aerialUniforms.uAerialMode.value===0||this.aerialUniforms.uAerialMode.value===3)&&conditions.storm<.6&&!night;
       b.position.set(riverCenter(z+220)+Math.sin(time*.08+i*.5)*40+i*3,49+i*2+Math.sin(time*.5+i),z+220+i*4);
       b.rotation.z=Math.sin(time*2.5+i)*.15;b.scale.setScalar(.55+i*.04);
     });
