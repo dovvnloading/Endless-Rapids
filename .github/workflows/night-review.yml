@@ -1,0 +1,38 @@
+name: Moonlit expedition visual review
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/night*.test.js'
+      - 'scripts/living-river-review.mjs'
+      - 'scripts/review-browser.mjs'
+      - 'tools/wildwater-review.html'
+      - 'tools/living-river-review.html'
+      - '.github/workflows/night-review.yml'
+      - 'package*.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: night-review-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  moonlight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: node scripts/living-river-review.mjs --night-only
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: moonlit-expedition-review
+          path: night-review-output/
+          if-no-files-found: warn

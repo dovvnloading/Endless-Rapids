@@ -41,8 +41,10 @@
     const params=new URLSearchParams(location.search);
     const view=Object.hasOwn(scenes,params.get('view'))?params.get('view'):'clear';
     const quality=['high','balanced','low'].includes(params.get('quality'))?params.get('quality'):'high';
+    const lighting=params.get('lighting')==='night'?'night':'day',headlamp=params.get('headlamp')!=='off';
+    const clean=params.get('clean')==='1';
     const trial=getTrial(params.get('trial')),seed=trial?.seed??21765;
-    const errors=[];let renderer,simulation,ui,ready=false,screen='playing';
+    const errors=[];let renderer,simulation,ui,ready=false,screen='playing',luminance=null;
     window.addEventListener('error',event=>errors.push(String(event.error?.stack||event.message)));
     window.addEventListener('unhandledrejection',event=>errors.push(String(event.reason)));
     const bounds=selector=>{
@@ -51,7 +53,7 @@
     };
     Object.defineProperty(window,'__wildwaterReview',{configurable:false,get(){
       const s=simulation?.state;
-      return Object.freeze({ready,view,quality,shot:params.get('shot')||view,screen,seed,trialId:trial?.id??null,errors:[...errors],
+      return Object.freeze({ready,view,quality,lighting,headlampPreference:headlamp,luminance,shot:params.get('shot')||view,screen,seed,trialId:trial?.id??null,errors:[...errors],
         distance:s?.distance,elapsed:s?.elapsed,weather:s?.weather?.id,rain:s?.weather?.rain,
         grade:s?.rapid?.grade??null,rapid:s?.rapid?.name??null,wind:s?.weather?.wind,
         types:simulation?[...new Set(simulation.objects.map(o=>o.type))]:[],
@@ -83,12 +85,12 @@
       simulation.step(1/120,{brake:view==='severe'});
       simulation.consumeEvents();encounters.update(state,0,{discover:false});
       ui=new Interface({onPause(){screen='paused';ui.setScreen(screen);render();},onResume(){screen='playing';ui.setScreen(screen);ui.update(state);render();},onRestart(){location.reload();},onMenu(){location.href='../';},onSettings(patch){
-        if(patch.quality)renderer.setQuality(patch.quality);if(patch.shake!==undefined)renderer.setShake(patch.shake);ui.setSettings({...ui.settings,...patch});render();
+        if(patch.quality)renderer.setQuality(patch.quality);if(patch.shake!==undefined)renderer.setShake(patch.shake);if(patch.lighting)renderer.setLighting(patch.lighting);if(patch.headlamp!==undefined)renderer.setHeadlamp(patch.headlamp);ui.setSettings({...ui.settings,...patch});render();
       }});
-      ui.setSettings({quality,volume:0,muted:true,shake:false,ghost:false});ui.setTrial(trial);ui.setLoading(1,'Review ready');ui.setScreen('playing');ui.update(state);
+      ui.setSettings({quality,lighting,headlamp,volume:0,muted:true,shake:false,ghost:false});ui.setTrial(trial);ui.setLoading(1,'Review ready');ui.setScreen('playing');ui.update(state);
       // Completing past objectives is intentionally not fabricated: counters
       // describe only the small live simulation step after the review seek.
-      renderer=new GameRenderer(document.querySelector('#world'),{quality,shake:false});
+      renderer=new GameRenderer(document.querySelector('#world'),{quality,shake:false,lighting,headlamp});
       renderer.transition=1;renderer.time=state.elapsed;
       renderer.camera.position.set(state.x*.72+riverCenter(z)*.28,5.2,z-10.5);
       renderer.lookTarget.set(riverCenter(z+25)*.65+state.x*.35,.4,z+20);
@@ -96,6 +98,14 @@
       await document.fonts.ready;
       await new Promise(resolve=>setTimeout(resolve,700));
       render(0);
+      if(clean){
+        document.querySelector('#app').hidden=true;document.querySelector('.review-navigation').hidden=true;
+        const sample=document.createElement('canvas');sample.width=64;sample.height=40;
+        const ctx=sample.getContext('2d');ctx.drawImage(renderer.canvas,0,0,64,40);
+        const bytes=ctx.getImageData(0,0,64,40).data;let min=255,max=0,sum=0,river=0,n=0;
+        for(let i=0;i<bytes.length;i+=4){const y=(bytes[i]*.2126+bytes[i+1]*.7152+bytes[i+2]*.0722);min=Math.min(min,y);max=Math.max(max,y);sum+=y;if(i/4>=64*21&&i/4%64>12&&i/4%64<51){river+=y;n++;}}
+        luminance={min,max,mean:sum/2560,riverMean:river/n};
+      }
       ready=true;
     }catch(error){errors.push(String(error.stack||error));document.querySelector('#review-label').textContent='Review failed';console.error(error);}
     window.addEventListener('resize',()=>{if(ready)render(0);});

@@ -28,6 +28,8 @@ const params=new URLSearchParams(location.search),requested=params.get('view')||
 const view=ENCOUNTER_CATALOG.some(entry=>entry.id===requested)?requested:'angler';
 const quality=['high','balanced','low'].includes(params.get('quality'))?params.get('quality'):'high';
 const cameraMode=params.get('camera')==='kayak'?'kayak':'study',form=document.querySelector('form');
+const lighting=params.get('lighting')==='night'?'night':'day',headlamp=params.get('headlamp')!=='off',clean=params.get('clean')==='1';
+if(clean){document.querySelector('header').style.display='none';form.style.display='none';}
 for(const entry of ENCOUNTER_CATALOG){const option=document.createElement('option');option.value=entry.id;option.textContent=entry.name;form.elements.view.append(option);}
 form.elements.view.value=view;form.elements.quality.value=quality;form.elements.camera.value=cameraMode;
 for(const name of ['view','quality','camera'])form.elements[name].addEventListener('change',()=>{location.search=new URLSearchParams({view:form.elements.view.value,quality:form.elements.quality.value,camera:form.elements.camera.value}).toString();});
@@ -37,7 +39,7 @@ try{
   const entry=ENCOUNTER_CATALOG.find(candidate=>candidate.id===view),reaction=Number(params.get('reaction')??.3);
   site.reaction=Number.isFinite(reaction)?Math.max(0,Math.min(1,reaction)):.3;site.observed=true;form.elements.reaction.value=site.reaction;
   const state={x:riverCenter(site.z-36),z:site.z-36,speed:12.5,steer:0,boosting:false,biomeIndex:site.biomeIndex};
-  const renderer=new GameRenderer(document.querySelector('canvas'),{quality,shake:false});renderer.transition=1;renderer.time=8.4;
+  const renderer=new GameRenderer(document.querySelector('canvas'),{quality,shake:false,lighting,headlamp});renderer.transition=1;renderer.time=8.4;
   if(cameraMode==='study'){
     renderer.camera.position.set(riverCenter(site.z-16)+site.side*3.2,3.1,site.z-16);
     renderer.lookTarget.set(site.x,landHeight(site.offset,site.z,site.side)+1.05,site.z);renderer.camera.fov=view==='cabin'?58:48;
@@ -48,7 +50,7 @@ try{
   let playing=false,previous=performance.now(),frame;
   const render=()=>{
     renderer.needsRender=true;renderer.update(0,state,[],'playing',0,[site]);const stats=renderer.getStats();
-    window.__livingRiverReview={ready:true,view,quality,camera:cameraMode,reaction:site.reaction,site:{...site},...stats};
+    window.__livingRiverReview={ready:true,view,quality,lighting,headlampPreference:headlamp,camera:cameraMode,reaction:site.reaction,site:{...site},...stats};
     document.querySelector('#stats').textContent=`${quality} / ${cameraMode}\n${stats.drawCalls} draws / ${Math.round(stats.triangles/1000)}k triangles\n${site.side===1?'Left':'Right'} bank / ${Math.round(site.z)} m`;
   };
   form.elements.reaction.addEventListener('input',()=>{site.reaction=Number(form.elements.reaction.value);render();});

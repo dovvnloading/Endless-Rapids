@@ -50,3 +50,39 @@ test('night motes are bounded, reuse buffers, obey quality, weather and reduced 
   }finally{life.dispose();}
   assert.equal(scene.children.length,0);
 });
+
+test('headlamp falloff and warm landmark light are bounded and stable',async()=>{
+  const {LAMP,BANK,distanceAttenuation,spotAttenuation,bankLightStrength}=await import('../src/render/night-local-lights.js');
+  assert.equal(spotAttenuation(1),1);assert.equal(spotAttenuation(0),0);
+  assert.ok(spotAttenuation(Math.cos(LAMP.angle*.8))>0&&spotAttenuation(Math.cos(LAMP.angle*.8))<1);
+  assert.ok(distanceAttenuation(8,LAMP.range)>distanceAttenuation(20,LAMP.range));
+  assert.equal(distanceAttenuation(LAMP.range,LAMP.range),0);
+  assert.equal(bankLightStrength('cabin',30,2),BANK.cabin);
+  assert.equal(bankLightStrength('camp',0,2,false),BANK.camp);
+  assert.ok(bankLightStrength('camp',60,2)>0&&bankLightStrength('camp',60,2)<BANK.camp);
+  assert.equal(bankLightStrength('camp',72,2),0);
+});
+test('night local lights share fixed shader uniforms, turn off by day and dispose',async()=>{
+  const {NightLocalLights,LAMP}=await import('../src/render/night-local-lights.js');
+  const scene=new THREE.Scene(),boat=new THREE.Group();scene.add(boat);
+  const u=createAerialUniforms(),lights=new NightLocalLights(scene,boat,u);
+  const group=new THREE.Group(),anchor=new THREE.Group();group.add(anchor);scene.add(group);group.position.set(20,2,30);
+  const riverLife={items:new Map([['cabin',{site:{kind:'cabin',side:1,z:30,seed:0},group,parts:{'cabin-lantern':anchor}}]])};
+  const options={night:true,enabled:true,quality:'high',motion:false,beauty:true};
+  try{
+    lights.update({z:0},0,riverLife,options);
+    assert.equal(lights.activeLamp,true);assert.equal(u.uNightLamp.value.w,LAMP.power);
+    assert.equal(lights.activeBanks,1);assert.ok(u.uNightBanks.value[1].w>0);
+    assert.equal(lights.spot.castShadow,false);
+    boat.position.z=100;lights.update({z:100},10,riverLife,options);
+    assert.ok(u.uNightLamp.value.z>100);
+    lights.update({z:0},0,riverLife,{...options,quality:'low'});
+    assert.equal(lights.activeLamp,true);assert.equal(lights.activeBanks,0);
+    lights.update({z:0},0,riverLife,{...options,enabled:false});
+    assert.equal(u.uNightLamp.value.w,0);assert.equal(lights.spot.visible,true);
+    lights.update({z:0},0,riverLife,{...options,night:false});
+    assert.equal(lights.spot.visible,false);assert.equal(lights.kit.visible,false);
+    assert.ok(u.uNightBanks.value.every(v=>v.w===0));
+  }finally{lights.dispose();}
+  assert.equal(boat.children.length,0);assert.equal(scene.children.length,2);
+});
