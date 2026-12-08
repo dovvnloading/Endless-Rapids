@@ -224,8 +224,15 @@ try {
       {name:'night-fog-balanced',view:'fog',quality:'balanced',headlamp:'on'},
       {name:'night-storm-performance',view:'storm',quality:'low',headlamp:'on'}
     ];
+    // A real navigation to a blank document between static fixtures releases
+    // the previous page and its compositor surfaces before allocating another.
+    async function releaseScene(){
+      await send('Page.navigate',{url:'about:blank'});
+      await until(()=>evaluate("location.href==='about:blank'"),10000,'release previous review context');
+    }
     let beamMean=null;
     for(const shot of shots){
+      await releaseScene();
       stage=shot.name;
       const query=new URLSearchParams({view:shot.view,quality:shot.quality,lighting:'night',headlamp:shot.headlamp,shot:shot.name,clean:'1'});
       await send('Page.navigate',{url:origin+'/tools/wildwater-review.html?'+query});
@@ -235,13 +242,14 @@ try {
       },60000,shot.name);
       assert.equal(result.lighting,'night');assert.equal(result.headlamp,shot.headlamp==='on');
       assert.equal(result.errors.length,0);assert.ok(result.drawCalls>0&&result.triangles>0);
-      assert.ok(result.luminance.max-result.luminance.min>22&&result.luminance.mean>5,'Night scene must have readable contrast');
+      await capture(shot.name,result); // Record diagnostics even if the threshold fails.
+      assert.ok(result.luminance.max-result.luminance.min>22&&result.luminance.mean>5,shot.name+' must have readable contrast: '+JSON.stringify(result.luminance));
       if(shot.name==='night-clear-lamp')beamMean=result.luminance.riverMean;
       if(shot.name==='night-clear-natural')assert.ok(beamMean>result.luminance.riverMean,'Headlamp should brighten the same stretch of river');
       if(shot.quality==='low'){assert.equal(result.nightMotes,0);assert.equal(result.bankLights,0);}
-      await capture(shot.name,result);
     }
     for(const view of ['camp','cabin']){
+      await releaseScene();
       stage='night-'+view;
       const query=new URLSearchParams({view,quality:'high',lighting:'night',headlamp:'off',camera:'study',reaction:'.3',clean:'1'});
       await send('Page.navigate',{url:origin+'/tools/living-river-review.html?'+query});
@@ -249,9 +257,10 @@ try {
         const s=await evaluate('window.__livingRiverReview');
         return s?.view===view&&s.lighting==='night'&&s.ready?s:null;
       },60000,stage);
+      await capture(stage,result);
+      assert.ok(result.luminance.max-result.luminance.min>22&&result.luminance.mean>5,stage+' must have readable contrast: '+JSON.stringify(result.luminance));
       assert.equal(result.bankLights,1,'A nearby occupied landmark owns one pooled warm light');
       assert.equal(result.headlamp,false);assert.ok(result.triangles>0);
-      await capture(stage,result);
     }
     stage='night-mobile-controls';
     await evaluate("localStorage.setItem('endless-rapids.settings.v1',JSON.stringify({version:1,value:{quality:'low',lighting:'night',headlamp:true,volume:0,muted:true,shake:false}}))");

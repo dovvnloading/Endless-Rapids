@@ -24,6 +24,7 @@ import { GameRenderer } from '../src/render/renderer.js';
 import { ENCOUNTER_CATALOG, generateEncounterSector } from '../src/game/encounters.js';
 import { riverCenter } from '../src/game/river.js';
 import { landHeight } from '../src/render/world.js';
+import { freezeReviewFrame } from './frozen-review-frame.js';
 const params=new URLSearchParams(location.search),requested=params.get('view')||'angler';
 const view=ENCOUNTER_CATALOG.some(entry=>entry.id===requested)?requested:'angler';
 const quality=['high','balanced','low'].includes(params.get('quality'))?params.get('quality'):'high';
@@ -47,8 +48,9 @@ try{
     renderer.camera.position.set(state.x,5.2,state.z-10.5);renderer.lookTarget.set(riverCenter(state.z+20)*.65+state.x*.35,.4,state.z+20);renderer.camera.fov=59;
   }
   renderer.camera.updateProjectionMatrix();document.querySelector('#title').textContent=entry.name;document.querySelector('#description').textContent=entry.description;
-  let playing=false,previous=performance.now(),frame;
+  let playing=false,previous=performance.now(),frame,frozen=false;
   const render=()=>{
+    if(frozen)return;
     renderer.needsRender=true;renderer.update(0,state,[],'playing',0,[site]);const stats=renderer.getStats();
     window.__livingRiverReview={ready:true,view,quality,lighting,headlampPreference:headlamp,camera:cameraMode,reaction:site.reaction,site:{...site},...stats};
     document.querySelector('#stats').textContent=`${quality} / ${cameraMode}\n${stats.drawCalls} draws / ${Math.round(stats.triangles/1000)}k triangles\n${site.side===1?'Left':'Right'} bank / ${Math.round(site.z)} m`;
@@ -56,8 +58,13 @@ try{
   form.elements.reaction.addEventListener('input',()=>{site.reaction=Number(form.elements.reaction.value);render();});
   const animate=now=>{if(!playing)return;renderer.time+=Math.min(.05,(now-previous)/1000);previous=now;render();frame=requestAnimationFrame(animate);};
   document.querySelector('#motion').addEventListener('click',event=>{playing=!playing;event.currentTarget.textContent=playing?'Pause animation':'Play animation';if(playing){previous=performance.now();frame=requestAnimationFrame(animate);}else cancelAnimationFrame(frame);});
-  window.addEventListener('resize',render);window.addEventListener('pagehide',()=>{cancelAnimationFrame(frame);renderer.dispose();},{once:true});
-  await document.fonts.ready;render();
+  window.addEventListener('resize',render);window.addEventListener('pagehide',()=>{cancelAnimationFrame(frame);if(!frozen)renderer.dispose();},{once:true});
+  await document.fonts.ready;
+  if(clean){
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    const shot=freezeReviewFrame(renderer,render);frozen=true;
+    window.__livingRiverReview={...window.__livingRiverReview,luminance:shot.luminance,...shot.stats};
+  }else render();
 }catch(error){window.__livingRiverReview={ready:false,view,error:String(error.stack||error)};const failure=document.createElement('pre');failure.id='failure';failure.textContent=String(error.stack||error);document.body.append(failure);throw error;}
 </script>
 </body></html>

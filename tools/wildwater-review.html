@@ -36,6 +36,7 @@
     import { rapidLineAt } from '../src/game/whitewater.js';
     import { riverCenter } from '../src/game/river.js';
     import { getTrial } from '../src/game/trials.js';
+    import { freezeReviewFrame } from './frozen-review-frame.js';
 
     const scenes={clear:{distance:165,label:'Clear / Class II'},rain:{distance:300,label:'Mountain rain'},fog:{distance:850,label:'River mist'},storm:{distance:1400,label:'Thunderstorm'},severe:{distance:2340,label:'Class V descent'}};
     const params=new URLSearchParams(location.search);
@@ -44,7 +45,7 @@
     const lighting=params.get('lighting')==='night'?'night':'day',headlamp=params.get('headlamp')!=='off';
     const clean=params.get('clean')==='1';
     const trial=getTrial(params.get('trial')),seed=trial?.seed??21765;
-    const errors=[];let renderer,simulation,ui,ready=false,screen='playing',luminance=null;
+    const errors=[];let renderer,simulation,ui,ready=false,screen='playing',luminance=null,frozenStats=null,frozenClock=null;
     window.addEventListener('error',event=>errors.push(String(event.error?.stack||event.message)));
     window.addEventListener('unhandledrejection',event=>errors.push(String(event.reason)));
     const bounds=selector=>{
@@ -57,10 +58,10 @@
         distance:s?.distance,elapsed:s?.elapsed,weather:s?.weather?.id,rain:s?.weather?.rain,
         grade:s?.rapid?.grade??null,rapid:s?.rapid?.name??null,wind:s?.weather?.wind,
         types:simulation?[...new Set(simulation.objects.map(o=>o.type))]:[],
-        weatherClock:renderer?.weather.uniforms.clock.value,renderClock:renderer?.time,
+        weatherClock:frozenClock?.weather??renderer?.weather.uniforms.clock.value,renderClock:frozenClock?.render??renderer?.time,
         conditions:bounds('[data-river="console"]'),trialHUD:bounds('[data-value="trial-hud"]'),canvas:bounds('#world'),
         horizontalOverflow:document.documentElement.scrollWidth>innerWidth+1,
-        ...(renderer?.getStats()||{})});
+        ...(frozenStats||renderer?.getStats()||{})});
     }});
     function sceneLink(nextView,nextQuality){const p=new URLSearchParams({view:nextView,quality:nextQuality});return '?'+p;}
     for(const [id,scene] of Object.entries(scenes)){
@@ -100,11 +101,11 @@
       render(0);
       if(clean){
         document.querySelector('#app').hidden=true;document.querySelector('.review-navigation').hidden=true;
-        const sample=document.createElement('canvas');sample.width=64;sample.height=40;
-        const ctx=sample.getContext('2d');ctx.drawImage(renderer.canvas,0,0,64,40);
-        const bytes=ctx.getImageData(0,0,64,40).data;let min=255,max=0,sum=0,river=0,n=0;
-        for(let i=0;i<bytes.length;i+=4){const y=(bytes[i]*.2126+bytes[i+1]*.7152+bytes[i+2]*.0722);min=Math.min(min,y);max=Math.max(max,y);sum+=y;if(i/4>=64*21&&i/4%64>12&&i/4%64<51){river+=y;n++;}}
-        luminance={min,max,mean:sum/2560,riverMean:river/n};
+        // Let the layout settle before the final synchronous GPU readback.
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        frozenClock={weather:renderer.weather.uniforms.clock.value,render:renderer.time};
+        const frozen=freezeReviewFrame(renderer,()=>render(0));
+        luminance=frozen.luminance;frozenStats=frozen.stats;renderer=null;
       }
       ready=true;
     }catch(error){errors.push(String(error.stack||error));document.querySelector('#review-label').textContent='Review failed';console.error(error);}
