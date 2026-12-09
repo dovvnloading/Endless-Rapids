@@ -28,6 +28,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   muted: false,
   shake: true,
   ghost: true,
+  scout: true,
 });
 
 const DEFAULT_RECORDS = Object.freeze({ bestDistance: 0, bestScore: 0, runs: 0, bestGates: 0 });
@@ -67,6 +68,7 @@ function normalizeSettings(value) {
     muted: typeof settings.muted === 'boolean' ? settings.muted : DEFAULT_SETTINGS.muted,
     shake: typeof settings.shake === 'boolean' ? settings.shake : DEFAULT_SETTINGS.shake,
     ghost: typeof settings.ghost === 'boolean' ? settings.ghost : DEFAULT_SETTINGS.ghost,
+    scout: typeof settings.scout === 'boolean' ? settings.scout : DEFAULT_SETTINGS.scout,
   };
 }
 

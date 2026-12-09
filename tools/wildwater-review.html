@@ -39,6 +39,8 @@
 
     const scenes={clear:{distance:165,label:'Clear / Class II'},rain:{distance:300,label:'Mountain rain'},fog:{distance:850,label:'River mist'},storm:{distance:1400,label:'Thunderstorm'},severe:{distance:2340,label:'Class V descent'}};
     const params=new URLSearchParams(location.search);
+    // Automated captures show the game, not a review-tool overlay.
+    if(params.has('shot'))document.querySelector('.review-navigation').hidden=true;
     const view=Object.hasOwn(scenes,params.get('view'))?params.get('view'):'clear';
     const quality=['high','balanced','low'].includes(params.get('quality'))?params.get('quality'):'high';
     const trial=getTrial(params.get('trial')),seed=trial?.seed??21765;
@@ -57,9 +59,24 @@
         types:simulation?[...new Set(simulation.objects.map(o=>o.type))]:[],
         weatherClock:renderer?.weather.uniforms.clock.value,renderClock:renderer?.time,
         conditions:bounds('[data-river="console"]'),trialHUD:bounds('[data-value="trial-hud"]'),canvas:bounds('#world'),
+        scout:bounds('[data-river="scout"]'),scoutMap:bounds('.scout-map'),hudBottom:bounds('.hud-bottom'),
+        headerBottom:Math.max(...['.hud-expedition','.hud-score','.hud-right'].map(s=>bounds(s)?.bottom??0)),
+        rapidLine:bounds('[data-river="rapid-line"]'),rapidCue:bounds('[data-river="rapid-cue"]'),
+        feedback:bounds('.hud-feedback'),notice:bounds('.run-notice'),sighting:bounds('.sighting-card'),
+        noticeText:document.querySelector('[data-value="run-notice"]')?.textContent,
+        reviewNavigation:bounds('.review-navigation'),
+        scoutObjects:document.querySelectorAll('.scout-object,.scout-gate,.scout-energy').length,
+        scoutCue:document.querySelector('[data-river="scout-title"]')?.textContent,
+        scoutRange:document.querySelector('[data-river="scout-range"]')?.textContent,
+        scoutBoat:document.querySelectorAll('.scout-boat').length,
         horizontalOverflow:document.documentElement.scrollWidth>innerWidth+1,
         ...(renderer?.getStats()||{})});
     }});
+    // UI-only fixtures live on this isolated review page, never in the game.
+    Object.defineProperty(window,'__wildwaterHudReview',{value:Object.freeze({
+      showFeedback(){ui.showSighting({kind:'bigfoot',side:1,distance:simulation.state.distance});ui.notify('Rock impact','hit');ui.notify('Gate cleared +150','gate');},
+      clearNotice(){ui.clearNotice();},clearFeedback(){ui.clearNotice();ui.clearSighting();}
+    })});
     function sceneLink(nextView,nextQuality){const p=new URLSearchParams({view:nextView,quality:nextQuality});return '?'+p;}
     for(const [id,scene] of Object.entries(scenes)){
       const link=document.createElement('a');link.href=sceneLink(id,quality);link.textContent=scene.label;if(id===view)link.setAttribute('aria-current','page');document.querySelector('#review-scenes').append(link);
@@ -82,10 +99,10 @@
       state.x=rapid?rapidLineAt(rapid,z):riverCenter(z);
       simulation.step(1/120,{brake:view==='severe'});
       simulation.consumeEvents();encounters.update(state,0,{discover:false});
-      ui=new Interface({onPause(){screen='paused';ui.setScreen(screen);render();},onResume(){screen='playing';ui.setScreen(screen);ui.update(state);render();},onRestart(){location.reload();},onMenu(){location.href='../';},onSettings(patch){
+      ui=new Interface({onPause(){screen='paused';ui.setScreen(screen);render();},onResume(){screen='playing';ui.setScreen(screen);ui.update(state,simulation.objects);render();},onRestart(){location.reload();},onMenu(){location.href='../';},onSettings(patch){
         if(patch.quality)renderer.setQuality(patch.quality);if(patch.shake!==undefined)renderer.setShake(patch.shake);ui.setSettings({...ui.settings,...patch});render();
       }});
-      ui.setSettings({quality,volume:0,muted:true,shake:false,ghost:false});ui.setTrial(trial);ui.setLoading(1,'Review ready');ui.setScreen('playing');ui.update(state);
+      ui.setSettings({quality,volume:0,muted:true,shake:false,ghost:false});ui.setTrial(trial);ui.setLoading(1,'Review ready');ui.setScreen('playing');ui.update(state,simulation.objects);
       // Completing past objectives is intentionally not fabricated: counters
       // describe only the small live simulation step after the review seek.
       renderer=new GameRenderer(document.querySelector('#world'),{quality,shake:false});

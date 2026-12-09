@@ -12,7 +12,7 @@ The river now fights back. Six seeded rapid patterns bring **Class II–V whitew
 
 - **Six distinct reaches:** Glacier Staircase, Serpent Run, The Rock Garden, Needle Chute, Devil’s Cauldron, and Deadwood Gauntlet. Rapids start around 130 m; four of every five later sectors contain whitewater, with recovery reaches between them.
 - **New hazards:** tangled strainers, sweepers that move across their own part of the river, pulling whirlpools, and breaking standing waves join the existing rocks and driftwood.
-- **Read and react:** scout the class signs and downstream HUD, follow the clean channel, manage stability, and brace with **S / Down**, **LT / L2**, or the touch brace button. A brace started within 0.65 seconds before a wave impact earns a perfect-brace bonus; holding it remains protective. Surging through rough water costs stability.
+- **Read and react:** scout the class signs and live River Scout, follow the clean channel, manage stability, and brace with **S / Down**, **LT / L2**, or the touch brace button. A brace started within 0.65 seconds before a wave impact earns a perfect-brace bonus; holding it remains protective. Surging through rough water costs stability.
 - **Live weather:** sunshine, mountain rain, canyon crosswinds, river mist, and thunderstorms transition along the course. Wind changes handling; fog changes sight distance. Rain, cloud cover, light, splash, and procedural sound respond together. Forecasts provide advance notice. Lightning is atmospheric and never deals surprise damage.
 - **More to master:** rapid clears and clean descents earn points and stamina; three expedition challenges reward five perfect gates, three clean rapids, and two timed braces. Three new trials extend the medal ladder into storms and Class V water.
 
@@ -81,6 +81,22 @@ hazards still apply in slow motion; use Free paddle for a safer photo outing.
 - **Changing reaches:** Alpine Reach, Granite Gorge, and Amber Wilds cycle as your expedition continues. The current becomes faster with distance.
 
 Personal bests and preferences stay on the current browser. Free paddle counts as an outing and leaves competitive records unchanged. If browser storage is unavailable, the game retains these values for the current session.
+
+### River Scout
+
+Wildwater outings include a live, straightened downstream chart. Your orange kayak
+sits at the bottom, with lime gates and clean-water channels, amber hazard
+footprints, blue standing waves and white energy diamonds ahead. The chart uses
+a fixed 120 m scale; the visible horizon extends at speed, shortens in rain and
+fog, and clips at trial finishes. A dashed line marks your current lane, not a prediction.
+
+The scout prioritizes the next gate or clean-water entry, warns about nearby
+contact in your current lane (including the full swing of moving timber), and
+distinguishes preparing for a wave from the estimated moment to brace. Critical
+stability has its own cue. These are reading aids, not guarantees of a safe
+route or a perfect brace. A compact chart remains visible on short screens. The River Scout can be turned off in Settings for the original rapid guidance; the choice is saved locally. Score, stamina and hazard feedback use a shared, unobtrusive HUD, with damage taking precedence over routine score messages.
+ER1 classic outings, course generation, physics, scoring, ghosts and saved
+records are unchanged.
 
 ### A living river
 
